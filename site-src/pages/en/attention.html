@@ -1,0 +1,223 @@
+<!--{"title":"Attention, tile by tile","desc":"Attention for one head on a GPU: why the naive version is bound by memory, online softmax step by step, K and V tiles through shared memory, a recorded comparison and a live WebGPU softmax bench.","js":["attention.js"]}-->
+<style>
+.tl{position:relative;width:100%}.tl>svg{display:block;width:100%}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.osm{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:10px 0}
+.osm div{border:1px solid var(--ln);border-radius:3px;background:var(--s1);text-align:center;font:13px/1.3 "IBM Plex Mono",monospace;padding:4px 0;color:var(--mut)}
+.osm div.on{border-color:var(--cu);color:var(--ink)}.osm div.cur{box-shadow:inset 0 0 0 2px var(--cu)}.osm div.mx{background:color-mix(in srgb,var(--au) 22%,var(--s1))}
+.osm b{display:block;font-size:14px;color:inherit}
+.wbar{height:64px;display:flex;align-items:flex-end;justify-content:center}.wbar i{display:block;width:60%;background:var(--te);border-radius:2px 2px 0 0;transition:height .3s}
+.otab{max-height:300px;overflow-y:auto;margin-top:10px}.otab td,.otab th{padding:4px 6px;font-size:13px}
+.frm{font:15px/1.9 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:10px 14px;margin:12px 0;overflow-x:auto;white-space:nowrap}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.hg2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+.kv1{grid-template-columns:minmax(0,1fr)}
+@media(max-width:900px){.hg2{grid-template-columns:minmax(0,1fr)}.kv1{grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr))}}
+@media(max-width:520px){.osm{gap:2px}.osm div{font-size:10px}.osm b{font-size:11px}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 11</div>
+<h1>Attention, tile by tile</h1>
+<p class="lead">Attention, the core of a transformer, is O = softmax(QKᵀ/√d)·V. Written as three steps it builds an L × L matrix of scores, stores it in memory and reads it back twice. Written as one kernel it never stores that matrix at all. Below, one attention head with L = 512 and d = 64 runs both ways, in tiles of 64 × 64. Step through it and watch what goes to memory.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="ctl"><div id="tM"></div><div class="row"><button class="btn" id="tS"></button><button class="btn" id="tP"></button><button class="btn" id="tR"></button></div></div>
+  <div class="hg2">
+    <div class="tl" id="tF"><svg id="tG" role="img" aria-label="Score matrix computed in tiles"></svg></div>
+    <div>
+      <div class="kv kv1" id="tK"></div>
+      <div class="lbl" id="tL" style="margin-top:16px"></div>
+      <div class="key" id="tKey"></div>
+      <p class="cap" id="tT"></p>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="scaling">Before reading on: what does doubling L cost?</h2>
+<p>The recorded program runs both versions for sequence lengths L from 512 to 8192, with d = 64 in FP32. Each query row is scored against every key, so the work grows with L × L for both of them. The tiled version only avoids storing the scores.</p>
+<codefile src="programs/11-attention/attention.cu" lang="cuda" lines="72-75"/>
+</div>
+<div class="co predict" id="p-attn" data-right="b">
+  <div class="h">Predict</div>
+  <p>From L = 4096 to L = 8192, the time of each version grows:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>naive about 4 times, tiled about 2 times: the tiled one does linear work</button>
+    <button class="btn" data-o="b"><b>B</b>both about 4 times: both are quadratic, the tiled one is just faster</button>
+    <button class="btn" data-o="c"><b>C</b>naive about 8 times: its matrix stops fitting in memory bandwidth</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Tiling changes where the scores live, not how many there are. Both versions compute L² scores and L² products with V, so doubling L costs about four times in both. The recorded growth:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="naive-sec">
+<div class="w g2">
+  <div>
+    <h2 id="naive">Why the naive version waits on memory</h2>
+    <p>The straightforward program is three kernels, as a framework would run three operators:</p>
+    <ol>
+      <li><code>scores</code>: S = QKᵀ/√d, an L × L matrix, written to global memory;</li>
+      <li><code>softmax_rows</code>: each row of S is read, its maximum and sum found (two reductions, as in chapter 5), and the probabilities P written back;</li>
+      <li><code>pv</code>: P is read again and multiplied by V.</li>
+    </ol>
+    <p>Each element of S is written once, read once, written once more as P and read again: at least 16 bytes of traffic per score. For each score the arithmetic is one dot product of length d with K and one multiply-add per column of V: 4d floating-point operations. So the naive version does about d/4 operations per byte, 16 for d = 64.</p>
+    <p>The RTX 2080 Ti has about 13.4 TFLOP/s of FP32 and 616 GB/s of memory bandwidth by its specification: its ridge point (chapter 9) is about 22 operations per byte. At 16 the naive version sits left of the ridge, on the memory slope, and it gets worse as d shrinks. The model on the right compares the two floors, and also the floor of a version that reads Q, K and V once and writes O once.</p>
+  </div>
+  <div class="panel">
+    <label class="lbl" for="nL" style="display:flex;justify-content:space-between"><span>Sequence length L</span><b id="nLv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="nL" min="9" max="15" step="1" value="13">
+    <div class="lbl" style="margin-top:8px">Head size d</div>
+    <div id="nD"></div>
+    <div class="kv" id="nK" style="margin-top:16px"></div>
+    <div class="lbl" style="margin-top:16px"><span class="tag mod">model</span> Lower bounds on time, ms</div>
+    <div id="nB"></div>
+    <p class="cap" id="nT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="online-sec">
+<div class="w">
+<h2 id="online">Online softmax: one pass with a running maximum</h2>
+<div class="g2">
+  <div>
+    <p>Softmax of a row x is e<sup>x<sub>j</sub></sup> / Σ e<sup>x<sub>k</sub></sup>. In FP32, e<sup>x</sup> overflows already at x ≈ 89, so every real implementation subtracts the row maximum m first: e<sup>x<sub>j</sub> − m</sup>. That needs the maximum before the first exponent, which seems to require a separate pass over the whole row. That pass is the reason the row has to be in memory.</p>
+    <p>It does not. Keep a running maximum m, a running sum ℓ and a running output o, and when a new score raises the maximum, rescale what was summed so far:</p>
+    <div class="frm">m′ = max(m, x<sub>j</sub>)<br>c = e<sup>m − m′</sup><br>ℓ′ = ℓ·c + e<sup>x<sub>j</sub> − m′</sup><br>o′ = o·c + e<sup>x<sub>j</sub> − m′</sup>·v<sub>j</sub></div>
+    <p>At the end o/ℓ is exactly the softmax-weighted sum of v, with every exponent taken against the final maximum. Nothing in the row needs to be seen twice. The same update works on a whole tile of scores at once: take the tile's maximum, rescale once, add the tile. And two partial states (m₁, ℓ₁) and (m₂, ℓ₂) combine by the same rule, so the operation is associative and can be a tree reduction, as in chapter 5.</p>
+    <p>On the right, eight scores x<sub>j</sub>, each with a value v<sub>j</sub> (one number standing for a row of V). The bars are the current weights e<sup>x<sub>j</sub> − m</sup>: when the maximum moves, every earlier bar shrinks by the same factor c.</p>
+  </div>
+  <div class="panel">
+    <div class="ctl"><div id="oM"></div><div class="row"><button class="btn" id="oS"></button><button class="btn" id="oP"></button><button class="btn" id="oR"></button><button class="btn" id="oX"></button></div></div>
+    <div class="osm" id="oW"></div>
+    <div class="osm" id="oV"></div>
+    <div class="kv" id="oK" style="margin-top:12px"></div>
+    <div class="otab"><table><thead><tr><th>j</th><th class="n">x</th><th class="n">m</th><th class="n">c</th><th class="n">ℓ</th><th class="n">o</th></tr></thead><tbody id="oB"></tbody></table></div>
+    <p class="cap" id="oT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="tiles-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tiles">K and V through shared memory</h2>
+    <p>With the online update, attention becomes one kernel: the FlashAttention idea. A block takes a tile of query rows. It walks over K and V in tiles of 64 keys: loads the tile into shared memory (chapter 4), computes the 64 × 64 scores against its queries, folds them into the running m, ℓ and o, and moves on. The scores live in registers for a few instructions and are gone. Only O, L × d numbers, is written.</p>
+    <p>This is fusion (chapter 8) of three operators, but not the kind a compiler finds by itself: between the matrix multiply and the softmax sits a reduction over the whole row, and fusion across a full reduction normally stops there. The online form of softmax is what removes that barrier.</p>
+    <p>The kernel on the right is the course's teaching version: one thread per query row, 64 rows per block, d = 64 in FP32, with its q and o in registers. Production FlashAttention gives a tile of queries to a group of warps, uses tensor cores for both products (chapter 7), keeps P in FP16 or BF16 and overlaps the next tile's load with the current tile's math. The data flow is the same.</p>
+    <p class="cap" id="sT"></p>
+  </div>
+  <div>
+    <codefile src="programs/11-attention/attention.cu" lang="cuda" lines="37-59"/>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: three kernels against one</h2>
+    <p>The three naive kernels and the tiled one from the previous section, timed for L from 512 to 8192. The program also copies both outputs back and records the largest difference between them.</p>
+    <codefile src="programs/11-attention/attention.cu" lang="cuda" lines="9-36"/>
+    <runlog src="runs/latest/11-attention_attention.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="rL"></div>
+    <div class="tl" id="rF"><svg id="rG" role="img" aria-label="Time of naive and tiled attention against sequence length"></svg></div>
+    <div class="key"><span><i style="background:var(--cu)"></i>naive: three kernels</span><span><i style="background:var(--te)"></i>tiled: one kernel</span></div>
+    <div class="kv" id="rK" style="margin-top:16px"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Live: online softmax on your GPU</h2>
+    <div class="status" id="lSt" role="status">Checking for WebGPU…</div>
+    <p>The softmax step alone, on rows of 32 768 numbers, one workgroup per row. The classic safe softmax reads each row three times: for the maximum, for the sum, and to write the result. The online version finds the maximum and the sum in one read, then writes: two reads instead of three, at the price of a second exponent per element. If the rows fit in your GPU's cache, the extra read is nearly free and the two come close.</p>
+    <div class="row"><button class="btn pri" id="lRun" disabled></button></div>
+    <div class="prog"><i id="lPr"></i></div>
+<pre id="lW" data-lang="wgsl" data-label="softmax.wgsl">@group(0) @binding(0) var&lt;storage, read&gt; x: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; y: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; n: vec4u;
+var&lt;workgroup&gt; sm: array&lt;f32, 256&gt;;
+var&lt;workgroup&gt; sl: array&lt;f32, 256&gt;;
+
+fn reduce(t: u32, op: u32) {             // op 0: max, 1: sum, 2: (m, l) pairs
+    for (var s = 128u; s &gt; 0u; s &gt;&gt;= 1u) {
+        if (t &lt; s) {
+            if (op == 0u) { sm[t] = max(sm[t], sm[t + s]); }
+            else if (op == 1u) { sl[t] = sl[t] + sl[t + s]; }
+            else {
+                let m = max(sm[t], sm[t + s]);
+                sl[t] = sl[t] * exp(sm[t] - m) + sl[t + s] * exp(sm[t + s] - m);
+                sm[t] = m;
+            }
+        }
+        workgroupBarrier();
+    }
+}
+
+@compute @workgroup_size(256)
+fn safe3(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
+    let b = g.x * n.x;
+    var m = -3.0e38;
+    for (var j = t; j &lt; n.x; j += 256u) { m = max(m, x[b + j]); }       // read 1
+    sm[t] = m; workgroupBarrier(); reduce(t, 0u); m = sm[0];
+    var l = 0.0;
+    for (var j = t; j &lt; n.x; j += 256u) { l += exp(x[b + j] - m); }     // read 2
+    sl[t] = l; workgroupBarrier(); reduce(t, 1u); l = sl[0];
+    for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 3
+}
+
+@compute @workgroup_size(256)
+fn online(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
+    let b = g.x * n.x;
+    var m = -3.0e38;
+    var l = 0.0;
+    for (var j = t; j &lt; n.x; j += 256u) {                                // read 1
+        let v = x[b + j];
+        let m2 = max(m, v);
+        l = l * exp(m - m2) + exp(v - m2);
+        m = m2;
+    }
+    sm[t] = m; sl[t] = l; workgroupBarrier(); reduce(t, 2u);
+    m = sm[0]; l = sl[0];
+    for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 2
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <div id="lB"></div>
+    <div class="kv" id="lKV" style="margin-top:16px"></div>
+    <p class="cap" id="lT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What a compiler can and cannot derive</h2>
+    <p>The first series of this material builds a small neural-network compiler by hand, and its fusion pass works on a graph of operators: an elementwise operator after a matrix multiply folds into it, a reduction ends the group. Given matmul → softmax → matmul, such a pass fuses the scaling into the first matmul and stops at the softmax, because the softmax's maximum and sum need the whole row. That is the naive version of this chapter, three kernels and the L × L matrix in memory.</p>
+    <p>To reach the tiled version, the compiler has to <b>rewrite softmax into its online form</b> first: replace "max, then sum of exponents, then divide" with the running (m, ℓ) update and the rescaling of the partial output. That is an algebraic identity about exp, not a loop transformation, and no general fusion rule produces it. Once softmax is written that way, the rest (tiling K and V, keeping S in registers) is ordinary tiling and fusion that loop-level compilers do.</p>
+    <p>In practice compilers carry it as a pattern. PyTorch's <code>scaled_dot_product_attention</code> dispatches to a hand-written FlashAttention kernel; Triton ships fused attention as a tutorial kernel written in its block language, with the online softmax spelled out; XLA's GPU backend and TVM can match the attention subgraph and hand it to a fused library kernel. In MLIR the same is a rewrite pattern on the matched subgraph.</p>
+  </div>
+  <div class="co think"><div class="h">Think it through</div>
+    <p>The tiled kernel avoids the L × L matrix, but it still reads every K and V tile once for every block of 64 queries. How many bytes is that at L = 8192 and d = 64, and why does it hurt much less than the score matrix?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>There are 8192/64 = 128 blocks, and each reads all of K and V: 2 × 8192 × 64 × 4 bytes = 4 MiB per block, 512 MiB in all: more bytes than the score matrix itself, 8192² × 4. The difference is where it comes from. K and V together are 4 MiB, which fits in the GPU's L2 cache (5.5 MB on the RTX 2080 Ti), so after the first blocks the re-reads are served from L2, not DRAM. The score matrix is written and read once per element and fits in no cache. Larger query tiles cut the re-reads further, which is one reason production kernels give a tile of 128 queries to a group of warps.</p></details>
+  </div>
+</div>
+</section>

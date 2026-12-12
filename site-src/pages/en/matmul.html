@@ -1,0 +1,205 @@
+<!--{"title":"Matrix multiply","desc":"C = A·B on a GPU in five steps, from a naive loop to register tiles and cuBLAS: what each block, warp and thread computes, how much data each step reuses, a recorded run on an RTX 2080 Ti and a live WebGPU bench.","js":["matmul.js"]}-->
+<style>
+.mmh{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(18px,3vw,40px);align-items:start}
+#hF{min-height:0;aspect-ratio:1/1;max-width:640px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.kv.sm b{font-size:clamp(20px,2.2vw,26px)}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.sl .lbl{display:flex;justify-content:space-between;margin:0}.sl .lbl b{color:var(--ink);font-variant-numeric:tabular-nums}
+#rF{min-height:340px}#oF{min-height:280px}
+.ok{color:var(--te)}.bad{color:var(--rd)}
+@media(max-width:900px){.mmh{grid-template-columns:minmax(0,1fr)}#hF{max-width:none;order:-1}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 6</div>
+<h1>Matrix multiply: from naive loops to register tiles</h1>
+<p class="lead">Every element of <code>C = A·B</code> is a dot product of a row of A and a column of B: 2n³ floating-point operations for n × n matrices, and every number of A and B is used n times. The whole chapter is about one question: how many of those n uses can be served from fast memory instead of from DRAM. Below, the top-left corner of C, with the strips of A and B it needs. Pick a kernel and step along k.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hK" style="margin-bottom:14px"></div>
+  <div class="mmh">
+    <div>
+      <div class="kv sm" id="hKV"></div>
+      <p class="cap" id="hT" style="min-height:5.5em"></p>
+      <div class="row"><button class="btn" id="hS"></button><button class="btn" id="hP"></button><button class="btn" id="hR"></button></div>
+      <div class="key"><span><i style="background:color-mix(in srgb,var(--te) 22%,var(--s2));outline:1px solid var(--te)"></i>one block's tile of C</span><span><i style="background:var(--cu)"></i>one warp</span><span><i style="background:var(--vi)"></i>one thread</span><span><i style="background:var(--au)"></i>the slice of A and B loaded at this step</span></div>
+    </div>
+    <div class="fig" id="hF"><svg id="hG" role="img" aria-label="The part of C that a block, a warp and a thread compute, and the strips of A and B they read"></svg></div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="swap">Before reading on: two indices swapped</h2>
+<p>The first two kernels of the recorded program are the same three lines. The only difference is which of the two thread coordinates walks the rows of C and which walks the columns. Both do 2n³ operations and read the same numbers.</p>
+<codefile src="programs/06-matmul/matmul.cu" lang="cuda" lines="6-17"/>
+</div>
+<div class="co predict" id="p-swap" data-right="a">
+  <div class="h">Predict</div>
+  <p>At n = 2048 on an RTX 2080 Ti, the kernel where <code>threadIdx.x</code> walks the columns is:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>several times faster</button>
+    <button class="btn" data-o="b"><b>B</b>about as fast: the caches hide the difference</button>
+    <button class="btn" data-o="c"><b>C</b>about 8 times faster: 17 sectors per step become 4, and the time follows</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> In the first kernel a warp is 16 rows × 2 columns of C, so every load of A touches 16 different rows: 16 sectors for 64 useful bytes. In the second a warp is 2 rows × 16 columns: A is read as a broadcast and B as one contiguous run. The caches do catch part of the waste, which is why it is not 16 or 32 times.</p>
+  <div class="kv" id="pKV"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="coal-sec">
+<div class="w g2">
+  <div>
+    <h2 id="coalesce">What a warp loads in one step of k</h2>
+    <p>Chapter 3 measured it: the memory system moves 32-byte sectors, and a warp's load costs as many sectors as its 32 addresses fall into. In the naive kernel neighbouring threads get neighbouring <em>rows</em> of C. At a fixed k they read <code>A[r*n + k]</code> for 16 different r, 8 KiB apart, and write C down a column.</p>
+    <p>Swapping the indices puts neighbouring threads on neighbouring <em>columns</em>. Now the 32 threads read two numbers of A (each shared by 16 threads, a broadcast) and 16 consecutive numbers of B. Same arithmetic, a fraction of the traffic.</p>
+    <p>Both kernels still read every number of A and B from global memory n times: 2 loads for each fused multiply-add, 8 bytes for 2 operations, or 0.25 FLOP per byte. At the card's documented 616 GB/s that would cap them at about 154 GFLOP/s. Both recorded kernels are above that line: L1 and L2 catch repeated reads that this count assumes go to DRAM.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> One warp, one step of k: sectors per load</div>
+    <div id="cK" style="margin-bottom:12px"></div>
+    <table class="stack"><thead><tr><th>access</th><th>threads → addresses</th><th class="n">sectors</th><th class="n">bytes used / moved</th></tr></thead><tbody id="cT"></tbody></table>
+    <p class="cap" id="cC"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="smem-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tiles">Shared-memory tiles: load once, use T times</h2>
+    <p>A block computes a T × T tile of C. All its threads need the same T rows of A and the same T columns of B. So the block walks k in steps of T: every thread copies one number of A and one of B into shared memory (chapter 4), the block waits at <code>__syncthreads()</code>, and every thread does T multiply-adds from shared memory. A second barrier keeps the next copy from overwriting numbers still in use.</p>
+    <p>Each number now comes from global memory once per block instead of once per thread: global loads per FMA fall from 2 to 2/T. The limit is the block itself. With one thread per element of C, T × T threads must fit in a block (1024 at most), and two T × T tiles must fit in shared memory. Move the slider.</p>
+    <codefile src="programs/06-matmul/matmul.cu" lang="cuda" lines="18-32"/>
+  </div>
+  <div class="panel">
+    <div class="sl"><label class="lbl" for="tT"><span>Tile size T</span><b id="tTv"></b></label><input type="range" id="tT" min="0" max="4" step="1" value="3"></div>
+    <div class="kv" id="tKV" style="margin-top:14px"></div>
+    <p class="cap" id="tC"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="reg-sec">
+<div class="w g2">
+  <div>
+    <h2 id="registers">Register tiles: an outer product per thread</h2>
+    <p>With tiles in shared memory the global traffic is small, but each multiply-add still needs two reads of shared memory. Shared memory is fast, not free. A Turing SM does 64 FP32 multiply-adds per clock, while its shared memory delivers 32 words of 4 bytes per clock (32 banks), and every load is an instruction that takes an issue slot like an FMA. At one or two shared loads per FMA, the loads, not the arithmetic, set the pace.</p>
+    <p>The next step moves reuse one level down, into registers. Each thread computes a TM × TM patch of C. At every k it reads TM numbers of A and TM numbers of B from shared memory into registers and does TM² multiply-adds: the outer product of a column and a row. Shared reads per FMA fall to 2/TM. The recorded kernel uses TM = 4 and a 64 × 64 block tile with 256 threads.</p>
+    <p>The price is registers: TM² accumulators plus 2·TM operands per thread. More registers per thread means fewer warps per SM (chapter 5), and that is acceptable here: every warp has plenty of independent FMAs of its own to issue.</p>
+  </div>
+  <div class="panel">
+    <div class="sl"><label class="lbl" for="oT"><span>Thread tile TM × TM</span><b id="oTv"></b></label><input type="range" id="oT" min="0" max="3" step="1" value="2"></div>
+    <div class="fig" id="oF"><svg id="oG" role="img" aria-label="One thread's outer product: a column of A and a row of B in registers"></svg></div>
+    <div class="kv sm" id="oKV" style="margin-top:12px"></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w">
+<h2 id="recorded">Recorded: five kernels on an RTX 2080 Ti</h2>
+<div class="g2">
+  <div>
+    <p>The program multiplies two 2048 × 2048 matrices with the four kernels above and with cuBLAS SGEMM, takes the median of 9 launches, and compares every element of each result with the cuBLAS result. The register-tile kernel:</p>
+    <codefile src="programs/06-matmul/matmul.cu" lang="cuda" lines="33-62"/>
+    <div class="co predict" id="p-err" data-right="b">
+      <div class="h">Predict</div>
+      <p>The kernels sum 2048 products per element in float. Compared element by element with cuBLAS, the largest difference is:</p>
+      <div class="opts">
+        <button class="btn" data-o="a"><b>A</b>around 10⁻⁵: rounding differs between kernels</button>
+        <button class="btn" data-o="b"><b>B</b>exactly zero for every kernel</button>
+        <button class="btn" data-o="c"><b>C</b>zero for the simple kernels, nonzero for the tiled ones</button>
+      </div>
+      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Floating-point addition is not associative, so a different order would almost surely change the last bits. Here every kernel adds the products for one element in increasing k, one fused multiply-add at a time, and in this run cuBLAS evidently did the same. Tiling changed where the numbers come from, not the order of the sum. That is an observation of this run, not a rule: a library may split k across blocks (split-K) for other shapes and give a different answer.</p></div>
+    </div>
+    <runlog src="runs/latest/06-matmul_matmul.tsv"/>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="rL"></div>
+      <div id="rB"></div>
+      <div class="kv sm" id="rKV" style="margin-top:16px"></div>
+      <p class="cap" id="rT"></p>
+    </div>
+    <div class="panel" style="margin-top:20px">
+      <div class="lbl" id="fL"></div>
+      <div class="fig" id="rF"><svg id="rG" role="img" aria-label="Roofline: recorded speed against arithmetic intensity counted from the code"></svg></div>
+      <p class="cap" id="fT"></p>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: the same steps on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>Five versions in WGSL, run by your browser: the two naive orders, 16 × 16 shared tiles, and register tiles of 4 × 4 and 8 × 8. Each result is checked against the processor on 64 elements. The register-tile kernels are one template with five parameters; the page fills in the numbers and compiles the text, which is what an autotuner does.</p>
+    <div class="lbl">Matrix size n × n</div>
+    <div id="bN" style="margin-bottom:10px"></div>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+    <div class="lbl" style="margin-top:16px">Kernel text</div>
+    <div id="bV" style="margin-bottom:8px"></div>
+    <pre id="bK" data-lang="wgsl" data-label="kernel.wgsl">…</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv sm" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What cuBLAS still does, and who writes it for you</h2>
+    <p>The register-tile kernel is still well behind cuBLAS in the record. The usual remaining steps:</p>
+    <ul>
+      <li><b>Vector loads</b>: <code>float4</code> from global and shared memory, a quarter of the load instructions.</li>
+      <li><b>Double buffering</b>: load the next k-tile into registers while computing the current one, so the block never stalls on a copy (chapter 7 shows the pipeline).</li>
+      <li><b>Warp tiles</b>: a level between the block tile and the thread tile, so that a warp reads shared memory without bank conflicts.</li>
+      <li><b>Tensor cores</b> for lower precision: chapter 7.</li>
+    </ul>
+    <p>A tiling compiler generates exactly this structure. In Triton a program is one block tile: <code>tl.dot(a, b)</code> on two loaded tiles, and the compiler chooses warp and thread tiles, vector widths and the pipeline. <code>@triton.autotune</code> times a list of block sizes on first use, like the live bench above. In MLIR, the transform dialect tiles <code>linalg.matmul</code> level by level (<code>transform.structured.tile_using_forall</code> for blocks, again for threads) and promotes tiles to shared memory; TVM and its schedulers search the same space with a cost model.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>The register-tile kernel assumes n is a multiple of 64. What happens at n = 2050, and what are two ways to handle it?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>As written, the grid covers only 2048 columns and rows, and the loads read past the edges of each row. One fix pads the matrices to a multiple of 64 with zeros and ignores the extra results; it costs memory and a copy. The other guards every load (<code>row &lt; n ? A[…] : 0</code>) and every store, which costs a comparison per access but only on the edge blocks if the compiler specializes them. Triton's <code>mask=</code> argument is the second way; the bad case is a block of 64 that does a full tile of work for 2 useful columns.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: one program per block tile">@triton.autotune(configs=[
+    triton.Config({'BM': 64,  'BN': 64,  'BK': 16}, num_warps=4),
+    triton.Config({'BM': 128, 'BN': 128, 'BK': 8},  num_warps=8),
+], key=['M', 'N', 'K'])
+@triton.jit
+def matmul(a_ptr, b_ptr, c_ptr, M, N, K,
+           BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+    rm = tl.program_id(0) * BM + tl.arange(0, BM)
+    rn = tl.program_id(1) * BN + tl.arange(0, BN)
+    rk = tl.arange(0, BK)
+    acc = tl.zeros((BM, BN), dtype=tl.float32)
+    for k in range(0, K, BK):
+        a = tl.load(a_ptr + rm[:, None] * K + (k + rk)[None, :])
+        b = tl.load(b_ptr + (k + rk)[:, None] * N + rn[None, :])
+        acc += tl.dot(a, b)       # the compiler picks warp and thread tiles
+    tl.store(c_ptr + rm[:, None] * N + rn[None, :], acc)</pre>
+<pre data-lang="mlir" data-label="MLIR: the same tiling as transforms">%blk, %f0 = transform.structured.tile_using_forall %mm
+    tile_sizes [64, 64] (mapping = [#gpu.block&lt;y&gt;, #gpu.block&lt;x&gt;])
+%thr, %f1 = transform.structured.tile_using_forall %blk
+    tile_sizes [4, 4] (mapping = [#gpu.thread&lt;y&gt;, #gpu.thread&lt;x&gt;])</pre>
+    <p class="cap">Sketches, not complete programs: the Triton kernel omits strides and edge masks, and the MLIR fragment omits the k loop and the promotion to shared memory.</p>
+  </div>
+</div>
+</section>

@@ -1,0 +1,177 @@
+<!--{"title":"Слияние","desc":"Почему одно ядро видеокарты быстрее трёх: поездки в память, цена запуска и байты, которые двигает каждое ядро, — с пошаговым разбором y = gelu(x * w + b), записанным прогоном, моделью трафика, пятью версиями softmax с живым замером на WebGPU и тем, что сливают компиляторы.","js":["fusion.js"]}-->
+<style>
+#vK{font-size:13px!important}
+.fz{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.cdl{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
+.cdl div{padding:0 12px;white-space:pre;border-left:4px solid transparent}
+.cdl div.on{border-left-color:var(--cu);background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.cdl div.dim{color:var(--mut)}
+#hF{min-height:300px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.trips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.trips i{font:600 13px/1.5 "IBM Plex Mono",monospace;padding:2px 6px;border-radius:3px;font-style:normal}
+.trips i.r{background:color-mix(in srgb,var(--au) 25%,var(--s2));color:var(--ink)}.trips i.w{background:var(--cu);color:var(--on)}.trips i.k{background:var(--ink);color:var(--bg)}
+.vv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14em),1fr));gap:12px}
+.vv .panel h3{font-size:16px;margin:0 0 6px}.vv .panel p{font-size:14.5px;margin:0}
+.sr{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) minmax(0,7em);gap:10px;align-items:center;font-size:14px;padding:8px 0;border-top:1px solid var(--ln)}
+.sr:first-child{border-top:0}.sr .nm b{display:block;font-weight:600}.sr .nm span{color:var(--mut);font-size:13px}
+.sr .tt{display:grid;gap:3px}.sr .tt div{height:12px;border-radius:2px;background:var(--off);position:relative;overflow:hidden}
+.sr .tt i{position:absolute;inset:0 auto 0 0;border-radius:2px}.sr .tt .a i{background:var(--te)}.sr .tt .b i{background:var(--au)}
+.sr.md .tt .a i{background:repeating-linear-gradient(90deg,var(--te) 0 8px,transparent 8px 12px)}
+#cKV,#bKV,#pK{grid-template-columns:repeat(auto-fit,minmax(10em,1fr))}#hK{grid-template-columns:repeat(2,minmax(0,1fr))}#bKV b,#cKV b{font-size:clamp(24px,2.4vw,32px)}
+.sr .v{text-align:right;font:13px "IBM Plex Mono",monospace;white-space:nowrap}.sr .v small{display:block;color:var(--mut);font-size:13px}
+#rF,#cF{min-height:300px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.fz{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#hF{min-height:250px}}
+@media(max-width:600px){.sr{grid-template-columns:minmax(0,1fr) minmax(0,6.5em)}.sr .tt{grid-column:1/-1;grid-row:2}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 8</div>
+<h1>Слияние: почему одно ядро быстрее трёх</h1>
+<p class="lead">Слой нейросети часто заканчивается цепочкой дешёвых операций: умножить на вес, прибавить смещение, применить функцию активации. Если записать их тремя ядрами, каждый промежуточный результат уходит в память видеокарты и возвращается обратно. В одном слитом ядре он остаётся в регистре. Пройдите по шагам обе версии <code>y = gelu(x * w + b)</code> и посчитайте поездки.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hM" style="margin-bottom:14px"></div>
+  <div class="fz">
+    <div>
+      <div class="lbl">Ядра в порядке запуска</div>
+      <div class="cdl" id="hC"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="hS"></button><button class="btn" id="hP"></button><button class="btn" id="hR"></button></div>
+      <div class="kv" id="hK" style="margin-top:16px"></div>
+    </div>
+    <div>
+      <div class="fig" id="hF"><svg id="hG" role="img" aria-label="Массивы в памяти видеокарты и ядра, которые их читают и пишут"></svg></div>
+      <div class="key"><span><i style="background:var(--au)"></i>чтение из памяти</span><span><i style="background:var(--cu)"></i>запись в память</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>не записывается: остаётся в регистре</span></div>
+      <p class="cap" id="hT"></p>
+    </div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Прежде чем читать дальше: насколько быстрее?</h2>
+<p>Записанная программа запускает обе версии на векторах длиной до 2<sup>26</sup> чисел — это гораздо больше, чем вмещает любой кэш. Посчитайте по коду обращения к памяти на элемент: три ядра читают пять значений и пишут три; слитое ядро читает три и пишет одно. Арифметика одна и та же.</p>
+<codefile src="programs/08-fusion/fusion.cu" lang="cuda" lines="5-11"/>
+</div>
+<div class="co predict" id="p-fuse" data-right="b">
+  <div class="h">Предскажите</div>
+  <p>На самом большом векторе слитое ядро:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>примерно втрое быстрее: один запуск вместо трёх</button>
+    <button class="btn" data-o="b"><b>B</b>примерно вдвое быстрее: оно двигает вдвое меньше байт</button>
+    <button class="btn" data-o="c"><b>C</b>почти не быстрее: арифметика у видеокарты та же</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> На таком размере запуск стоит микросекунды, а ядра работают миллисекунды, так что запуски не важны. Арифметики — несколько десятков инструкций на элемент, и она прячется за задержкой памяти. Остаются байты: 32 на элемент против 16. Записанный прогон:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Записано: три ядра против одного</h2>
+    <p>Программа замеряет обе версии на восьми размерах вектора, от 2<sup>12</sup> до 2<sup>26</sup> элементов. График показывает время в логарифмических осях или пропускную способность каждой версии, если считать её байты по коду.</p>
+    <p>Видны три режима. На маленьких векторах время вообще не зависит от размера: это цена запуска ядер, и три запуска дороже одного. В середине все массивы помещаются в кэш L2 (около 5,5 МБ на этой видеокарте, по спецификации NVIDIA), и слитое ядро может превысить пик DRAM. На больших векторах обе версии идут около пика примерно в 616 ГБ/с, и отношение времён приходит к отношению байт.</p>
+    <codefile src="programs/08-fusion/fusion.cu" lang="cuda" lines="13-25"/>
+    <runlog src="runs/latest/08-fusion_fusion.tsv"/>
+    <p class="cap" id="rNote"></p>
+  </div>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><div class="lbl" id="rL" style="margin:0"></div><div id="rM"></div></div>
+    <div class="fig" id="rF"><svg id="rG" role="img" aria-label="Записанные время и пропускная способность слитой и раздельной версий в зависимости от размера вектора"></svg></div>
+    <div class="key"><span><i style="background:var(--cu)"></i>три ядра</span><span><i style="background:var(--te)"></i>одно слитое ядро</span><span id="rKey"></span></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="model-sec">
+<div class="w g2">
+  <div>
+    <h2 id="chain">Модель любой цепочки</h2>
+    <p>Запись даёт две константы. Время крошечного ядра — это цена запуска, а время большого слитого ядра даёт пропускную способность. С ними время любой цепочки поэлементных операций равно <code>запуски × цена запуска + байты ÷ пропускная способность</code>.</p>
+    <p>Без слияния каждая операция читает свои входы и пишет свой выход, так что байты растут с длиной цепочки. Со слиянием память трогают только исходные входы и последний выход. Двигайте ползунки: разрыв растёт с цепочкой, а на маленьких векторах он целиком состоит из запусков.</p>
+    <div class="lbl" style="margin-top:16px">Операции в цепочке</div>
+    <div id="cO"></div>
+    <label class="lbl" for="cK" style="display:flex;justify-content:space-between;margin-top:14px"><span>Длина цепочки</span><b id="cKv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="cK" min="1" max="12" step="1" value="3">
+    <label class="lbl" for="cN" style="display:flex;justify-content:space-between;margin-top:6px"><span>Элементов</span><b id="cNv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="cN" min="12" max="26" step="1" value="24">
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB"></div>
+    <div class="kv" id="cKV" style="margin-top:16px"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="sm-sec">
+<div class="w">
+<h2 id="softmax">Пять способов написать softmax</h2>
+<p style="max-width:80ch">Softmax, <code>y = exp(x − max) / сумма</code> по каждой строке, есть в каждом слое внимания. Арифметики в нём мало, а редукций две, так что скорость решает то, как он разбит на ядра. Под каждой версией — её поездки: чёрная плашка — запуск ядра, светлая — чтение всей матрицы, медная — запись. Версия 4 использует онлайн-softmax, который шаг за шагом строится в главе 11.</p>
+<div class="vv" id="vV"></div>
+<details style="margin-top:18px"><summary style="cursor:pointer;color:var(--te);min-height:32px">Код всех ядер на WGSL</summary><div id="vS" style="margin:10px 0"></div><pre id="vK" data-hl="wgsl" style="max-height:480px;font-size:12.5px"></pre></details>
+</div>
+</section>
+
+<section class="band" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Вживую: пять версий на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Страница запускает каждую версию на матрице из 4096 строк, сверяет по восемь строк каждого результата с расчётом на процессоре и замеряет время. До запуска столбики показывают модель записанной видеокарты: пропускную способность и цену запуска из записанного прогона слияния выше.</p>
+    <div class="lbl" style="margin-top:14px">Столбцов в строке</div>
+    <div id="bC"></div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="key"><span><i style="background:var(--te)"></i>время</span><span><i style="background:var(--au)"></i>трафик памяти, в размерах матрицы</span></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что сливают компиляторы и чего не могут</h2>
+    <p>Слияние поэлементных цепочек — первая оптимизация любого компилятора нейросетей. TorchInductor, бэкенд <code>torch.compile</code>, собирает в группы узлы графа, которые обходят одни и те же элементы, и генерирует по одному ядру Triton на группу. В XLA тот же шаг называется слиянием циклов (loop fusion). В MLIR операции <code>linalg</code> над тензорами сливаются так: потребителя разбивают на плитки и втягивают производителя в его цикл; затем IREE делает из каждой группы один dispatch-регион.</p>
+    <p>Редукция заканчивает простую группу слияния: у её результата другая форма. Компиляторы всё же сливают через неё, когда целая строка помещается в один блок: это версия 5 softmax, в Inductor она называется persistent reduction. Если не помещается, они проходят по строке в цикле, как версии 3 и 4.</p>
+    <p>Умножение матриц так с соседом не слить, но его <b>эпилог</b> — можно: смещение и активация выполняются над каждым готовым элементом результата, пока он ещё в регистрах. В главе 12 строится бэкенд, который сливает цепочки поэлементных операций; эпилог — та же идея, приставленная к концу умножения матриц. Два умножения матриц с softmax между ними требуют совсем другого алгоритма — это тема главы 11.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Слияние не бесплатно. Назовите два способа, которыми слитое ядро может оказаться медленнее ядер, которые оно заменило.</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Первый — повторные вычисления: если у промежуточного значения два потребителя в разных ядрах, слияние в оба вычисляет его дважды, и дорогой производитель (умножение матриц, длинная цепочка трансцендентных функций) стоит больше, чем экономия байт. Второй — ресурсы: слитому ядру нужны регистры всех его частей одновременно. Сверх бюджета регистров падает занятость или значения вытесняются в локальную память, а это снова DRAM. Компиляторы взвешивают и то и другое моделью стоимости, прежде чем сливать.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="что примерно генерирует Inductor для gelu(x * w + b)">@triton.jit
+def fused_mul_add_gelu(x_ptr, w_ptr, b_ptr, y_ptr, n, BLOCK: tl.constexpr):
+    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    mask = offs &lt; n
+    x = tl.load(x_ptr + offs, mask=mask)
+    w = tl.load(w_ptr + offs, mask=mask)
+    b = tl.load(b_ptr + offs, mask=mask)
+    u = x * w + b                       # t and u never leave registers
+    y = 0.5 * u * (1 + tanh(0.7978845608 * (u + 0.044715 * u * u * u)))
+    tl.store(y_ptr + offs, y, mask=mask)</pre>
+<pre data-lang="mlir" data-label="та же цепочка в linalg до слияния">%t = linalg.mul ins(%x, %w : tensor&lt;?xf32&gt;, tensor&lt;?xf32&gt;) outs(%e0 : tensor&lt;?xf32&gt;) -&gt; tensor&lt;?xf32&gt;
+%u = linalg.add ins(%t, %b : tensor&lt;?xf32&gt;, tensor&lt;?xf32&gt;) outs(%e1 : tensor&lt;?xf32&gt;) -&gt; tensor&lt;?xf32&gt;
+%y = linalg.generic ... ins(%u) { gelu } -&gt; tensor&lt;?xf32&gt;
+// elementwise fusion merges the three into one linalg.generic</pre>
+    <p class="cap">Ядро на Triton здесь написано вручную, чтобы показать форму вывода Inductor; настоящее имеет сгенерированные имена и подобранные размеры блоков. Установите <code>TORCH_LOGS="output_code"</code>, чтобы увидеть, что он генерирует для вашей модели.</p>
+  </div>
+</div>
+</section>

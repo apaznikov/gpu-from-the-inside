@@ -1,0 +1,39 @@
+/* Glossary: filter as you type over terms and definitions, with matches marked,
+   letter groups hidden when empty, and the query kept in the address (#q=…). */
+{
+const {$, nf, lang} = G;
+const RU = lang === 'ru';
+const S = RU ? {all: n => `${n} терминов`, some: (k, n) => `${k} из ${n}`} : {all: n => `${n} terms`, some: (k, n) => `${k} of ${n}`};
+const q = $('gQ'), N = $('gN'), E = $('gE');
+const items = [...document.querySelectorAll('.ge')].map(el => {
+  const dt = el.querySelector('dt'), p = el.querySelector('dd p');
+  return {el, dt, p, dtH: dt.innerHTML, pH: p.innerHTML, text: (dt.textContent + ' ' + p.textContent).toLowerCase().replace(/ё/g, 'е')};
+});
+const groups = [...document.querySelectorAll('.gl')];
+const norm = s => s.toLowerCase().replace(/ё/g, 'е').trim();
+const rx = s => new RegExp('(' + s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/е/g, '[её]') + ')', 'gi');
+/* mark matches in text nodes only, so tags and entities stay intact */
+function mark(h, r) { return h.replace(/(^|>)([^<]+)/g, (m, a, t) => a + t.replace(r, '<mark>$1</mark>')); }
+function run() {
+  const s = norm(q.value);
+  const words = s.split(/\s+/).filter(Boolean);
+  let k = 0;
+  items.forEach(it => {
+    const hit = words.every(w => it.text.includes(w));
+    it.el.hidden = !hit; if (hit) k++;
+    if (hit && words.length) { const r = rx(words.sort((a, b) => b.length - a.length).join('|')); it.dt.innerHTML = mark(it.dtH, r); it.p.innerHTML = mark(it.pH, r); }
+    else { it.dt.innerHTML = it.dtH; it.p.innerHTML = it.pH; }
+  });
+  groups.forEach(g => { g.hidden = !g.querySelector('.ge:not([hidden])'); });
+  N.textContent = words.length ? S.some(nf(k), nf(items.length)) : S.all(nf(items.length));
+  E.hidden = k > 0;
+  const h = words.length ? '#q=' + encodeURIComponent(q.value.trim()) : '';
+  if (location.hash.startsWith('#q=') || h) history.replaceState(null, '', h || location.pathname);
+}
+q.addEventListener('input', run);
+q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; run(); } });
+if (location.hash.startsWith('#q=')) q.value = decodeURIComponent(location.hash.slice(3));
+run();
+/* a link to #g-<term> from elsewhere must not land on a filtered-out entry */
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#g-') && q.value) { q.value = ''; run(); document.querySelector(location.hash)?.scrollIntoView(); } });
+}

@@ -1,0 +1,256 @@
+<!--{"title":"Тензорные ядра и точность","desc":"Что умножает тензорное ядро, какие форматы чисел оно принимает, чего стоит округление FP16 в длинной сумме, и записанное сравнение SGEMM, GEMM на тензорных ядрах в FP16 с суммой в FP32 и в FP16 и простого ядра WMMA на RTX 2080 Ti.","js":["tensor.js"]}-->
+<style>
+.fhd,.fr{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) minmax(0,8.5em) minmax(0,6.5em) minmax(0,8em);gap:12px;align-items:center}
+.fhd{font-size:13px;color:var(--mut);padding-bottom:6px}
+.fr{padding:9px 0;border-top:1px solid var(--ln);font-size:14px}
+.fr .nm b{display:block;font:600 15px "IBM Plex Mono",monospace}.fr .nm span{color:var(--mut);font-size:13px;line-height:1.3;display:block}
+.bt{display:flex;gap:2px;flex-wrap:nowrap}
+.bt i{flex:1 1 0;min-width:0;max-width:20px;height:24px;border-radius:2px;font:600 11px/24px "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--on);overflow:hidden}
+.bt i.s{background:var(--ink);color:var(--bg)}.bt i.e{background:var(--te)}.bt i.m{background:var(--cu)}.bt i.x{background:var(--off);color:var(--mut)}
+.fr .vl{font:13px "IBM Plex Mono",monospace;overflow-wrap:anywhere}
+.fr .er{text-align:right;font:13px "IBM Plex Mono",monospace}.fr .er small{display:block;color:var(--mut);font:13px var(--sans)}
+.fr .hw{font-size:13px;line-height:1.35}.hw.y{color:var(--te);font-weight:600}.hw.n{color:var(--mut)}
+.fr.off .bt{opacity:.55}
+.ov{color:var(--rd);font-weight:500;font-family:var(--sans);font-size:13px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.inrow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:14px}
+.inrow input{width:12em;font-family:"IBM Plex Mono",monospace}
+#xP .btn{font-family:"IBM Plex Mono",monospace;font-size:14px;min-height:40px;padding:0 10px}
+#uF{min-height:300px}#aF{min-height:340px}
+.mg{display:grid;grid-template-columns:auto auto;grid-template-areas:". b" "a c";gap:10px;justify-content:start}
+.mx{display:grid;gap:1px}
+.mx i{width:var(--cs,20px);height:var(--cs,20px);border-radius:2px;font:600 9.5px/var(--cs,20px) "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--mut);background:var(--off);cursor:pointer}
+.mx i.on{background:var(--cu);color:var(--on)}.mx i.g{background:color-mix(in srgb,var(--cu) 25%,var(--off));color:var(--ink)}
+.ln{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin:10px 0}
+.ln button{min-height:32px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);font:13px "IBM Plex Mono",monospace;cursor:pointer;padding:0}
+.ln button.on{background:var(--cu);color:var(--on);border-color:var(--cu)}
+.hold{font:13px/1.7 "IBM Plex Mono",monospace;overflow-wrap:anywhere}
+.gt{display:grid;gap:6px;margin-top:12px}
+.gr{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.gb{position:relative;height:22px;background:var(--off);border-radius:3px}
+.gb i{position:absolute;top:2px;height:18px;border-radius:2px;font:600 11px/18px "IBM Plex Mono",monospace;color:var(--on);text-align:center;font-style:normal;overflow:hidden}
+.gb i.l{background:var(--te)}.gb i.c{background:var(--cu)}
+.sl{display:grid;gap:12px}.sl .lbl{display:flex;justify-content:space-between;margin:0}.sl .lbl b{color:var(--ink);font-variant-numeric:tabular-nums}
+.kv.sm b{font-size:clamp(20px,2.2vw,26px)}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.fhd,.fr{grid-template-columns:minmax(0,6.5em) minmax(0,1fr) minmax(0,6.5em)}.fhd span:nth-child(n+4){display:none}.fr .vl{grid-column:2}.fr .er{grid-column:3}.fr .hw{grid-column:1/-1}.fr .bt{grid-column:2/-1;grid-row:1}}
+@media(max-width:560px){.fhd{display:none}.fr{grid-template-columns:minmax(0,1fr) max-content}.fr .nm,.fr .bt,.fr .hw{grid-column:1/-1;grid-row:auto}.fr .vl{grid-column:1}.fr .er{grid-column:2}.bt i{font-size:0;height:16px}.mg{--cs:14px}.mx i{font-size:0}.ln{grid-template-columns:repeat(8,minmax(0,1fr))}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 7</div>
+<h1>Тензорные ядра и точность</h1>
+<p class="lead">Тензорное ядро — блок внутри каждого раздела SM, который умножает небольшие матрицы одной инструкцией на весь варп. На RTX 2080 Ti оно в несколько раз быстрее обычных дорожек FP32, но только для коротких чисел: 16 бит вместо 32 (производитель указывает ещё 8- и 4-битные целые). Поэтому начнём с того, что число теряет, становясь короче. Впишите любое число.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="inrow"><div><label class="lbl" for="xIn">Число</label><input type="text" id="xIn" value="3.14159265" inputmode="decimal" autocomplete="off" spellcheck="false"></div><div id="xP"></div></div>
+  <div class="fhd"><span>формат</span><span>биты</span><span>хранится</span><span>ошибка</span><span>тензорные ядра этой видеокарты (Turing, sm_75)</span></div>
+  <div id="xR"></div>
+  <div class="key"><span><i style="background:var(--ink)"></i>знак</span><span><i style="background:var(--te)"></i>порядок: диапазон</span><span><i style="background:var(--cu)"></i>мантисса: точность</span><span><i style="background:var(--off)"></i>TF32: биты, которые тензорное ядро не читает</span></div>
+  <p class="cap">Округление к ближайшему, при равенстве — к чётному, посчитано на этой странице. Форматы с пометкой «не здесь» есть на более поздних видеокартах; ничто на этой странице их не запускало.</p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="acc16">Прежде чем читать дальше: в чём копить сумму?</h2>
+<p>Тензорное ядро вычисляет <code>D = A·B + C</code> над небольшими плитками. На Turing A и B — FP16, а сумма C, D может быть FP32 или FP16. Записанная программа умножает две матрицы 4096 × 4096 из чисел в [0, 1) обоими способами через cuBLAS и измеряет ошибку 64 выбранных элементов относительно эталона в двойной точности, посчитанного из тех же входов FP16. Значит, ошибка возникает при накоплении (а для результата в FP16 ещё и при его последнем округлении), а не при округлении входов.</p>
+<codefile src="programs/07-tensor/tensor.cu" lang="cuda" lines="71-76"/>
+</div>
+<div class="co predict" id="p-acc" data-right="a">
+  <div class="h">Предскажите</div>
+  <p>Если сменить аккумулятор с FP32 на FP16:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>почти вдвое быстрее, а ошибка вырастет примерно на два порядка</button>
+    <button class="btn" data-o="b"><b>B</b>скорость та же, ошибка больше: короче становится только результат</button>
+    <button class="btn" data-o="c"><b>C</b>вдвое быстрее при той же ошибке: произведения точны в обоих случаях</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> GeForce Turing выполняет накопление в FP16 на полной скорости тензорных ядер, а в FP32 — на половинной (документация производителя), и запись этому следует. Произведения двух чисел FP16 точны в обоих случаях; точность съедает сложение тысяч таких произведений в 16-битную сумму, у которой шаг около 1000 равен 0,5.</p>
+  <div class="kv sm" id="pKV1"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="range-sec">
+<div class="w g2">
+  <div>
+    <h2 id="range">Порядок против мантиссы: на что потратить 16 бит</h2>
+    <p>Число с плавающей точкой — это знак, порядок (куда поставить запятую) и мантисса (значащие цифры). Биты порядка покупают <b>диапазон</b>, биты мантиссы — <b>точность</b>. Шаг между соседними числами равен значению, умноженному на 2<sup>−число бит мантиссы</sup>, поэтому относительная ошибка одного округления не больше половины этого, какой бы ни была величина, пока число не вышло из диапазона.</p>
+    <p><b>FP16</b> отдаёт мантиссе 10 бит: около трёх десятичных знаков, но наибольшее число — 65&nbsp;504, а нормальные числа кончаются на 6·10⁻⁵. Градиенты при обучении выходят из этого диапазона в обе стороны, отсюда масштабирование потерь (loss scaling). <b>BF16</b> сохраняет 8 бит порядка от FP32 и оставляет мантиссе 7: два-три знака, диапазон FP32, а перевод — это отбрасывание младших 16 бит. Ему нужен Ampere или новее; у этой видеокарты тензорных ядер BF16 нет. <b>TF32</b> — это FP32 с мантиссой, обрезанной до 10 бит внутри тензорного ядра, тоже Ampere и новее.</p>
+    <p>FP8 (e4m3, e5m2) появился в Ada и Hopper, FP4 — в Blackwell. На практике их используют с масштабными множителями: для FP8 на Hopper и Ada — один на тензор, для FP4 на Blackwell — на каждый небольшой блок чисел. У FP4 e2m1 всего 15 различных значений.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">модель</span> Шаг между соседними числами в зависимости от значения</div>
+    <div class="fig" id="uF"><svg id="uG" role="img" aria-label="Шаг представимых чисел в FP32, BF16 и FP16 в зависимости от величины"></svg></div>
+    <div class="key" id="uK"></div>
+    <p class="cap">Логарифмические шкалы по обеим осям. Каждая линия — лесенка: шаг удваивается на каждой степени двойки. FP16 кончается на 65&nbsp;504 и ниже 6·10⁻⁵ становится субнормальным (шаг постоянный); BF16 покрывает диапазон FP32, но с ещё более грубой мантиссой, чем у FP16.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="sum-sec">
+<div class="w g2">
+  <div>
+    <h2 id="accumulation">Почему сумму держат в FP32</h2>
+    <p>Произведение матриц — это скалярные произведения: тысячи слагаемых подряд. Если копить сумму в FP16, она растёт, пока очередное слагаемое не станет меньше половины шага между числами FP16 рядом с суммой, и с этого момента слагаемые округляются то в ноль, то неравномерно вверх. Когда слагаемые около 0,25, а сумма больше 512, каждое сложение — в основном округление.</p>
+    <p>Порядок сложения важен не меньше формата. Тензорное ядро не прибавляет по одному произведению: оно складывает группу произведений внутри блока и только потом прибавляет группу к аккумулятору. Как устроены группы и внутреннее округление, NVIDIA не документирует. Модель справа складывает одни и те же случайные векторы тремя способами, условно беря группы по 8 (k одной инструкции <code>m16n8k8</code>), и сравнивает с записью при K = 4096.</p>
+    <div class="row" style="margin-top:10px"><button class="btn" id="aR">Другие случайные векторы</button></div>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">модель</span> <span class="tag rec">записано</span> Относительная ошибка скалярного произведения длины K, наибольшая из 16</div>
+    <div class="fig" id="aF"><svg id="aG" role="img" aria-label="Ошибка накопления в зависимости от длины скалярного произведения в разных форматах"></svg></div>
+    <div class="key" id="aL"></div>
+    <p class="cap" id="aT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="frag-sec">
+<div class="w g2">
+  <div>
+    <h2 id="fragments">Фрагменты: как 32 потока держат одну матрицу</h2>
+    <p>Тензорное ядро выполняет инструкцию <b>варпа</b>. <code>mma.sync.m16n8k8</code> — форма FP16, которая есть у Turing, — умножает плитку A 16 × 8 на плитку B 8 × 8 и прибавляет плитку C 16 × 8: 1024 умножения-сложения за инструкцию. Данные лежат в регистрах отдельных потоков, поэтому плитки разложены по 32 потокам. Каждый держит свой <b>фрагмент</b>: 4 числа A, 2 числа B и 4 числа C.</p>
+    <p>Раскладку задаёт железо. Нажмите на поток: подсветятся его элементы. Потоки образуют 8 групп по 4; группа владеет строками g и g + 8, а поток внутри группы — парой соседних столбцов, потому что два 16-битных числа делят один 32-битный регистр. Записанное ядро WMMA этого не видит: <code>wmma::fragment</code> скрывает раскладку, и на sm_75 один <code>wmma::mma_sync</code> 16 × 16 × 16 компилируется в четыре такие инструкции (<code>HMMA.1688</code> в SASS), как показывают опубликованные дизассемблированные листинги кода для Turing. SASS ядра WMMA в записи нет.</p>
+    <p class="m">Ampere добавил <code>m16n8k16</code> (<code>ldmatrix</code>, загружающая фрагменты из общей памяти, есть уже на Turing), Hopper — <code>wgmma</code> для групп из 4 варпов, которая читает B, а при желании и A, из общей памяти, Blackwell — <code>tcgen05</code>. Каждое поколение меняет раскладки, а вместе с ними и компилятор.</p>
+  </div>
+  <div class="panel">
+    <div id="mS" style="margin-bottom:10px"></div>
+    <div class="lbl">Поток варпа</div>
+    <div class="ln" id="mL"></div>
+    <div class="scroll"><div class="mg">
+      <div style="grid-area:b"><div class="lbl" id="mBl"></div><div class="mx" id="mB"></div></div>
+      <div style="grid-area:a"><div class="lbl" id="mAl"></div><div class="mx" id="mA"></div></div>
+      <div style="grid-area:c"><div class="lbl" id="mCl"></div><div class="mx" id="mC"></div></div>
+    </div></div>
+    <div class="hold" id="mH"></div>
+    <p class="cap">Число в клетке — поток, который её держит; светлые клетки принадлежат остальным потокам его группы из четырёх. Раскладки — из документации PTX ISA для входов <code>.f16</code> и аккумуляторов <code>.f32</code>.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w">
+<h2 id="recorded">Записано: одно произведение четырьмя способами</h2>
+<div class="g2">
+  <div>
+    <p>Четыре способа посчитать одно и то же произведение 4096 × 4096: cuBLAS SGEMM в FP32 на CUDA-ядрах, cuBLAS на тензорных ядрах с суммой в FP32 и в FP16 и написанное вручную ядро WMMA, в котором один варп считает одну плитку C 16 × 16, загружая фрагменты прямо из глобальной памяти.</p>
+    <codefile src="programs/07-tensor/tensor.cu" lang="cuda" lines="11-24"/>
+    <div class="co predict" id="p-wmma" data-right="c">
+      <div class="h">Предскажите</div>
+      <p>Ядро WMMA использует тензорные ядра, пик которых в FP16 в несколько раз выше пика FP32. По сравнению с cuBLAS SGEMM на обычных дорожках FP32 оно:</p>
+      <div class="opts">
+        <button class="btn" data-o="a"><b>A</b>быстрее: тензорные ядра выигрывают даже при наивном использовании</button>
+        <button class="btn" data-o="b"><b>B</b>примерно такое же по скорости</button>
+        <button class="btn" data-o="c"><b>C</b>в несколько раз медленнее</button>
+      </div>
+      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Каждый варп читает плитку A и плитку B 16 × 16 из глобальной памяти на каждые 4096 умножений-сложений, и ни один варп не делится загруженным: та же ошибка, что у наивного ядра главы 6, только арифметика теперь в несколько раз быстрее, и остаётся одно ожидание памяти. Тензорное ядро быстро ровно настолько, насколько быстро его кормят плитки в общей памяти и конвейер.</p></div>
+    </div>
+    <runlog src="runs/latest/07-tensor_tensor.tsv"/>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="rL"></div>
+      <div id="rB"></div>
+      <p class="cap" id="rT"></p>
+    </div>
+    <div class="panel" style="margin-top:20px">
+      <div class="lbl" id="eL"></div>
+      <div id="eB"></div>
+      <div class="kv sm" id="rKV" style="margin-top:16px"></div>
+      <p class="cap" id="eT"></p>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="pipe-sec">
+<div class="w g2">
+  <div>
+    <h2 id="pipeline">Как кормить тензорные ядра: конвейер плиток</h2>
+    <p>Ядро WMMA показывает задачу: тензорные ядра считают так быстро, что весь вопрос — вовремя подвезти данные. Ядро с плитками из главы 6 загружает плитку в общую память, ждёт на барьере, считает, снова ждёт. Пока плитка грузится, вычислители стоят.</p>
+    <p>Решение — <b>конвейер</b>: несколько буферов в общей памяти и запросы плиток k + 1, k + 2 … до того, как посчитана плитка k. Ampere добавил <code>cp.async</code> — копирование из глобальной памяти в общую в обход регистров; Hopper добавил <b>TMA</b> — блок, который копирует целый прямоугольник матрицы по одному запросу. У Turing нет ни того, ни другого, поэтому ядро на этой видеокарте делает двойную буферизацию через регистры: загрузить следующую плитку в регистры, посчитать текущую, затем записать регистры в общую память.</p>
+    <p>В Triton число буферов — это <code>num_stages</code>. При одной стадии загрузки и вычисления чередуются; при достаточном числе стадий арифметика занята всё время.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">модель</span> Восемь плиток через конвейер</div>
+    <div class="sl">
+      <div><label class="lbl" for="pS"><span>Стадий (буферов в общей памяти)</span><b id="pSv"></b></label><input type="range" id="pS" min="1" max="5" value="1"></div>
+      <div><label class="lbl" for="pL"><span>Загрузка дольше шага вычисления в</span><b id="pLv"></b></label><input type="range" id="pL" min="1" max="6" step=".5" value="3"></div>
+    </div>
+    <div class="gt" id="pG"></div>
+    <div class="kv sm" id="pK" style="margin-top:14px"></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Вживую: округление FP16 на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>WebGPU не даёт доступа к тензорным ядрам, поэтому этот замер не измеряет их скорость. Он проверяет арифметику: ваша видеокарта считает 64 скалярных произведения длины 4096 из входов того же вида, что и в записанной программе, тремя способами, а страница сравнивает каждое с эталоном в двойной точности. Округление до FP16 делает <code>pack2x16float</code>, который есть в любой реализации WebGPU.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+<pre id="bK" data-lang="wgsl" data-label="dot.wgsl">@group(0) @binding(0) var&lt;storage, read&gt; a: array&lt;f32&gt;;   // FP16 values, stored as f32
+@group(0) @binding(1) var&lt;storage, read&gt; b: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;storage, read_write&gt; out: array&lt;f32&gt;;
+
+fn h(x: f32) -&gt; f32 { return unpack2x16float(pack2x16float(vec2f(x, 0.0))).x; }
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) g: vec3u) {
+    let o = g.x * 4096u;
+    var s32 = 0.0;  var s16 = 0.0;  var s8 = 0.0;
+    for (var k = 0u; k &lt; 4096u; k++) {
+        let p = a[o + k] * b[o + k];      // exact: 11 bits x 11 bits
+        s32 = s32 + p;                     // FP32 sum
+        s16 = h(s16 + p);                  // FP16 sum, one product at a time
+    }
+    for (var k = 0u; k &lt; 4096u; k += 8u) {
+        var q = 0.0;                       // 8 products, as in one m16n8k8 step
+        for (var j = 0u; j &lt; 8u; j++) { q = q + a[o + k + j] * b[o + k + j]; }
+        s8 = h(s8 + q);                    // then one FP16 rounding
+    }
+    out[g.x * 3u] = s32;  out[g.x * 3u + 1u] = s16;  out[g.x * 3u + 2u] = s8;
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что с этим делает компилятор</h2>
+    <p>В Triton произведение плиток — одна строка <code>acc += tl.dot(a, b)</code>, где <code>acc</code> объявлен как FP32. Компилятор выбирает инструкцию под целевую видеокарту (<code>mma</code> на Turing и Ampere, <code>wgmma</code> на Hopper, <code>tcgen05</code> на Blackwell, MFMA на AMD), раскладывает плитки по потокам (раскладки <code>#nvidia_mma</code> и <code>#dot_op</code> диалекта TritonGPU) и превращает цикл по k в конвейер из <code>num_stages</code> буферов. <code>input_precision="tf32"</code> или <code>"ieee"</code> решает, можно ли обрезать входы FP32 до TF32.</p>
+    <p>В MLIR те же инструкции представлены в диалекте <code>nvgpu</code> (<code>nvgpu.mma.sync</code>, <code>nvgpu.ldmatrix</code>, <code>nvgpu.warpgroup.mma</code>) и в <code>amdgpu.mfma</code> для AMD. Тип аккумулятора компилятор не вправе выбирать молча: он меняет ответ, как показывает запись. Фреймворки выносят его в политику (смешанная точность, «разрешить TF32»), а компилятор доносит её до инструкции.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Входы записи лежат в [0, 1), так что каждое произведение положительно и суммы растут. Лучше или хуже было бы накопление в FP16 на входах из [−1, 1) и почему это не довод в его пользу?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Обычно лучше: при разных знаках текущая сумма растёт как √K, а не как K, поэтому остаётся там, где шаг FP16 мал, и ошибка падает во много раз. Но ошибка относительна к результату, а сумма разных знаков может быть близка к нулю, когда слагаемые не малы: тогда абсолютная ошибка, заданная самыми большими частичными суммами, может быть велика по сравнению с ответом. Безопасный выбор зависит от данных, которых ядро не видит; накопление в FP32 — выбор по умолчанию, потому что оно безопасно для любых данных ценой половины пика.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: точность задают две строки">acc = tl.zeros((BM, BN), dtype=tl.float32)   # accumulator: FP32
+for k in range(0, K, BK):
+    a = tl.load(a_ptrs)                        # tiles: FP16
+    b = tl.load(b_ptrs)
+    acc += tl.dot(a, b)                        # lowered to mma on sm_75
+    a_ptrs += BK * stride_ak
+    b_ptrs += BK * stride_bk
+tl.store(c_ptrs, acc.to(tl.float16))           # round once, at the end
+# matmul[grid](..., num_warps=4, num_stages=2)</pre>
+<pre data-lang="ptx" data-label="PTX: одна инструкция тензорного ядра Turing">mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32
+    {%f0, %f1, %f2, %f3},     // D: 4 floats per thread
+    {%r0, %r1},               // A: 4 halves in 2 registers
+    {%r2},                    // B: 2 halves in 1 register
+    {%f0, %f1, %f2, %f3};     // C</pre>
+  </div>
+</div>
+</section>

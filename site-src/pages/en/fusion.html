@@ -1,0 +1,177 @@
+<!--{"title":"Fusion","desc":"Why one GPU kernel beats three: memory trips, launch overhead and the bytes each kernel moves, with a step-through of y = gelu(x * w + b), a recorded run, a traffic model, five softmax versions measured live in WebGPU, and what compilers fuse.","js":["fusion.js"]}-->
+<style>
+#vK{font-size:13px!important}
+.fz{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.cdl{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
+.cdl div{padding:0 12px;white-space:pre;border-left:4px solid transparent}
+.cdl div.on{border-left-color:var(--cu);background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.cdl div.dim{color:var(--mut)}
+#hF{min-height:300px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.trips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.trips i{font:600 13px/1.5 "IBM Plex Mono",monospace;padding:2px 6px;border-radius:3px;font-style:normal}
+.trips i.r{background:color-mix(in srgb,var(--au) 25%,var(--s2));color:var(--ink)}.trips i.w{background:var(--cu);color:var(--on)}.trips i.k{background:var(--ink);color:var(--bg)}
+.vv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14em),1fr));gap:12px}
+.vv .panel h3{font-size:16px;margin:0 0 6px}.vv .panel p{font-size:14.5px;margin:0}
+.sr{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) minmax(0,7em);gap:10px;align-items:center;font-size:14px;padding:8px 0;border-top:1px solid var(--ln)}
+.sr:first-child{border-top:0}.sr .nm b{display:block;font-weight:600}.sr .nm span{color:var(--mut);font-size:13px}
+.sr .tt{display:grid;gap:3px}.sr .tt div{height:12px;border-radius:2px;background:var(--off);position:relative;overflow:hidden}
+.sr .tt i{position:absolute;inset:0 auto 0 0;border-radius:2px}.sr .tt .a i{background:var(--te)}.sr .tt .b i{background:var(--au)}
+.sr.md .tt .a i{background:repeating-linear-gradient(90deg,var(--te) 0 8px,transparent 8px 12px)}
+#cKV,#bKV,#pK{grid-template-columns:repeat(auto-fit,minmax(10em,1fr))}#hK{grid-template-columns:repeat(2,minmax(0,1fr))}#bKV b,#cKV b{font-size:clamp(24px,2.4vw,32px)}
+.sr .v{text-align:right;font:13px "IBM Plex Mono",monospace;white-space:nowrap}.sr .v small{display:block;color:var(--mut);font-size:13px}
+#rF,#cF{min-height:300px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.fz{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#hF{min-height:250px}}
+@media(max-width:600px){.sr{grid-template-columns:minmax(0,1fr) minmax(0,6.5em)}.sr .tt{grid-column:1/-1;grid-row:2}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 8</div>
+<h1>Fusion: why one kernel beats three</h1>
+<p class="lead">A neural network layer often ends with a chain of cheap operations: multiply by a weight, add a bias, apply an activation. Written as three kernels, every intermediate result goes out to GPU memory and comes back. Fused into one kernel, it stays in a register. Step through both versions of <code>y = gelu(x * w + b)</code> below and count the trips.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hM" style="margin-bottom:14px"></div>
+  <div class="fz">
+    <div>
+      <div class="lbl">The kernels, in launch order</div>
+      <div class="cdl" id="hC"></div>
+      <div class="row" style="margin-top:12px"><button class="btn" id="hS"></button><button class="btn" id="hP"></button><button class="btn" id="hR"></button></div>
+      <div class="kv" id="hK" style="margin-top:16px"></div>
+    </div>
+    <div>
+      <div class="fig" id="hF"><svg id="hG" role="img" aria-label="Arrays in GPU memory and the kernels that read and write them"></svg></div>
+      <div class="key"><span><i style="background:var(--au)"></i>read from memory</span><span><i style="background:var(--cu)"></i>written to memory</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>never written: stays in a register</span></div>
+      <p class="cap" id="hT"></p>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Before reading on: how much faster?</h2>
+<p>The recorded program runs both versions over vectors of up to 2<sup>26</sup> floats, far more than any cache holds. Count the memory accesses per element in the code: the three kernels read five values and write three; the fused kernel reads three and writes one. The arithmetic is identical.</p>
+<codefile src="programs/08-fusion/fusion.cu" lang="cuda" lines="5-11"/>
+</div>
+<div class="co predict" id="p-fuse" data-right="b">
+  <div class="h">Predict</div>
+  <p>On the largest vector, the fused kernel is:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>about 3 times faster: one launch instead of three</button>
+    <button class="btn" data-o="b"><b>B</b>about 2 times faster: it moves half the bytes</button>
+    <button class="btn" data-o="c"><b>C</b>barely faster: the GPU does the same arithmetic</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> At this size a launch costs microseconds and the kernels run for milliseconds, so launches do not matter. The arithmetic is a few dozen instructions per element, hidden under memory latency. What is left is bytes: 32 per element against 16. The recorded run:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: three kernels against one</h2>
+    <p>The program times both versions on eight vector sizes, from 2<sup>12</sup> to 2<sup>26</sup> elements. The chart shows time on logarithmic axes, or the bandwidth each version achieves if you count its bytes from the code.</p>
+    <p>Three regimes show up. On small vectors the time does not depend on size at all: it is the cost of launching kernels, and three launches cost more than one. In the middle, all arrays fit in the L2 cache (about 5.5 MB on this GPU, by NVIDIA's specification), and the fused kernel can exceed the DRAM peak. On large vectors both versions run near the peak of about 616 GB/s, and the ratio of times settles at the ratio of bytes.</p>
+    <codefile src="programs/08-fusion/fusion.cu" lang="cuda" lines="13-25"/>
+    <runlog src="runs/latest/08-fusion_fusion.tsv"/>
+    <p class="cap" id="rNote"></p>
+  </div>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><div class="lbl" id="rL" style="margin:0"></div><div id="rM"></div></div>
+    <div class="fig" id="rF"><svg id="rG" role="img" aria-label="Recorded time and bandwidth of the fused and unfused versions against vector size"></svg></div>
+    <div class="key"><span><i style="background:var(--cu)"></i>three kernels</span><span><i style="background:var(--te)"></i>one fused kernel</span><span id="rKey"></span></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="model-sec">
+<div class="w g2">
+  <div>
+    <h2 id="chain">A model of any chain</h2>
+    <p>The record gives two constants. The time of a tiny kernel is the cost of a launch, and the time of a large fused kernel gives the bandwidth. With them, the time of any chain of element-wise operations is <code>launches × launch cost + bytes ÷ bandwidth</code>.</p>
+    <p>Unfused, every operation reads its inputs and writes its output, so the bytes grow with the length of the chain. Fused, only the first inputs and the last output touch memory. Move the sliders: the gap grows with the chain, and on small vectors it is all launch cost.</p>
+    <div class="lbl" style="margin-top:16px">Operations in the chain</div>
+    <div id="cO"></div>
+    <label class="lbl" for="cK" style="display:flex;justify-content:space-between;margin-top:14px"><span>Chain length</span><b id="cKv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="cK" min="1" max="12" step="1" value="3">
+    <label class="lbl" for="cN" style="display:flex;justify-content:space-between;margin-top:6px"><span>Elements</span><b id="cNv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="cN" min="12" max="26" step="1" value="24">
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB"></div>
+    <div class="kv" id="cKV" style="margin-top:16px"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="sm-sec">
+<div class="w">
+<h2 id="softmax">Five ways to write softmax</h2>
+<p style="max-width:80ch">Softmax, <code>y = exp(x − max) / sum</code> along each row, sits in every attention layer. It has little arithmetic and two reductions, so how it is split into kernels decides its speed. Under each version are its trips: a black chip is a kernel launch, a light one reads the whole matrix, a copper one writes it. Version 4 uses the online softmax that chapter 11 builds up step by step.</p>
+<div class="vv" id="vV"></div>
+<details style="margin-top:18px"><summary style="cursor:pointer;color:var(--te);min-height:32px">The WGSL source of every kernel</summary><div id="vS" style="margin:10px 0"></div><pre id="vK" data-hl="wgsl" style="max-height:480px;font-size:12.5px"></pre></details>
+</div>
+</section>
+
+<section class="band" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: the five versions on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>The page runs every version on a matrix of 4096 rows, checks eight rows of each result against a computation on the CPU, and times it. Before you run it, the bars show a model of the recorded GPU: the bandwidth and launch cost from the recorded fusion run above.</p>
+    <div class="lbl" style="margin-top:14px">Columns per row</div>
+    <div id="bC"></div>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="key"><span><i style="background:var(--te)"></i>time</span><span><i style="background:var(--au)"></i>memory traffic, in matrix sizes</span></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What compilers fuse, and what they cannot</h2>
+    <p>Fusing element-wise chains is the first optimization every deep-learning compiler does. TorchInductor, the backend of <code>torch.compile</code>, groups the nodes of a graph that iterate over the same elements and emits one Triton kernel per group. XLA calls the same step loop fusion. In MLIR, <code>linalg</code> operations on tensors are fused by tiling the consumer and pulling the producer into its loop; IREE then forms one dispatch region per group.</p>
+    <p>A reduction ends a simple fusion group, because its output has a different shape. Compilers still fuse across it when a whole row fits in one block: that is version 5 of softmax, which Inductor calls a persistent reduction. When it does not fit, they loop over the row, as versions 3 and 4 do.</p>
+    <p>A matrix multiply cannot be fused into its neighbour the same way, but its <b>epilogue</b> can: the bias and activation run on each finished output element while it is still in registers. Chapter 12 builds a backend that fuses element-wise chains; an epilogue is the same idea attached to the end of a matrix multiply. Two matrix multiplies with a softmax between them need a different algorithm altogether, which is the subject of chapter 11.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>Fusion is not free. Name two ways a fused kernel can end up slower than the kernels it replaced.</p>
+    <details class="reveal"><summary>One way to see it</summary><p>First, recomputation: if an intermediate has two consumers that land in different kernels, fusing it into both recomputes it, and an expensive producer (a matrix multiply, a long transcendental chain) costs more than the bytes it saves. Second, resources: the fused kernel needs the registers of all its parts at once. Past the register budget, occupancy falls or values spill to local memory, which is DRAM again. Compilers weigh both with a cost model before they fuse.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="what Inductor emits for gelu(x * w + b), roughly">@triton.jit
+def fused_mul_add_gelu(x_ptr, w_ptr, b_ptr, y_ptr, n, BLOCK: tl.constexpr):
+    offs = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    mask = offs &lt; n
+    x = tl.load(x_ptr + offs, mask=mask)
+    w = tl.load(w_ptr + offs, mask=mask)
+    b = tl.load(b_ptr + offs, mask=mask)
+    u = x * w + b                       # t and u never leave registers
+    y = 0.5 * u * (1 + tanh(0.7978845608 * (u + 0.044715 * u * u * u)))
+    tl.store(y_ptr + offs, y, mask=mask)</pre>
+<pre data-lang="mlir" data-label="the same chain in linalg, before fusion">%t = linalg.mul ins(%x, %w : tensor&lt;?xf32&gt;, tensor&lt;?xf32&gt;) outs(%e0 : tensor&lt;?xf32&gt;) -&gt; tensor&lt;?xf32&gt;
+%u = linalg.add ins(%t, %b : tensor&lt;?xf32&gt;, tensor&lt;?xf32&gt;) outs(%e1 : tensor&lt;?xf32&gt;) -&gt; tensor&lt;?xf32&gt;
+%y = linalg.generic ... ins(%u) { gelu } -&gt; tensor&lt;?xf32&gt;
+// elementwise fusion merges the three into one linalg.generic</pre>
+    <p class="cap">The Triton kernel is written by hand here to show the shape of Inductor's output; the real one has generated names and tuned block sizes. Set <code>TORCH_LOGS="output_code"</code> to see what it emits for your model.</p>
+  </div>
+</div>
+</section>

@@ -1,0 +1,212 @@
+<!--{"title":"Asynchrony","desc":"CUDA streams, copy engines, pinned memory and events: how to overlap copies with compute, with a timeline simulator and a recorded timeline from a real GPU.","js":["async.js"]}-->
+<style>
+.tl{position:relative;width:100%}.tl>svg{display:block;width:100%}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px 22px;margin-bottom:16px}
+.ctl .lbl{margin-bottom:4px}.ctl .seg .btn{min-width:44px;padding:0 11px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.key i.wt{background:repeating-linear-gradient(45deg,var(--mut) 0 1.5px,transparent 1.5px 5px);outline:1px solid var(--ln)}
+.tlh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;margin:18px 0 4px}.tlh .lbl{margin:0}
+.ntr{border:1px dashed var(--au);border-radius:6px;padding:10px 14px;color:var(--mut);font-size:15px;margin:0 0 14px}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 10</div>
+<h1>Asynchrony: copies and compute at the same time</h1>
+<p class="lead">A GPU is not one machine but several. The SMs compute, and separate <em>copy engines</em> move data over PCIe between host memory and the GPU's memory. If a program waits for each step before starting the next, two of the three stand idle. Below, a buffer is copied in, processed and copied out, split into chunks. Choose how many chunks and how many streams, and watch the three lanes.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="ctl">
+    <div><div class="lbl">Chunks</div><div id="aN"></div></div>
+    <div><div class="lbl">Streams</div><div id="aS"></div></div>
+    <div><label class="lbl" for="aK" style="display:flex;justify-content:space-between"><span>Kernel length, relative to the recorded one</span><b id="aKv" class="num" style="color:var(--ink)"></b></label><input type="range" id="aK" min="-2" max="2" step="0.5" value="0"></div>
+    <div><div class="lbl">Order of issue</div><div id="aO"></div></div>
+    <div><div class="lbl">Copy engines</div><div id="aE"></div></div>
+    <div><div class="lbl">Host memory</div><div id="aM"></div></div>
+  </div>
+  <div class="kv" id="aKV"></div>
+  <div class="tlh"><div class="lbl" id="aL"></div></div>
+  <div class="tl" id="aF"><svg id="aG" role="img" aria-label="Simulated timeline of copy engines and SMs"></svg></div>
+  <div class="tlh"><div class="lbl" id="aRL"></div><div id="aRS"></div></div>
+  <div class="tl" id="aRF"><svg id="aRG" role="img" aria-label="Recorded timeline of copy engines and SMs"></svg></div>
+  <div class="key"><span><i style="background:var(--cu)"></i>copy in (H2D)</span><span><i style="background:var(--te)"></i>kernel</span><span><i style="background:var(--vi)"></i>copy out (D2H)</span><span><i class="wt"></i>issued, waiting for a busy engine</span></div>
+  <p class="cap" id="aT"></p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Before reading on: what do four streams buy?</h2>
+<p>The recorded program copies 64 MB to the GPU, runs a kernel over it and copies it back. It splits the buffer into 8 chunks. With one stream every chunk goes copy in, kernel, copy out, and only then does the next chunk start. With four streams chunk <i>k</i> goes into stream <i>k</i> mod 4. The kernel was made about as long as one copy.</p>
+<codefile src="programs/10-async/streams.cu" lang="cuda" lines="36-46"/>
+</div>
+<div class="co predict" id="p-async" data-right="a">
+  <div class="h">Predict</div>
+  <p>Against one stream, four streams finish the whole job:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>less than 3 times faster: there are only three engines, and the pipeline has to fill and drain</button>
+    <button class="btn" data-o="b"><b>B</b>about 4 times faster: four streams work in parallel</button>
+    <button class="btn" data-o="c"><b>C</b>no faster: everything goes over the same PCIe link</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Streams are queues, not processors. What runs at the same time is the H2D copy engine, the SMs and the D2H copy engine: three lanes, so three times at best, and less because the first copy and the last copy out run alone. PCIe carries both directions at once, so C is wrong too. The recorded run:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="host-sec">
+<div class="w g2">
+  <div>
+    <h2 id="timelines">Two timelines: the host and the device</h2>
+    <p>The CPU (the <b>host</b>) and the GPU (the <b>device</b>) run independently. A kernel launch does not run the kernel; it puts a command into a queue and returns in a few microseconds. The GPU takes commands from the queue when it is ready.</p>
+    <p>Some calls make the host wait. <code>cudaMemcpy</code> returns only when the copy is done, and before starting it waits for everything already queued. <code>cudaDeviceSynchronize</code> and <code>cudaStreamSynchronize</code> wait on purpose. <code>cudaMemcpyAsync</code> only queues the copy, and the host is free to do its own work until it needs the result.</p>
+    <p>Switch between the three versions of the same program on the right. The work on the GPU is the same each time; what changes is how long the host stands still.</p>
+  </div>
+  <div class="panel">
+    <div id="hN" style="margin-bottom:12px"></div>
+    <div class="lbl"><span class="tag mod">model</span> <span id="hL"></span></div>
+    <div class="tl" id="hF"><svg id="hG" role="img" aria-label="Host and device timelines"></svg></div>
+    <div class="key"><span><i style="background:var(--mut)"></i>API call</span><span><i class="wt"></i>host blocked</span><span><i style="background:var(--au)"></i>host's own work</span></div>
+    <p class="cap" id="hT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="streams-sec">
+<div class="w g2">
+  <div>
+    <h2 id="streams">Streams, engines and the order of issue</h2>
+    <p>A <b>stream</b> is a queue of commands that run in order. Commands in different streams have no order between them, so the GPU may run them at the same time if it has a free unit. Without an explicit stream, work goes into the default stream, which in the legacy mode also waits for all other streams: a program that never names a stream gets no overlap at all.</p>
+    <p>Below the streams the GPU has hardware queues: one for each copy engine and one for the SMs. A copy engine takes copies in the order the host issued them, whatever stream they came from. This is why the order of issue matters on a GPU with a single copy engine: issued chunk by chunk, the copy out of chunk 0 is queued in front of the copy in of chunk 1, and it cannot start before kernel 0 ends. Everything behind it waits. Issuing by stage (all copies in, then all kernels, then all copies out) avoids it. Try "1" copy engine with both orders in the simulator above.</p>
+    <p>Two copy engines, one per direction, make both orders work. The recorded GPU has at least two: in its timeline copies in both directions run at the same time.</p>
+  </div>
+  <div>
+<pre data-lang="cuda" data-label="issue by chunk (depth first)">for (int k = 0; k &lt; CH; k++) {
+    cudaStream_t st = s[k % NS];
+    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
+    work&lt;&lt;&lt;CN/256, 256, 0, st&gt;&gt;&gt;(d + k*CN, CN);
+    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
+}</pre>
+<pre data-lang="cuda" data-label="issue by stage (breadth first)">for (int k = 0; k &lt; CH; k++)
+    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
+for (int k = 0; k &lt; CH; k++)
+    work&lt;&lt;&lt;CN/256, 256, 0, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
+for (int k = 0; k &lt; CH; k++)
+    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</pre>
+    <p class="cap">Both loops give each chunk the same three steps in the same stream. Only the order in which the commands reach the hardware queues differs. The kernels here each fill the whole GPU, so they run one after another; small kernels from different streams can also run side by side on the SMs.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="pinned-sec">
+<div class="w g2">
+  <div>
+    <h2 id="pinned">Pinned and pageable memory</h2>
+    <p>A copy engine reads host memory by DMA: it addresses physical pages directly, without the CPU. Ordinary memory from <code>malloc</code> is <b>pageable</b>: the operating system may move or swap out its pages at any moment, so the engine cannot be pointed at it. The driver copies pageable data through a pinned staging buffer of its own, chunk by chunk, with the CPU doing an extra copy on the way.</p>
+    <p><b>Pinned</b> (page-locked) memory from <code>cudaMallocHost</code> or <code>cudaHostAlloc</code> stays where it is, and the engine reads it directly. Two things follow:</p>
+    <ul>
+      <li>copies are faster, since there is no extra CPU copy;</li>
+      <li><code>cudaMemcpyAsync</code> is really asynchronous only with pinned memory. With pageable memory the host waits while the data is staged, and a copy out waits until it is complete. Set "pageable" in the simulator: the overlap disappears.</li>
+    </ul>
+    <p>Pinned memory is taken away from the operating system, so a program pins its transfer buffers, not everything. The recorded GPU sits in a PCIe 3.0 x16 slot (<code>nvidia-smi.txt</code>), whose specification gives about 15.75 GB/s in each direction.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="events-sec">
+<div class="w g2">
+  <div>
+    <h2 id="events">Events: markers in a stream</h2>
+    <p>An <b>event</b> is a marker put into a stream. When the stream reaches it, the GPU writes down the time and marks the event complete. Events serve two purposes.</p>
+    <p><b>Timing.</b> <code>cudaEventElapsedTime(&amp;ms, a, b)</code> gives the time between two events by the GPU's clock, without the host's noise. The recorded program puts an event before and after every copy and kernel, and the timelines on this page are drawn from those events. An event marks the moment the stream <em>got to</em> that point, not the moment the engine started: if the engine was busy with another stream, the bar includes waiting. The page draws that part hatched, from the moment the previous operation on the same engine ended.</p>
+    <p><b>Dependencies between streams.</b> <code>cudaStreamWaitEvent(s2, e)</code> makes stream <code>s2</code> wait until <code>e</code> is complete, without stopping the host. This is how a kernel in one stream waits for a copy in another while the rest keeps running. <code>cudaEventSynchronize(e)</code> makes the host wait for one event, rather than for the whole device.</p>
+  </div>
+  <div>
+<pre data-lang="cuda" data-label="timing and a cross-stream dependency">cudaEvent_t copied, t0, t1;
+cudaEventCreate(&amp;copied); cudaEventCreate(&amp;t0); cudaEventCreate(&amp;t1);
+
+cudaEventRecord(t0, s1);
+cudaMemcpyAsync(d_w, h_w, bytes, cudaMemcpyHostToDevice, s1);
+cudaEventRecord(copied, s1);            // marker after the copy
+
+cudaStreamWaitEvent(s2, copied);        // s2 waits for it, the host does not
+layer&lt;&lt;&lt;grid, block, 0, s2&gt;&gt;&gt;(d_w, d_x);
+cudaEventRecord(t1, s2);
+
+cudaEventSynchronize(t1);               // the host waits here only
+float ms;
+cudaEventElapsedTime(&amp;ms, t0, t1);</pre>
+    <p class="cap">Events also connect streams to the host's own threads: a callback queued with <code>cudaLaunchHostFunc</code> runs on the host when the stream reaches it.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: one stream against four</h2>
+    <p>The whole loop from the prediction, with an event around each operation. The first pass warms up, the second is recorded. Before the timeline the program measures one 64 MB copy from pageable memory, from pinned memory, and back to pinned memory.</p>
+    <codefile src="programs/10-async/streams.cu" lang="cuda" lines="12-47"/>
+    <runlog src="runs/latest/10-async_streams.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="rL"></div>
+    <div id="rB"></div>
+    <div class="kv" id="rK" style="margin-top:16px"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="ampere-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ampere">From Ampere on: copies inside a kernel</h2>
+    <p class="ntr">Not run here: the recorded GPU is Turing (sm_75). This section describes Ampere (sm_80) and newer; the figure is a model.</p>
+    <p>The same idea works one level down, between global memory and shared memory. A tiled kernel (chapters 4 and 6) loads a tile, waits at a barrier, computes on it, and loads the next. While it loads, the arithmetic units idle; while it computes, the memory system does.</p>
+    <p>Ampere added <code>cp.async</code>: an instruction that copies from global to shared memory without passing through registers and without making the thread wait. A kernel can start loading tile <i>k</i> + 1 into a second buffer, compute on tile <i>k</i>, and wait for the copy only when it needs it. This is <b>double buffering</b>; with more buffers it is a multi-stage pipeline. Hopper went further with the Tensor Memory Accelerator, which copies whole tiles on its own.</p>
+  </div>
+  <div>
+    <div class="panel">
+      <div id="bN" style="margin-bottom:12px"></div>
+      <div class="lbl"><span class="tag mod">model</span> <span id="bL"></span></div>
+      <div class="tl" id="bF"><svg id="bG" role="img" aria-label="Single and double buffering of shared-memory tiles"></svg></div>
+      <p class="cap" id="bT"></p>
+    </div>
+<pre data-lang="cuda" data-label="double buffering with cp.async (sm_80+)">#include &lt;cuda_pipeline.h&gt;
+__shared__ float tile[2][T];
+load_async(tile[0], src, 0);            // __pipeline_memcpy_async per element
+__pipeline_commit();
+for (int k = 0; k &lt; nTiles; k++) {
+    if (k + 1 &lt; nTiles) load_async(tile[(k + 1) % 2], src, k + 1);
+    __pipeline_commit();
+    __pipeline_wait_prior(1);           // tile k has arrived
+    __syncthreads();
+    compute(tile[k % 2]);
+    __syncthreads();                    // before the buffer is overwritten
+}</pre>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What compilers and runtimes do with it</h2>
+    <p>In Triton the pipeline inside a kernel is one argument: <code>num_stages</code>. The compiler takes the loop over tiles, issues the loads for later iterations ahead of time and, on Ampere and newer, turns them into <code>cp.async</code> or TMA copies with the buffers and waits in the right places. Writing it by hand takes the code shown above for every kernel.</p>
+    <p>In MLIR the <code>gpu</code> dialect makes asynchrony explicit in the IR: <code>gpu.launch_func async [%t]</code> and <code>gpu.memcpy async</code> take and return <code>!gpu.async.token</code> values, and the dependencies between tokens are the streams and events of this chapter. The <code>nvgpu</code> dialect has <code>nvgpu.device_async_copy</code> for <code>cp.async</code>.</p>
+    <p>Frameworks hide streams more often than they use them: PyTorch puts everything into one stream per device unless told otherwise, and <code>pin_memory=True</code> in a data loader is there to make the copies to the GPU asynchronous. CUDA Graphs record a whole sequence of streams, events and kernels once and replay it with one launch, which removes the per-launch cost from the host's timeline.</p>
+  </div>
+  <div class="co think"><div class="h">Think it through</div>
+    <p>Suppose the kernel takes three times as long as the copy in, and the copy out as long as the copy in. You have as many streams and chunks as you want. What is the best possible speedup over one stream, and what limits it?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>One stream takes 1 + 3 + 1 = 5 units. With many chunks the copies hide under the kernels, and the run approaches the time of the busiest lane, the SMs: 3 units plus a small fill and drain. The bound is 5/3, about 1.7 times, however many streams you add. Set the kernel slider to ×3 and many chunks in the simulator to see it. To go further, the kernel itself has to get faster, or the data has to stay on the GPU between kernels so that it is not copied at all.</p></details>
+  </div>
+</div>
+</section>

@@ -1,0 +1,248 @@
+<!--{"title":"Inside a warp","desc":"How 32 GPU threads share one instruction stream: masks, divergence, independent thread scheduling, warp shuffles and votes, with a simulator, a recorded run and a live WebGPU measurement.","js":["warp.js"]}-->
+<style>
+.sg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.cd{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
+.cd div{display:grid;grid-template-columns:2.2em 2.4em minmax(0,1fr);gap:6px;padding:0 10px;white-space:pre;border-left:4px solid transparent}
+.cd div span:first-child,.cd div .x{color:var(--mut);text-align:right;font-size:13px}
+.cd div.k-a{border-left-color:var(--cu)}.cd div.k-b{border-left-color:var(--te)}.cd div.k-d{border-left-color:var(--vi)}.cd div.k-c{border-left-color:var(--au)}
+.cd div.hl,.tr.hl{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.lanes{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:6px;align-items:end;font-size:13px;color:var(--mut)}
+.lh,.dv,.tc,.bits,.bal{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px}
+.lh{font:13px "IBM Plex Mono",monospace;color:var(--mut)}.lh span{text-align:center;overflow:visible;white-space:nowrap}
+.dv i{height:16px;border-radius:2px;font:600 10px/16px "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--on);overflow:hidden}
+.tr{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:6px;align-items:center;font:13px "IBM Plex Mono",monospace;color:var(--mut);padding:1px 0;border-radius:3px}
+.tc i{height:var(--rh,14px);border-radius:2px;display:block}
+.tc i.x{background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off);outline-offset:-1px}
+.tw{max-height:520px;overflow-y:auto;margin-top:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.stk{display:grid;gap:8px;margin-top:12px}.stk>div{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr);gap:10px;align-items:center;font-size:14px}.stk b{font:600 13px "IBM Plex Mono",monospace}
+.bits i{height:12px;border-radius:1px;background:var(--off)}.bits i.on{background:var(--cu)}
+.bal{margin:10px 0}.bal i{height:22px;border-radius:2px;background:var(--off);font:600 10px/22px "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--mut);overflow:hidden}.bal i.on{background:var(--cu);color:var(--on)}
+.bo{font:14px/1.8 "IBM Plex Mono",monospace}.bo b{color:var(--cu)}
+#fF{min-height:330px}.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.sg{grid-template-columns:minmax(0,1fr)}.sg .cdw{order:2}}
+@media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 2</div>
+<h1>Inside a warp: 32 threads, one instruction</h1>
+<p class="lead">Chapter 1 ended with the warp: 32 threads that the scheduler hands one instruction at a time. This chapter is about what happens when the code wants those threads to do different things. Below, a warp runs a program step by step: each column is a thread (a <em>lane</em>), each row an instruction the scheduler issued.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="sN" style="margin-bottom:14px"></div>
+  <div class="sg">
+    <div class="cdw">
+      <div class="lbl">Kernel code; next to the line number, how many times the warp ran it</div>
+      <div class="cd" id="sC"></div>
+      <div id="sX" style="margin-top:14px;display:grid;gap:10px"></div>
+      <p class="cap" id="sT"></p>
+    </div>
+    <div>
+      <div class="kv" id="sK"></div>
+      <div class="lbl" style="margin:16px 0 0 2.6em">warp lanes 0–31 →</div>
+      <div class="lanes" style="margin-top:4px"><span>line</span><div class="lh" id="sH"></div></div>
+      <div class="lanes" id="sDw" style="margin-top:4px" hidden><span id="sDl">x</span><div class="dv" id="sD"></div></div>
+      <div class="tw"><div id="sR"></div></div>
+      <div class="key"><span><i style="background:var(--au)"></i>common code</span><span><i style="background:var(--cu)"></i>then branch</span><span><i style="background:var(--te)"></i>else branch</span><span><i style="background:var(--vi)"></i>nested branch</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>lane masked off</span></div>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="split">Before reading on: does the split matter?</h2>
+<p>In the simulator, <code>if (lane &lt; 16)</code> sends 16 threads each way. Suppose instead that one thread in every warp goes into <code>else</code> and 31 go into <code>then</code>. The kernel below does exactly that, with 4096 multiply-adds in each branch.</p>
+<codefile src="programs/02-warp/divergence.cu" lang="cuda" lines="17-27"/>
+</div>
+<div class="co predict" id="p-split" data-right="b">
+  <div class="h">Predict</div>
+  <p>Against a 16:16 split, the 31:1 kernel takes:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>about 1/16 of the time: only one thread is out of step</button>
+    <button class="btn" data-o="b"><b>B</b>about the same time: both branches run whole either way</button>
+    <button class="btn" data-o="c"><b>C</b>about half the time: half the work is in one branch</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> The warp has one program counter. As long as at least one lane needs <code>else</code>, the warp walks through <code>else</code> with the other 31 lanes masked off. 31:1 and 16:16 cost the same; only 32:0, where every lane agrees, skips a branch. The recorded run:</p>
+  <div class="kv" id="rS"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="mask-sec">
+<div class="w g2">
+  <div>
+    <h2 id="mask">The mask and the reconvergence point</h2>
+    <p>A warp has one program counter for all its threads, so it cannot run <code>then</code> and <code>else</code> at the same time. The hardware does this:</p>
+    <ol>
+      <li>Evaluates the condition in all 32 threads, which gives a 32-bit <b>mask</b>: 1 for a thread going into <code>then</code>, 0 for <code>else</code>.</li>
+      <li>Runs <code>then</code> with that mask: lanes with a 0 are switched off and their results are not written.</li>
+      <li>Runs <code>else</code> with the inverted mask.</li>
+      <li>At the <b>reconvergence point</b>, just after the closing brace, switches all lanes back on.</li>
+    </ol>
+    <p>Three rules follow, and the simulator shows each of them:</p>
+    <ul>
+      <li>The cost of divergence does not depend on how the threads split: 16:16 and 31:1 both pay for both branches in full.</li>
+      <li>Divergence exists only inside a warp. If all 32 threads go the same way, the other branch is not run at all, even if the next warp takes it.</li>
+      <li>A loop runs as long as its slowest thread: one thread with 100 iterations holds 31 neighbours.</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <div class="lbl">Masks for <code>if (lane &lt; 16) … else …</code>: the stack the hardware keeps for the warp</div>
+    <div class="stk" id="mS"></div>
+    <p class="cap">Nested branches push more masks. On older GPUs this was literally a hardware mask stack; since Volta it works differently, but looks the same to the program.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="volta-sec">
+<div class="w g2">
+  <div>
+    <h2 id="volta">Independent threads: what changed with Volta</h2>
+    <p>Until 2017 a warp had a single program counter, and while it ran the <code>then</code> branch, the <code>else</code> threads waited for reconvergence. This made a spin lock between threads of one warp hang forever: the thread holding the lock waited for reconvergence, while the others spun waiting for it to release the lock.</p>
+    <p>Since Volta (V100, 2017) every thread has its own program counter and call stack: <b>independent thread scheduling</b>. Execution still happens in warps, with masks, but the scheduler may switch between branches before one of them finishes. The lock on the right now works.</p>
+    <p>The price: threads of a warp are no longer guaranteed to run in lockstep. Code that relied on it to exchange data through shared memory without a barrier is now wrong. It needs an explicit <code>__syncwarp()</code>, and the warp operations take a mask of participants, as <code>__shfl_xor_sync(0xffffffff, …)</code> does in the next section.</p>
+  </div>
+  <div>
+<pre data-lang="cuda" data-label="hangs before Volta, works since">__device__ int lock = 0;
+
+__global__ void k(int* counter) {
+    bool done = false;
+    while (!done) {
+        if (atomicCAS(&amp;lock, 0, 1) == 0) {   // took the lock
+            *counter += 1;
+            __threadfence();
+            atomicExch(&amp;lock, 0);            // released it
+            done = true;
+        }
+    }
+}</pre>
+<pre data-lang="cuda" data-label="was common, now a bug">smem[lane] = v;          // all 32 threads write...
+v += smem[lane ^ 1];     // ...and read a neighbour at once
+// correct:
+smem[lane] = v;
+__syncwarp();
+v += smem[lane ^ 1];</pre>
+    <p class="cap">The first example is still bad practice: 32 threads queue for one lock. It shows the difference between the two models well, though. Chapter 13 returns to the second one as a data race.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="shfl-sec">
+<div class="w">
+<h2 id="shfl">Warp shuffles: a neighbour's register without memory</h2>
+<div class="g2">
+  <div>
+    <p>Chapter 1 said that no one sees a thread's registers. There is one exception. Since the 32 threads of a warp execute one instruction anyway, the hardware can move a value from one thread's register into another's in a single instruction, without memory. This is a <b>shuffle</b>.</p>
+    <p>The classic example is the sum of 32 numbers. Each thread adds the value of the thread whose number differs from its own in one bit: by 16, then 8, 4, 2, 1. After 5 steps (log₂ 32), every thread holds the sum. Through shared memory, every step would need a write, a barrier and a read.</p>
+    <div id="fM" style="margin:14px 0 10px"></div>
+<div id="fC0"><pre data-lang="cuda" data-label="butterfly">float v = data[i];
+// exchange with lane ^ offset
+for (int offset = 16; offset &gt; 0; offset /= 2)
+    v += __shfl_xor_sync(0xffffffff, v, offset);
+// every lane now holds the sum</pre></div>
+<div id="fC1" hidden><pre data-lang="cuda" data-label="shift down">float v = data[i];
+// take the value of lane + offset
+for (int offset = 16; offset &gt; 0; offset /= 2)
+    v += __shfl_down_sync(0xffffffff, v, offset);
+// only lane 0 holds the correct sum</pre></div>
+    <p class="cap">In WGSL it is one function, <code>subgroupAdd(v)</code>; inside, the browser and the driver take the same steps. Chapter 5 uses this shuffle as the last step of a reduction.</p>
+  </div>
+  <div class="panel">
+    <h3 style="margin-top:0">Votes: ballot, any, all</h3>
+    <p>The other common warp operation collects one bit from each thread: which of us passed the condition? The result is the same mask as in the section on branches, but now in the program's hands.</p>
+    <div id="vP"></div>
+    <div class="bal" id="vB"></div>
+    <div class="bo" id="vO"></div>
+  </div>
+</div>
+<div class="panel" style="margin-top:22px">
+  <div class="row" style="justify-content:space-between"><div class="lbl" id="fL" style="margin:0"></div><div class="row"><button class="btn" id="fS"></button><button class="btn" id="fP"></button><button class="btn" id="fR"></button></div></div>
+  <div class="fig" id="fF"><svg id="fG" role="img" aria-label="Sum over a warp with shuffles, step by step"></svg></div>
+  <p class="cap" id="fT"></p>
+</div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: divergence on a real GPU</h2>
+    <p>The kernel from the prediction, run with the branch chosen by <code>(threadIdx.x / G) &amp; 1</code>. At <code>G = 1</code> neighbouring threads alternate A, B, A, B, so every warp contains both branches. At <code>G = 32</code> a warp is 32 threads of A, the next 32 threads of B. Once <code>G</code> reaches the warp width, each warp runs one branch, and the time should halve.</p>
+    <codefile src="programs/02-warp/divergence.cu" lang="cuda" lines="1-15"/>
+    <runlog src="runs/latest/02-warp_divergence.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="rL"></div>
+    <div id="rB"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: find the warp width of your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>The same experiment in WGSL, run by your browser on your GPU. On NVIDIA and Apple GPUs the step comes at 32; on AMD at 32 or 64; on Intel at 8, 16 or 32.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<pre id="bK" data-lang="wgsl" data-label="kernel.wgsl">struct P { g: u32, iters: u32 }
+@group(0) @binding(0) var&lt;storage, read_write&gt; buf: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;uniform&gt; p: P;
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3u,
+        @builtin(local_invocation_index) li: u32) {
+    var x = buf[gid.x];
+    if (((li / p.g) &amp; 1u) == 0u) {          // branch A
+        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, 1.0001, 0.5); }
+    } else {                                 // branch B
+        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, -0.9999, 1.25); }
+    }
+    buf[gid.x] = x;
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What the compiler does with branches</h2>
+    <p>When both branches are short, the compiler can avoid divergence altogether. It computes <b>both</b> branches in all threads and picks the right result with one instruction. This is <b>if-conversion</b>, or predication. The work is the same as with divergence, but there is no mask stack and no reconvergence point, so no overhead. For long branches it does not pay, and the compiler keeps a real jump.</p>
+    <p>In Triton, data-dependent branches are rarely written at all: a program describes work on a whole block, and choice is made with <code>tl.where(cond, a, b)</code>, which is the same predication, visible to the programmer. The <code>mask=</code> argument of <code>tl.load</code> and <code>tl.store</code> is predication too.</p>
+    <p>In MLIR, this is the rewrite of <code>scf.if</code> into <code>arith.select</code>. A neural-network compiler does it when lowering from loops to vector and SIMT dialects. It also tries to avoid divergence altogether, for example by laying data out so that the boundary between edge tiles and full tiles falls on warp boundaries.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>A kernel processes a 1000 × 1000 image with 32 × 8 blocks, and threads outside the image return early. How many warps diverge on that check, and how would you change the block shape to make it fewer?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>Only warps that straddle the right edge diverge: with 32-wide rows, a warp is one row of a block, and the right edge cuts warps at x = 992…1023, one warp per row, so 1000 warps out of about 32 000. To remove them, choose a block width that divides 1000: with 8 × 32 blocks no warp crosses the edge at all. Each warp then spans 4 rows of 8 threads, and its loads touch four 32-byte pieces of four rows instead of one 128-byte run, the same number of sectors (chapter 3). With an early return the cost was small anyway: the lanes outside the image simply sit idle.</p></details>
+    </div>
+  </div>
+  <div>
+    <div class="g3">
+<pre data-lang="cuda" data-label="CUDA: branch">if (lane &lt; 16)
+    y = x * x;
+else
+    y = x * 0.5f;</pre>
+<pre data-lang="ptx" data-label="PTX: predicates">setp.lt.u32 %p, %lane, 16;
+@%p  mul.f32 %y, %x, %x;
+@!%p mul.f32 %y, %x, 0.5;</pre>
+<pre data-lang="python" data-label="Triton: where">y = tl.where(lane &lt; 16,
+             x * x,
+             x * 0.5)</pre>
+    </div>
+    <p class="cap">PTX is NVIDIA's intermediate assembly. The prefix <code>@%p</code> means "execute only where the predicate is true": switched-off lanes simply do not write the result. Chapter 12 reads real PTX from the course's own kernel.</p>
+  </div>
+</div>
+</section>

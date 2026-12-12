@@ -1,0 +1,68 @@
+<!--{"title":"GPU from the inside","desc":"An interactive course on how GPUs execute programs, from warps and memory to tensor cores, fusion, attention and compiler backends, with simulators, live WebGPU measurements and runs recorded on an RTX 2080 Ti.","js":["index.js"]}-->
+<style>
+.ix{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+#die{background:linear-gradient(135deg,color-mix(in srgb,var(--cu) 22%,var(--s1)),var(--s1) 40%,color-mix(in srgb,var(--au) 14%,var(--s1)));border:1px solid var(--ln);border-radius:8px;padding:10px;box-shadow:inset 0 0 0 6px var(--bg),inset 0 0 0 7px var(--ln),0 20px 40px -28px #0008}
+#die .pads{display:grid;grid-template-columns:repeat(22,minmax(0,1fr));gap:4px;padding:4px 10px}#die .pads i{height:8px;background:color-mix(in srgb,var(--au) 55%,var(--s1));border-radius:1px}
+#die .core{display:grid;gap:6px;padding:6px}
+#die .gpc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#die .sm{display:flex;flex-direction:column;gap:3px;min-height:84px;padding:8px 10px;background:var(--s2);border:1px solid var(--ln);border-radius:3px;text-decoration:none;color:var(--ink);position:relative;transition:background .15s}
+#die .sm:hover{background:var(--cu);color:var(--on);border-color:var(--cu)}#die .sm:hover .n{color:var(--on)}
+#die .sm .n{font:600 13px "IBM Plex Mono",monospace;color:var(--cu)}#die .sm .t{font-size:14px;line-height:1.25;font-weight:500}
+#die .sm.nw::after{content:"";position:absolute;right:7px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--te)}
+#die .sm.ex{background:color-mix(in srgb,var(--te) 14%,var(--s2))}
+#die .l2{display:flex;align-items:center;padding:4px 12px;min-height:26px;background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--au) 30%,var(--s1)) 0 2px,var(--s1) 2px 7px);border:1px solid var(--ln);border-radius:3px;font-size:14px}
+#die .l2 span{font:500 13px "IBM Plex Mono",monospace;color:var(--mut);background:var(--s1);padding:0 4px}
+.dk{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin-top:10px}.dk i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--te);margin-right:6px}
+#hook{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.hq{background:var(--s2);border:1px solid var(--ln);border-radius:6px;padding:16px 18px}.hq p{margin:0 0 10px}
+.hopts{display:flex;flex-wrap:wrap;gap:6px}.hopts .btn{font-size:14px;min-height:40px}.hopts .btn.right{border-color:var(--te);box-shadow:inset 0 -3px 0 var(--te)}.hopts .btn.wrong{border-color:var(--rd);box-shadow:inset 0 -3px 0 var(--rd)}
+.ha{margin-top:12px!important;font-size:15px}.hl{font-size:15px}
+.lg{display:grid;gap:10px;margin:0;padding:0;list-style:none}.lg li{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:12px;align-items:baseline}
+@media(max-width:900px){.ix,#hook{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){#die .pads{display:none}#die .gpc{grid-template-columns:repeat(2,minmax(0,1fr))}.lg li{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style>
+
+<header class="band hero">
+<div class="w ix">
+  <div>
+    <h1>GPU from the inside</h1>
+    <p class="lead">How a graphics processor actually runs your code: warps of 32 threads, memory that must be read in step, banks, tiles, tensor cores, fusion, streams, attention, and the compiler backend that produces it all. Thirteen chapters, each with a working model, a run recorded on a real GPU, and a measurement on yours.</p>
+    <div class="row" style="margin-top:22px"><a class="btn pri" href="workers.html" style="display:inline-flex;align-items:center;text-decoration:none">Start with chapter 1</a><a class="btn" href="#predict" style="display:inline-flex;align-items:center;text-decoration:none">Test your intuition first</a></div>
+  </div>
+  <div>
+    <nav id="die" aria-label="Chapters, laid out as the streaming multiprocessors of a die"></nav>
+    <div class="dk"><span>Each block on this die is a chapter; the last three lead to the exercises, the glossary and the instructors' page.</span><span><i></i>new in this edition</span></div>
+  </div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w">
+  <h2 id="predict">Four questions, answered by a real GPU</h2>
+  <p>Pick an answer for each before you read the course. Every answer comes from a run recorded on an <span id="hookDev"></span> and stored with the course's source; nothing here is typed by hand.</p>
+  <div id="hook"><noscript><p class="noscript">These questions need JavaScript. The recorded results are in the chapters.</p></noscript></div>
+</div>
+</section>
+
+<section class="band alt" id="how-sec">
+<div class="w g2">
+  <div>
+    <h2 id="how">How the course works</h2>
+    <p>Each chapter follows one loop: <b>predict</b> what the GPU will do, <b>watch</b> a model of the mechanism, <b>check</b> against a recorded run, then <b>measure</b> your own GPU in the browser through WebGPU.</p>
+    <p>The recorded runs come from CUDA programs in the repository's <code>programs/</code> folder, built for an NVIDIA GeForce RTX 2080 Ti (Turing) and run once; their raw output sits in <code>runs/</code> with checksums. The live benches are WGSL kernels that run on whatever GPU your browser finds: NVIDIA, AMD, Intel or Apple. Your numbers stay in your browser.</p>
+    <p>By the end you can explain why a kernel is slow, predict which of two versions is faster before running them, read PTX and SASS, place a kernel on a roofline, and say what a neural-network compiler must do to generate fast GPU code.</p>
+  </div>
+  <div>
+    <h3 style="margin-top:0">What the marks mean</h3>
+    <ul class="lg">
+      <li><span><span class="tag rec">recorded</span></span><span>copied from a run in <code>runs/</code>, on the course's RTX 2080 Ti</span></li>
+      <li><span><span class="tag mod">model</span></span><span>computed by a formula or a simulator on the page, to explain</span></li>
+      <li><span><span class="tag live">live, your GPU</span></span><span>measured just now in your browser</span></li>
+    </ul>
+    <h3>What you need</h3>
+    <p>C or C++ and the idea of an array in memory. No GPU programming. For the live parts, a browser with WebGPU: Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. To rerun the recorded programs, an NVIDIA GPU and CUDA 12.</p>
+    <h3>Where it fits</h3>
+    <p>This is the second part of a pair. The first part builds a small neural-network compiler by hand; this one explains the machine such a compiler targets. Chapters 8, 11 and 12 connect the two.</p>
+  </div>
+</div>
+</section>

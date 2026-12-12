@@ -1,0 +1,212 @@
+<!--{"title":"Асинхронность","desc":"Потоки CUDA, копирующие движки, закреплённая память и события: как перекрыть копирование вычислениями — с симулятором временной шкалы и записанной шкалой с настоящей видеокарты.","js":["async.js"]}-->
+<style>
+.tl{position:relative;width:100%}.tl>svg{display:block;width:100%}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px 22px;margin-bottom:16px}
+.ctl .lbl{margin-bottom:4px}.ctl .seg .btn{min-width:44px;padding:0 11px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.key i.wt{background:repeating-linear-gradient(45deg,var(--mut) 0 1.5px,transparent 1.5px 5px);outline:1px solid var(--ln)}
+.tlh{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;margin:18px 0 4px}.tlh .lbl{margin:0}
+.ntr{border:1px dashed var(--au);border-radius:6px;padding:10px 14px;color:var(--mut);font-size:15px;margin:0 0 14px}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 10</div>
+<h1>Асинхронность: копирование и счёт одновременно</h1>
+<p class="lead">Видеокарта — не одна машина, а несколько. SM считают, а отдельные <em>копирующие движки</em> (copy engines) перемещают данные по PCIe между памятью хоста и памятью видеокарты. Если программа ждёт конца каждого шага, прежде чем начать следующий, две части из трёх простаивают. Ниже буфер копируется на GPU, обрабатывается и копируется обратно, разбитый на куски. Выберите число кусков и потоков CUDA (streams) и следите за тремя дорожками.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="ctl">
+    <div><div class="lbl">Кусков</div><div id="aN"></div></div>
+    <div><div class="lbl">Потоков</div><div id="aS"></div></div>
+    <div><label class="lbl" for="aK" style="display:flex;justify-content:space-between"><span>Длина ядра относительно записанной</span><b id="aKv" class="num" style="color:var(--ink)"></b></label><input type="range" id="aK" min="-2" max="2" step="0.5" value="0"></div>
+    <div><div class="lbl">Порядок постановки</div><div id="aO"></div></div>
+    <div><div class="lbl">Копирующих движков</div><div id="aE"></div></div>
+    <div><div class="lbl">Память хоста</div><div id="aM"></div></div>
+  </div>
+  <div class="kv" id="aKV"></div>
+  <div class="tlh"><div class="lbl" id="aL"></div></div>
+  <div class="tl" id="aF"><svg id="aG" role="img" aria-label="Симулированная временная шкала копирующих движков и SM"></svg></div>
+  <div class="tlh"><div class="lbl" id="aRL"></div><div id="aRS"></div></div>
+  <div class="tl" id="aRF"><svg id="aRG" role="img" aria-label="Записанная временная шкала копирующих движков и SM"></svg></div>
+  <div class="key"><span><i style="background:var(--cu)"></i>копирование на GPU (H2D)</span><span><i style="background:var(--te)"></i>ядро</span><span><i style="background:var(--vi)"></i>копирование обратно (D2H)</span><span><i class="wt"></i>поставлено, ждёт занятый движок</span></div>
+  <p class="cap" id="aT"></p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Прежде чем читать дальше: что дают четыре потока?</h2>
+<p>Записанная программа копирует 64 МБ на видеокарту, прогоняет по ним ядро и копирует обратно. Буфер разбит на 8 кусков. С одним потоком каждый кусок проходит копирование на GPU, ядро, копирование обратно, и только потом начинается следующий. С четырьмя потоками кусок <i>k</i> идёт в поток <i>k</i> mod 4. Ядро сделано примерно таким же длинным, как одно копирование.</p>
+<codefile src="programs/10-async/streams.cu" lang="cuda" lines="36-46"/>
+</div>
+<div class="co predict" id="p-async" data-right="a">
+  <div class="h">Предскажите</div>
+  <p>По сравнению с одним потоком четыре потока выполняют всю работу:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>меньше чем в 3 раза быстрее: движков всего три, и конвейеру нужно разогнаться и опустеть</button>
+    <button class="btn" data-o="b"><b>B</b>примерно в 4 раза быстрее: четыре потока работают параллельно</button>
+    <button class="btn" data-o="c"><b>C</b>не быстрее: всё идёт по одной шине PCIe</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Потоки — это очереди, а не процессоры. Одновременно работают копирующий движок H2D, SM и копирующий движок D2H: три дорожки, значит, в лучшем случае втрое, а на деле меньше, потому что первое копирование на GPU и последнее копирование обратно идут в одиночку. PCIe передаёт в обе стороны сразу, так что C тоже неверно. Записанный прогон:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="host-sec">
+<div class="w g2">
+  <div>
+    <h2 id="timelines">Две временные шкалы: хост и устройство</h2>
+    <p>Процессор (<b>хост</b>) и видеокарта (<b>устройство</b>) работают независимо. Запуск ядра не выполняет ядро: он кладёт команду в очередь и возвращается за несколько микросекунд. Видеокарта берёт команды из очереди, когда готова.</p>
+    <p>Некоторые вызовы заставляют хост ждать. <code>cudaMemcpy</code> возвращается только по окончании копирования, а перед его началом ждёт всё, что уже стоит в очереди. <code>cudaDeviceSynchronize</code> и <code>cudaStreamSynchronize</code> ждут намеренно. <code>cudaMemcpyAsync</code> лишь ставит копирование в очередь, и хост свободен делать свою работу, пока ему не понадобится результат.</p>
+    <p>Переключайте справа три версии одной и той же программы. Работа на видеокарте каждый раз одна и та же; меняется лишь то, сколько хост стоит без дела.</p>
+  </div>
+  <div class="panel">
+    <div id="hN" style="margin-bottom:12px"></div>
+    <div class="lbl"><span class="tag mod">модель</span> <span id="hL"></span></div>
+    <div class="tl" id="hF"><svg id="hG" role="img" aria-label="Временные шкалы хоста и устройства"></svg></div>
+    <div class="key"><span><i style="background:var(--mut)"></i>вызов API</span><span><i class="wt"></i>хост ждёт</span><span><i style="background:var(--au)"></i>своя работа хоста</span></div>
+    <p class="cap" id="hT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="streams-sec">
+<div class="w g2">
+  <div>
+    <h2 id="streams">Потоки, движки и порядок постановки</h2>
+    <p><b>Поток</b> CUDA (stream) — это очередь команд, которые выполняются по порядку. Между командами разных потоков порядка нет, поэтому видеокарта может выполнять их одновременно, если у неё есть свободный блок. Без явного потока работа попадает в поток по умолчанию, который в унаследованном режиме ещё и ждёт все остальные потоки: программа, которая ни разу не называет поток, не получает никакого перекрытия.</p>
+    <p>Под потоками у видеокарты есть аппаратные очереди: по одной на каждый копирующий движок и одна для SM. Копирующий движок берёт копирования в том порядке, в каком их поставил хост, из какого бы потока они ни пришли. Поэтому на видеокарте с одним копирующим движком важен порядок постановки: если ставить кусок за куском, копирование обратно куска 0 встаёт в очередь перед копированием на GPU куска 1 и не может начаться раньше конца ядра 0. Всё, что за ним, ждёт. Постановка по этапам (все копирования на GPU, потом все ядра, потом все копирования обратно) этого избегает. Попробуйте в симуляторе выше «1» копирующий движок с обоими порядками.</p>
+    <p>Два копирующих движка, по одному на направление, делают рабочими оба порядка. У записанной видеокарты их не меньше двух: на её временной шкале копирования в обе стороны идут одновременно.</p>
+  </div>
+  <div>
+<pre data-lang="cuda" data-label="постановка по кускам (в глубину)">for (int k = 0; k &lt; CH; k++) {
+    cudaStream_t st = s[k % NS];
+    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
+    work&lt;&lt;&lt;CN/256, 256, 0, st&gt;&gt;&gt;(d + k*CN, CN);
+    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
+}</pre>
+<pre data-lang="cuda" data-label="постановка по этапам (в ширину)">for (int k = 0; k &lt; CH; k++)
+    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
+for (int k = 0; k &lt; CH; k++)
+    work&lt;&lt;&lt;CN/256, 256, 0, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
+for (int k = 0; k &lt; CH; k++)
+    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</pre>
+    <p class="cap">Оба цикла дают каждому куску те же три шага в том же потоке. Различается только порядок, в котором команды попадают в аппаратные очереди. Здесь каждое ядро занимает всю видеокарту, поэтому ядра идут одно за другим; небольшие ядра из разных потоков могут выполняться на SM и бок о бок.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="pinned-sec">
+<div class="w g2">
+  <div>
+    <h2 id="pinned">Закреплённая и страничная память</h2>
+    <p>Копирующий движок читает память хоста через DMA: он обращается к физическим страницам напрямую, без процессора. Обычная память из <code>malloc</code> — <b>страничная</b> (pageable): операционная система может в любой момент переместить её страницы или выгрузить их на диск, поэтому направить на неё движок нельзя. Драйвер копирует страничные данные через собственный закреплённый промежуточный буфер, кусок за куском, и процессор делает по дороге лишнее копирование.</p>
+    <p><b>Закреплённая</b> (pinned, page-locked) память из <code>cudaMallocHost</code> или <code>cudaHostAlloc</code> остаётся на месте, и движок читает её напрямую. Из этого следуют две вещи:</p>
+    <ul>
+      <li>копирование быстрее, потому что нет лишнего копирования процессором;</li>
+      <li><code>cudaMemcpyAsync</code> по-настоящему асинхронен только с закреплённой памятью. Со страничной памятью хост ждёт, пока данные переносятся в промежуточный буфер, а при копировании обратно ждёт, пока оно не завершится. Выберите «страничная» в симуляторе: перекрытие исчезает.</li>
+    </ul>
+    <p>Закреплённая память отнимается у операционной системы, поэтому программа закрепляет буферы для передачи, а не всё подряд. Записанная видеокарта стоит в слоте PCIe 3.0 x16 (<code>nvidia-smi.txt</code>), для которого спецификация даёт около 15,75 ГБ/с в каждую сторону.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="events-sec">
+<div class="w g2">
+  <div>
+    <h2 id="events">События: отметки в потоке</h2>
+    <p><b>Событие</b> (event) — это отметка, поставленная в поток. Когда поток до неё доходит, видеокарта записывает время и помечает событие завершённым. У событий два назначения.</p>
+    <p><b>Замер времени.</b> <code>cudaEventElapsedTime(&amp;ms, a, b)</code> даёт время между двумя событиями по часам видеокарты, без шума хоста. Записанная программа ставит событие до и после каждого копирования и каждого ядра, и временные шкалы на этой странице нарисованы по этим событиям. Событие отмечает момент, когда поток <em>дошёл</em> до этой точки, а не момент, когда начал работу движок: если движок был занят другим потоком, полоска включает ожидание. Страница рисует эту часть штриховкой, начиная с момента, когда закончилась предыдущая операция на том же движке.</p>
+    <p><b>Зависимости между потоками.</b> <code>cudaStreamWaitEvent(s2, e)</code> заставляет поток <code>s2</code> ждать завершения <code>e</code>, не останавливая хост. Так ядро в одном потоке ждёт копирование в другом, пока всё остальное продолжает работать. <code>cudaEventSynchronize(e)</code> заставляет хост ждать одно событие, а не всё устройство.</p>
+  </div>
+  <div>
+<pre data-lang="cuda" data-label="замер и зависимость между потоками">cudaEvent_t copied, t0, t1;
+cudaEventCreate(&amp;copied); cudaEventCreate(&amp;t0); cudaEventCreate(&amp;t1);
+
+cudaEventRecord(t0, s1);
+cudaMemcpyAsync(d_w, h_w, bytes, cudaMemcpyHostToDevice, s1);
+cudaEventRecord(copied, s1);            // marker after the copy
+
+cudaStreamWaitEvent(s2, copied);        // s2 waits for it, the host does not
+layer&lt;&lt;&lt;grid, block, 0, s2&gt;&gt;&gt;(d_w, d_x);
+cudaEventRecord(t1, s2);
+
+cudaEventSynchronize(t1);               // the host waits here only
+float ms;
+cudaEventElapsedTime(&amp;ms, t0, t1);</pre>
+    <p class="cap">События связывают потоки и с собственными потоками выполнения хоста: функция, поставленная в очередь через <code>cudaLaunchHostFunc</code>, выполняется на хосте, когда поток до неё доходит.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Записано: один поток против четырёх</h2>
+    <p>Весь цикл из предсказания, с событием вокруг каждой операции. Первый проход прогревает, второй записывается. Перед временной шкалой программа замеряет одно копирование 64 МБ из страничной памяти, из закреплённой и обратно в закреплённую.</p>
+    <codefile src="programs/10-async/streams.cu" lang="cuda" lines="12-47"/>
+    <runlog src="runs/latest/10-async_streams.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="rL"></div>
+    <div id="rB"></div>
+    <div class="kv" id="rK" style="margin-top:16px"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="ampere-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ampere">Начиная с Ampere: копирование внутри ядра</h2>
+    <p class="ntr">Здесь не запускалось: записанная видеокарта — Turing (sm_75). Этот раздел описывает Ampere (sm_80) и новее; рисунок — модель.</p>
+    <p>Та же идея работает уровнем ниже, между глобальной и общей памятью. Тайловое ядро (главы 4 и 6) загружает тайл, ждёт на барьере, считает по нему и загружает следующий. Пока оно загружает, простаивают арифметические блоки; пока считает — система памяти.</p>
+    <p>В Ampere появилась инструкция <code>cp.async</code>: она копирует из глобальной памяти в общую, минуя регистры и не заставляя ждать выполняющий её поток (thread). Ядро может начать загрузку тайла <i>k</i> + 1 во второй буфер, считать по тайлу <i>k</i> и ждать копирования только тогда, когда оно нужно. Это <b>двойная буферизация</b>; с бо́льшим числом буферов — многостадийный конвейер. Hopper пошёл дальше: Tensor Memory Accelerator сам копирует целые тайлы.</p>
+  </div>
+  <div>
+    <div class="panel">
+      <div id="bN" style="margin-bottom:12px"></div>
+      <div class="lbl"><span class="tag mod">модель</span> <span id="bL"></span></div>
+      <div class="tl" id="bF"><svg id="bG" role="img" aria-label="Одинарная и двойная буферизация тайлов в общей памяти"></svg></div>
+      <p class="cap" id="bT"></p>
+    </div>
+<pre data-lang="cuda" data-label="двойная буферизация с cp.async (sm_80+)">#include &lt;cuda_pipeline.h&gt;
+__shared__ float tile[2][T];
+load_async(tile[0], src, 0);            // __pipeline_memcpy_async per element
+__pipeline_commit();
+for (int k = 0; k &lt; nTiles; k++) {
+    if (k + 1 &lt; nTiles) load_async(tile[(k + 1) % 2], src, k + 1);
+    __pipeline_commit();
+    __pipeline_wait_prior(1);           // tile k has arrived
+    __syncthreads();
+    compute(tile[k % 2]);
+    __syncthreads();                    // before the buffer is overwritten
+}</pre>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что с этим делают компиляторы и среды выполнения</h2>
+    <p>В Triton конвейер внутри ядра — один аргумент: <code>num_stages</code>. Компилятор берёт цикл по тайлам, заранее выдаёт загрузки для следующих итераций и на Ampere и новее превращает их в копирования <code>cp.async</code> или TMA, с буферами и ожиданиями в нужных местах. Вручную это код, показанный выше, для каждого ядра.</p>
+    <p>В MLIR диалект <code>gpu</code> делает асинхронность явной в IR: <code>gpu.launch_func async [%t]</code> и <code>gpu.memcpy async</code> принимают и возвращают значения <code>!gpu.async.token</code>, и зависимости между токенами — это потоки и события из этой главы. В диалекте <code>nvgpu</code> есть <code>nvgpu.device_async_copy</code> для <code>cp.async</code>.</p>
+    <p>Фреймворки чаще прячут потоки, чем используют: PyTorch, если не сказано иное, кладёт всё в один поток на устройство, а <code>pin_memory=True</code> в загрузчике данных нужен как раз для того, чтобы копирование на видеокарту было асинхронным. CUDA Graphs записывают целую последовательность потоков, событий и ядер один раз и воспроизводят её одним запуском, что убирает цену каждого запуска с временной шкалы хоста.</p>
+  </div>
+  <div class="co think"><div class="h">Подумайте</div>
+    <p>Пусть ядро идёт втрое дольше копирования на GPU, а копирование обратно — столько же, сколько копирование на GPU. Потоков и кусков сколько угодно. Какое наибольшее ускорение возможно по сравнению с одним потоком, и что его ограничивает?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Один поток тратит 1 + 3 + 1 = 5 единиц. С большим числом кусков копирования прячутся под ядрами, и работа приближается ко времени самой загруженной дорожки, SM: 3 единицы плюс небольшой разгон и хвост. Предел — 5/3, примерно в 1,7 раза, сколько бы потоков ни добавить. Поставьте в симуляторе длину ядра ×3 и много кусков, чтобы это увидеть. Чтобы пойти дальше, должно ускориться само ядро, или данные должны оставаться на видеокарте между ядрами, чтобы их вообще не копировать.</p></details>
+  </div>
+</div>
+</section>

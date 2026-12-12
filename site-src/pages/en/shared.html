@@ -1,0 +1,308 @@
+<!--{"title":"Shared memory and banks","desc":"How a block's shared memory is split into 32 banks, what a bank conflict costs, why a transpose needs a tile, a barrier and one column of padding, with a bank simulator, a recorded run and a live WebGPU measurement.","js":["shared.js"]}-->
+<style>
+.hb{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.c1{font:600 15px/1.5 "IBM Plex Mono",monospace;padding:10px 14px;border-radius:6px;background:var(--code);border:1px solid var(--ln);margin-bottom:12px;overflow-wrap:anywhere}
+.c1 span{display:block;font:400 13px var(--sans);color:var(--mut)}
+.bk{display:grid;grid-template-columns:2.6em minmax(0,1fr);gap:6px;font:13px "IBM Plex Mono",monospace;color:var(--mut)}
+.bh,.bgr,.bl{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px}
+.bh span{text-align:center;white-space:nowrap;overflow:visible}
+.bgr i{height:var(--rh,15px);border-radius:2px;background:var(--off);font:600 9px/var(--rh,15px) "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--on);overflow:hidden}
+.p0{background:var(--te)!important}.p1{background:var(--cu)!important}.p2{background:var(--vi)!important}.pn{background:var(--ink)!important;color:var(--bg)!important}
+.rl{display:grid;gap:2px}.rl span{height:var(--rh,15px);line-height:var(--rh,15px);text-align:right;overflow:hidden}
+.bl i{height:9px;border-radius:2px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.gc{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px;margin-top:8px}
+.gc div{border:1px solid var(--ln);border-radius:4px;padding:4px 2px;text-align:center;font:13px/1.3 "IBM Plex Mono",monospace;color:var(--mut)}
+.gc div b{display:block;font-size:15px;color:var(--ink)}.gc div.x{border-color:var(--cu);background:color-mix(in srgb,var(--cu) var(--k,20%),var(--s2))}.gc div.x b{color:var(--ink)}
+.wt{display:grid;gap:5px;margin-top:10px}
+.wr{display:grid;grid-template-columns:4.8em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.wb{position:relative;height:20px;background:var(--off);border-radius:3px}
+.wb i{position:absolute;top:2px;height:16px;border-radius:2px}
+.wb i.w{background:var(--au)}.wb i.r{background:var(--te)}.wb i.r.bad{background:var(--rd)}
+.wb .bb{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.v3 .panel h3{margin-top:0;font-size:17px}.v3 ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.good{color:var(--te);font-weight:600}.bad{color:var(--cu);font-weight:600}
+#sF{min-height:280px}
+.br .t i.ceil{background:var(--au)}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.hb{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.bh span.q{visibility:hidden}.bgr i{font-size:0}.bh,.bgr,.bl{gap:1px}.gc{grid-template-columns:repeat(6,minmax(0,1fr))}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 4</div>
+<h1>Shared memory and banks: 32 service windows</h1>
+<p class="lead">Shared memory is the block's own fast memory, on the SM itself: tens of cycles where device memory takes hundreds. It is split into 32 <b>banks</b>, like 32 service windows. The 4-byte word at address <code>a</code> lives in bank <code>(a / 4) mod 32</code>, and each bank hands out one word per cycle. When two threads of a warp need different words from the same bank, they queue: a <b>bank conflict</b>. Below, a warp makes one request; pick an access pattern and see where the 32 requests land.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hP" style="margin-bottom:12px"></div>
+  <div id="hSw" hidden style="max-width:520px;margin-bottom:12px"><label class="lbl" for="hS" style="display:flex;justify-content:space-between"><span>Stride, in 4-byte words</span><b id="hSv" class="num" style="color:var(--ink)"></b></label><input type="range" id="hS" min="1" max="33" step="1" value="2"></div>
+  <div class="hb">
+    <div>
+      <div class="c1" id="hC"></div>
+      <div class="bk"><span>bank</span><div class="bh" id="hH"></div></div>
+      <div class="bk" style="margin-top:4px"><div class="rl" id="hR"></div><div class="bgr" id="hG"></div></div>
+      <div class="bk" style="margin-top:8px"><span>lane</span><div class="bl" id="hL"></div></div>
+      <div class="key"><span><i style="background:var(--te)"></i>served in the first pass</span><span><i style="background:var(--cu)"></i>second</span><span><i style="background:var(--vi)"></i>third</span><span><i style="background:var(--ink)"></i>fourth or later</span></div>
+    </div>
+    <div>
+      <div class="kv" id="hK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <p class="cap" id="hT" style="color:var(--ink)"></p>
+      <p class="cap">A grid row is 32 consecutive words (128 bytes); a column is a bank. The number in a cell is the lane that asked for that word. The strip at the bottom colours each lane by the pass in which it got its word.</p>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="stride">Before reading on: which strides hurt?</h2>
+<p>The recorded program reads shared memory in a loop, every lane at word <code>lane * stride</code>, for every stride from 1 to 33. Nothing else changes between the runs: the same number of reads, the same instructions.</p>
+<codefile src="programs/04-banks/banks.cu" lang="cuda" lines="5-14"/>
+</div>
+<div class="co predict" id="p-stride" data-right="b">
+  <div class="h">Predict</div>
+  <p>How does the kernel time depend on the stride?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>it grows steadily with the stride: bigger jumps, slower reads</button>
+    <button class="btn" data-o="b"><b>B</b>odd strides are all as fast as stride 1; powers of two get slower, stride 32 worst of all</button>
+    <button class="btn" data-o="c"><b>C</b>it does not depend on the stride: shared memory is on the chip</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> What matters is how many lanes land in the same bank, and that is the greatest common divisor of the stride and 32. Every odd stride spreads the warp over all 32 banks. Stride 32 puts all 32 lanes into one bank. The recorded run:</p>
+  <div class="kv" id="aS"></div>
+  <p class="cap" id="aT"></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="banks-sec">
+<div class="w g2">
+  <div>
+    <h2 id="banks">The rule: count the words per bank</h2>
+    <p>For one warp request, the hardware groups the 32 addresses by bank. A bank that is asked for <i>k</i> different words needs <i>k</i> passes, and the warp waits for the slowest bank. So the cost of a request is the largest number of distinct words in any one bank.</p>
+    <ul>
+      <li><b>Stride <i>s</i></b>: lane <i>l</i> goes to bank <i>l·s</i> mod 32. Lanes collide when <i>s</i> shares factors of two with 32, and the number of passes is gcd(<i>s</i>, 32). Odd strides are free; 2 costs two passes, 4 four, 32 thirty-two.</li>
+      <li><b>The same word</b> is not a conflict. If several lanes read one word, the bank sends it to all of them at once: a <b>broadcast</b> (all lanes, one word) or <b>multicast</b> (groups of lanes).</li>
+      <li><b>Wider types</b> change the picture: an 8-byte <code>double</code> covers two banks, and the hardware serves a warp's request in parts. The rule still holds within each part: count distinct words per bank.</li>
+    </ul>
+    <p>32 banks of 4 bytes is the layout NVIDIA documents for its GPUs, including the recorded one. Other vendors differ in detail, which the live section at the end lets you probe.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> Passes per warp request for <code>s[lane * stride]</code>, stride 1 to 33</div>
+    <div class="gc" id="gC"></div>
+    <p class="cap">gcd(stride, 32). The recorded section below puts the measured time next to this column of numbers. Click a cell to load that stride into the simulator at the top.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="tr-sec">
+<div class="w">
+<h2 id="transpose">Transposing: the job shared memory is for</h2>
+<p>To transpose a matrix you read it by rows and write it by columns. Chapter 3 showed what one of the two costs: a column access jumps a whole row per lane, and the warp touches 32 memory sectors instead of 4. The way out is to stage the data in shared memory, where the order of access is almost free, and to read and write device memory by rows on both sides.</p>
+<div class="g3 v3" style="margin-top:16px">
+  <div class="panel"><h3>1. Directly</h3>
+<pre data-lang="cuda" data-label="naive">out[x * n + y] = in[y * n + x];</pre>
+  <ul><li>reads by rows <span class="good">coalesced</span></li><li>writes by columns <span class="bad">32 sectors per warp</span></li></ul></div>
+  <div class="panel"><h3>2. Through a 32 × 32 tile</h3>
+<pre data-lang="cuda" data-label="tile">t[ty][tx] = in[...];   // a row in
+__syncthreads();
+out[...] = t[tx][ty];  // a column out</pre>
+  <ul><li>device memory by rows on both sides <span class="good">coalesced</span></li><li>the tile is read by column <span class="bad">all 32 lanes in one bank</span></li></ul></div>
+  <div class="panel"><h3>3. A 32 × 33 tile, or a swizzle</h3>
+<pre data-lang="cuda" data-label="padded">__shared__ float t[32][32 + 1];</pre>
+  <ul><li>one spare column shifts every row by one bank <span class="good">no conflicts</span></li><li>or an XOR permutation of the column: the same effect without spare memory <span class="good">no conflicts</span></li></ul></div>
+</div>
+<div class="g2" style="margin-top:22px">
+  <p>In the simulator at the top, <code>tile[lane][5]</code> takes 32 passes; the padded tile and the swizzle take one. The question is what that is worth in a whole kernel, where each element is also read from and written to device memory.</p>
+  <div class="co predict" id="p-pad" data-right="c" style="margin-top:0">
+    <div class="h">Predict</div>
+    <p>Version 2 has a 32-way conflict on every read of the tile; version 3 has none. On the recorded GPU, the padded tile is:</p>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>many times faster, as the 32 passes suggest</button>
+      <button class="btn" data-o="b"><b>B</b>about twice as fast</button>
+      <button class="btn" data-o="c"><b>C</b>only a few percent faster</button>
+    </div>
+    <div class="ans" hidden><p><b class="verdict"></b> <span id="aP"></span> The tile itself did the big job: it turned the strided writes of version 1 into coalesced ones. After that the kernel waits mostly on device memory, and the extra shared-memory passes are partly hidden behind those waits. Padding is still worth one line of code.</p></div>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="bar-sec">
+<div class="w g2">
+  <div>
+    <h2 id="barrier">Why the barrier: warps of a block run at different speeds</h2>
+    <p>Eight warps work on a 32 × 32 tile. Each writes four rows into shared memory and then reads a column, which holds data written by <b>all</b> eight warps. Warps are independent: one waited longer for memory, another got the scheduler earlier. If a warp starts reading before the last one has written its rows, it reads stale data.</p>
+    <p><code>__syncthreads()</code> (in WGSL, <code>workgroupBarrier()</code>) is a point no thread of the block passes until every thread has reached it. It costs a few cycles plus the wait for the slowest warp. It works only inside a block: warps of different blocks cannot meet at a barrier, as chapter 1 explained.</p>
+    <div class="row" style="margin-top:14px"><div id="rM"></div><button class="btn" id="rR"></button></div>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> Eight warps of one block over time: gold writes the tile, teal reads it, red reads stale data</div>
+    <div class="wt" id="rW"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: strides and transposes on a real GPU</h2>
+    <p>The stride kernel from the prediction ran 1024 blocks of 256 threads, 4096 reads per thread. Then three transposes of a 4096 × 4096 float matrix, with 32 × 8 blocks that each move a 32 × 32 tile:</p>
+    <codefile src="programs/04-banks/banks.cu" lang="cuda" lines="16-29"/>
+    <runlog src="runs/latest/04-banks_banks.tsv"/>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="sL"></div>
+      <div class="fig" id="sF"><svg id="sG" role="img" aria-label="Kernel time against stride, logarithmic scale"></svg></div>
+      <div class="key"><span><i style="background:var(--te)"></i>1 pass</span><span><i style="background:var(--cu)"></i>2 or more passes (darker: more)</span><span><i style="background:var(--au)"></i>model: fixed part + cost per pass</span></div>
+      <p class="cap" id="sT"></p>
+    </div>
+    <div class="panel" style="margin-top:18px">
+      <div class="lbl" id="tL"></div>
+      <div id="tB"></div>
+      <p class="cap" id="tT"></p>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: five transposes on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>A 4096 × 4096 float matrix, 64 MB in and 64 MB out. The first row is a plain copy without transposing: the ceiling, since a transpose moves the same bytes. After each version the page reads back the first 64 rows of the output and checks them against the input.</p>
+    <p class="m">Browsers and drivers may compile shared memory differently, and some GPUs have a different bank layout, so the gaps between versions 2, 3 and 4 on your GPU can be smaller or larger than on the recorded one.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+    <div id="bKs" style="margin-top:18px"></div>
+    <div data-k="0" hidden><pre data-lang="wgsl" id="k0" data-label="0. copy (ceiling)">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; dst: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+
+@compute @workgroup_size(32, 8)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
+    let x = wg.x * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let y = wg.y * 32u + l.y + j;
+        dst[y * p.n + x] = src[y * p.n + x];
+    }
+}</pre></div>
+    <div data-k="1" hidden><pre data-lang="wgsl" id="k1" data-label="1. naive">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; dst: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+
+@compute @workgroup_size(32, 8)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
+    let x = wg.x * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let y = wg.y * 32u + l.y + j;
+        dst[x * p.n + y] = src[y * p.n + x];   // writes by column
+    }
+}</pre></div>
+    <div data-k="2"><pre data-lang="wgsl" id="k2" data-label="2. 32 × 32 tile">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; dst: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; tile: array&lt;f32, 1024&gt;;
+fn idx(r: u32, c: u32) -&gt; u32 { return r * 32u + c; }
+
+@compute @workgroup_size(32, 8)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
+    let x = wg.x * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {          // read rows of the input
+        let r = l.y + j;
+        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+    }
+    workgroupBarrier();                            // the whole tile is written
+    let x2 = wg.y * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {          // write rows of the output
+        let r = l.y + j;
+        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+    }
+}</pre></div>
+    <div data-k="3" hidden><pre data-lang="wgsl" id="k3" data-label="3. 32 × 33 tile">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; dst: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; tile: array&lt;f32, 1056&gt;;
+fn idx(r: u32, c: u32) -&gt; u32 { return r * 33u + c; }   // one spare column
+
+@compute @workgroup_size(32, 8)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
+    let x = wg.x * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let r = l.y + j;
+        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+    }
+    workgroupBarrier();
+    let x2 = wg.y * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let r = l.y + j;
+        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+    }
+}</pre></div>
+    <div data-k="4" hidden><pre data-lang="wgsl" id="k4" data-label="4. swizzled tile">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; dst: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; tile: array&lt;f32, 1024&gt;;
+fn idx(r: u32, c: u32) -&gt; u32 { return r * 32u + (c ^ r); }   // XOR swizzle
+
+@compute @workgroup_size(32, 8)
+fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
+    let x = wg.x * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let r = l.y + j;
+        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+    }
+    workgroupBarrier();
+    let x2 = wg.y * 32u + l.x;
+    for (var j = 0u; j &lt; 32u; j += 8u) {
+        let r = l.y + j;
+        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+    }
+}</pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What compilers do with shared memory</h2>
+    <p>In CUDA the programmer declares <code>__shared__</code> arrays, places the barriers and adds the padding by hand. Compilers for neural networks take this work over. Triton has no shared memory in the language at all: when a block of data has to change layout, for example to be transposed or fed to tensor cores, the compiler allocates a shared buffer, inserts the barriers and picks a <b>swizzle</b> for the buffer: the XOR permutation from the simulator, with parameters chosen for the width of vector loads.</p>
+    <p>In MLIR shared memory is a <code>memref</code> in the address space <code>#gpu.address_space&lt;workgroup&gt;</code>, and the barrier is the operation <code>gpu.barrier</code>. The memory space is part of the type, so passes can tell which buffers are shared and where barriers are needed. TVM's tensor-expression schedules expose padding directly: <code>storage_align</code> adds the spare column.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>A tile of 32 rows × 64 floats is read by column: lane <i>l</i> reads row <i>l</i>. Which row padding removes the conflicts: +1, +2 or +32 floats?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>The column step becomes 65, 66 or 96 words. Only the remainder mod 32 matters: 1, 2 or 0. A remainder of 1 is conflict-free, 2 gives gcd(2, 32) = 2 passes, 0 puts every lane in one bank. Any odd padding works; +1 costs the least memory.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="mlir" data-label="TritonGPU IR (simplified) and the MLIR gpu dialect">// a shared buffer in TritonGPU IR
+#shared = #ttg.swizzled_shared&lt;{
+  vec = 4, perPhase = 1, maxPhase = 8, order = [1, 0]
+}&gt;
+%t = ttg.local_alloc %x : (tensor&lt;64x64xf16, #blocked&gt;)
+       -&gt; !ttg.memdesc&lt;64x64xf16, #shared&gt;
+
+// the same idea in the MLIR gpu dialect
+%tile = memref.alloc() : memref&lt;32x33xf32,
+          #gpu.address_space&lt;workgroup&gt;&gt;
+gpu.barrier</pre>
+    <p class="cap"><code>vec</code>, <code>perPhase</code> and <code>maxPhase</code> parametrise the XOR permutation: groups of <code>vec</code> elements are permuted, and the phase changes every <code>perPhase</code> rows. The names differ slightly between Triton versions.</p>
+  </div>
+</div>
+</section>

@@ -1,0 +1,359 @@
+<!--{"title":"Exercises","desc":"Auto-graded exercises for every group of chapters: divergence, sectors, banks, reductions, recorded timings, the roofline, pipelines, online softmax, PTX and SASS, and a race report; plus the predictions you made in the chapters.","js":["exercises.js"]}-->
+<style>
+.ex .q{font-size:16px;margin-bottom:12px}
+.ex .q code{font-size:.9em}
+.btn code{background:none;border:0;padding:0;color:inherit}
+.ex label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+.ex input[type=text]{width:9em;font-family:"IBM Plex Mono",monospace}
+.ex .row{margin-top:12px}
+.fb{margin-top:14px;padding:12px 16px;border-left:3px solid var(--ln);background:var(--s1);border-radius:0 6px 6px 0;font-size:15px}
+.fb.ok{border-left-color:var(--te);background:color-mix(in srgb,var(--te) 10%,var(--s2))}
+.fb.no{border-left-color:var(--rd);background:color-mix(in srgb,var(--rd) 8%,var(--s2))}
+.fb table.sm{width:auto;margin-top:8px;font-size:14px}.fb table.sm td,.fb table.sm th{padding:3px 12px}
+.mrow{display:grid;grid-template-columns:4.2em minmax(0,1fr) 7em;gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:6px}
+.mrow .dv{color:var(--cu);font-weight:600}
+.cells{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px}.cells i{height:16px;border-radius:2px}
+.hist{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;align-items:end;height:70px;margin-top:12px;border-bottom:1px solid var(--ln)}
+.hist i{display:block;border-radius:2px 2px 0 0}
+.hl{display:flex;justify-content:space-between;font:13px "IBM Plex Mono",monospace;color:var(--mut)}
+.mc .opts .btn{font-size:15px}.mc .opts code{background:none;border:0;padding:0;white-space:pre-wrap}
+.why{margin-top:10px;font-size:15px}
+.ord .pool .btn code,.ord .seqo code{background:none;border:0;padding:0}
+.seqo{min-height:2em;margin:6px 0;padding-left:1.6em;font-size:15px}
+.obars{margin-top:12px}.obars .br{grid-template-columns:minmax(0,14em) minmax(0,1fr) minmax(0,6.5em)}
+.obars .br code{background:none;border:0;padding:0;font-size:13px}
+.tl{display:grid;grid-template-columns:4em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:6px}
+.tl>div{position:relative;height:22px;background:var(--off);border-radius:3px}
+.tl i{position:absolute;top:0;bottom:0;border-radius:2px;outline:1px solid var(--s2);font:600 11px/22px "IBM Plex Mono",monospace;font-style:normal;color:var(--on);text-align:center;overflow:hidden}
+#e6T table{font-size:14px}#e6T th{width:46%}
+#e6W{min-height:320px;margin-top:14px}
+.ps{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ln)}
+.ps code{background:none;border:0;padding:0;font-size:13px;overflow-wrap:anywhere}
+.ps .btn{min-height:38px;font-size:13px;padding:0 10px}
+.ps.good{box-shadow:inset 3px 0 0 var(--te);padding-left:8px}.ps.bad{box-shadow:inset 3px 0 0 var(--rd);padding-left:8px}
+.xi{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px}
+.xi li{max-width:none}.xi a{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);text-decoration:none;font-size:15px}
+.xi a:hover{border-color:var(--cu)}.xi .st{font:13px "IBM Plex Mono",monospace;color:var(--mut);white-space:nowrap}.xi a.done{border-color:var(--te)}.xi a.done .st{color:var(--te)}
+.pl{margin:6px 0 0;padding-left:1.2em;font-size:14px}.pl li.ok b{color:var(--te)}.pl li.no b{color:var(--rd)}
+.chs{font-size:14px;color:var(--cu);font-weight:500;margin-bottom:6px}
+@media(max-width:600px){.mrow{grid-template-columns:3.6em minmax(0,1fr);}.mrow span:last-child{grid-column:2}.cells{gap:1px}.ps{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Practice</div>
+<h1>Exercises</h1>
+<p class="lead">One exercise for each group of chapters. Each is checked on this page as soon as you answer, and most can generate a new variant. Answers that depend on a measurement are graded against the recorded run, never against a number typed into the page. Your progress stays in this browser.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="kv" id="xProg"></div>
+  <ul class="xi">
+    <li><a href="#ex-warp" data-ex-mark="warp">1. Divergence<span class="st"></span></a></li>
+    <li><a href="#ex-memory" data-ex-mark="sectors">2. Sectors<span class="st"></span></a></li>
+    <li><a href="#ex-shared" data-ex-mark="bank degree">3. Banks<span class="st"></span></a></li>
+    <li><a href="#ex-reduction" data-ex-mark="fix order-red">4. Reduction<span class="st"></span></a></li>
+    <li><a href="#ex-tensor" data-ex-mark="order-ten err">5. Matrix multiply and precision<span class="st"></span></a></li>
+    <li><a href="#ex-roofline" data-ex-mark="roofline">6. Roofline<span class="st"></span></a></li>
+    <li><a href="#ex-async" data-ex-mark="pipe">7. Pipeline<span class="st"></span></a></li>
+    <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">8. Online softmax<span class="st"></span></a></li>
+    <li><a href="#ex-backend" data-ex-mark="ptx ffma">9. PTX and SASS<span class="st"></span></a></li>
+    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">10. A race report<span class="st"></span></a></li>
+  </ul>
+  <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
+  <noscript><p class="noscript">The exercises need JavaScript to check answers. The answer key is on the instructors page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapters 1–2</div>
+  <h2 id="ex-warp">1. Which warps diverge?</h2>
+  <p>A warp diverges when its 32 lanes do not all agree on a condition. Then it runs both branches, one after the other, with part of the lanes masked off each time. A warp whose lanes all agree runs only one branch.</p>
+  <p>Work out which of the four warps of the block contain both outcomes, then count the instructions: a uniform warp issues one branch, a diverging warp issues both.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Warp <i>w</i> holds threads 32<i>w</i> … 32<i>w</i> + 31. Evaluate the condition at both ends and at any point where it changes value inside that range. A condition on <code>blockIdx.x</code> or on <code>threadIdx.x &gt;&gt; 5</code> is the same for all lanes of a warp and never diverges. See <a href="warp.html#mask">chapter 2, the mask</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e1Q"></div>
+  <label for="e1A">How many of the 4 warps diverge?</label><input type="text" inputmode="numeric" id="e1A" autocomplete="off">
+  <label for="e1B">Instructions issued for the if/else by the 4 warps in total</label><input type="text" inputmode="numeric" id="e1B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e1C">Check</button><button class="btn" id="e1N">Another one</button></div>
+  <div class="fb" id="e1F" hidden role="status"></div>
+  <div id="e1M"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 3</div>
+  <h2 id="ex-memory">2. How many sectors does a warp touch?</h2>
+  <p>Global memory is read in 32-byte sectors. When the 32 threads of a warp load one element each, the memory system collects the distinct sectors their addresses fall into and moves each sector once. The fewer sectors, the better coalesced the access.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>The byte address of lane <i>i</i> is <code>sizeof(T) × index(i)</code>. Its sector is that address divided by 32, rounded down. Count the distinct sectors over the 32 lanes. A <code>float</code> warp reading 32 neighbours needs 4 sectors (128 bytes); with stride 8 or more, every lane needs a sector of its own. See <a href="memory.html">chapter 3</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e2Q"></div>
+  <label for="e2A">Distinct 32-byte sectors</label><input type="text" inputmode="numeric" id="e2A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e2C">Check</button><button class="btn" id="e2N">Another one</button></div>
+  <div class="fb" id="e2F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 4</div>
+  <h2 id="ex-shared">3. Banks and conflicts</h2>
+  <p>Shared memory is split into 32 banks of 4-byte words: word <i>k</i> lives in bank <i>k</i> mod 32. In one pass each bank delivers one word. If lanes of a warp ask one bank for several different words, the request is split into as many passes; that number is the conflict degree. Lanes reading the <em>same</em> word get it by broadcast, without a conflict.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Turn each address into a word index (bytes ÷ 4; for a 2-D array, row × row length + column). The bank is the index mod 32. For the degree, group the 32 word indices by bank, count the <em>distinct</em> words in each group, and take the largest count. For <code>s[lane * S]</code> the result is gcd(S, 32). See <a href="shared.html#banks">chapter 4, the rule</a>.</p></details>
+</div>
+<div class="panel ex">
+  <h3 style="margin-top:0">a. Which bank?</h3>
+  <div class="q" id="e3Q"></div>
+  <label for="e3A">Bank (0–31)</label><input type="text" inputmode="numeric" id="e3A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e3C">Check</button><button class="btn" id="e3N">Another one</button></div>
+  <div class="fb" id="e3F" hidden role="status"></div>
+  <h3>b. Conflict degree</h3>
+  <div class="q" id="e3P"></div>
+  <label for="e3B">Conflict degree</label><input type="text" inputmode="numeric" id="e3B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e3D">Check</button><button class="btn" id="e3M">Another one</button></div>
+  <div class="fb" id="e3G" hidden role="status"></div>
+  <div id="e3W" hidden><div class="hist" id="e3H" aria-hidden="true"></div>
+  <div class="hl"><span>bank 0</span><span>31</span></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <div class="chs">Chapter 5</div>
+  <h2 id="ex-reduction">4. Fix a reduction step, then order the kernels</h2>
+<div class="g2">
+<div>
+  <p>This is the tree step of a block reduction with sequential addressing (step 3 of chapter 5), but its barrier was lost. Every block of 256 threads now returns a wrong sum on some runs and a right one on others.</p>
+<pre data-lang="cuda" data-label="broken">for (unsigned k = B / 2; k &gt; 0; k &gt;&gt;= 1) {
+    if (t &lt; k) s[t] += s[t + k];
+}</pre>
+  <div class="co check mc" data-right="c" data-ex="fix">
+    <div class="h"><span>Which body is correct?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b><code>if (t &lt; k) { s[t] += s[t + k]; __syncthreads(); }</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>s[t] += s[t + k];
+__syncthreads();</code></button>
+      <button class="btn" data-o="c"><b>C</b><code>if (t &lt; k) s[t] += s[t + k];
+__syncthreads();</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>if (t &lt; k) s[t] += s[t + k];
+__syncwarp();</code></button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="a" hidden>A barrier inside a branch that only some threads take is undefined: threads with <code>t ≥ k</code> never arrive, and the block may hang or continue with half the writes unseen.</div>
+    <div class="why" data-o="b" hidden>Every thread reaches the barrier once per step, so all additions of one level are visible before the next level reads them.</div>
+    <div class="why" data-o="c" hidden>Without the condition, threads above <code>k</code> also add, and thread <code>t</code> reads <code>s[t + k]</code> while thread <code>t + k</code> writes it: a new race, and reads past the end of the array.</div>
+    <div class="why" data-o="d" hidden><code>__syncwarp()</code> orders only the 32 threads of one warp. While <code>k ≥ 32</code>, a thread reads a value written by another warp, which this does not wait for.</div>
+  </div>
+</div>
+<div class="panel">
+  <h3 style="margin-top:0">Order four reduction kernels by recorded time</h3>
+  <p class="m" style="font-size:15px">Steps 1–4 of chapter 5, each summing the same 2²⁵ floats: interleaved addressing with a divergent branch, interleaved with a strided index, sequential addressing, and the first add done during the load.</p>
+  <div class="ord" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapters 6–7</div>
+  <h2 id="ex-tensor">5. Tensor cores: speed and precision</h2>
+  <p>The same 4096 × 4096 product four ways: FP32 on CUDA cores (cuBLAS), FP16 inputs on tensor cores with FP32 accumulation and with FP16 accumulation (cuBLAS), and a hand-written WMMA kernel in which each warp computes one 16 × 16 tile of C and reads its operands straight from global memory.</p>
+  <div class="co check mc" id="mcErr" data-right="" data-ex="err">
+    <div class="h"><span>How does the error of FP16 accumulation compare with FP32 accumulation, both with FP16 inputs?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>about the same</button>
+      <button class="btn" data-o="b"><b>B</b>about 10 times larger</button>
+      <button class="btn" data-o="c"><b>C</b>about 100 times larger</button>
+      <button class="btn" data-o="d"><b>D</b>about 1000 times larger</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> The largest relative error with FP16 accumulation is <b id="errX"></b> times that with FP32 accumulation. FP16 keeps 11 significant bits: once a running sum of 4096 products grows, each new product is rounded to the spacing of a large number. FP32 accumulation keeps 24 bits, so only the inputs carry FP16 rounding. See <a href="tensor.html">chapter 7</a>.</div>
+  </div>
+</div>
+<div class="panel">
+  <h3 style="margin-top:0">Order the four by recorded time</h3>
+  <div class="ord" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Chapters 8–9</div>
+  <h2 id="ex-roofline">6. Place a kernel on the roofline</h2>
+  <p>The roofline says how fast a kernel can be at most: the lower of the compute peak and memory bandwidth × arithmetic intensity, where intensity is floating-point operations per byte moved to and from DRAM. For an RTX 2080 Ti the datasheet gives about 13.4 TFLOP/s in FP32 and 616 GB/s, so the ridge lies near 22 FLOP/byte.</p>
+  <p>For each kernel the page gives the operation count and the minimum byte count derived from its code, and the recorded time. Compute the intensity, decide which roof is above the point, and the chart places the kernel.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Intensity = FLOP ÷ bytes. Left of the ridge, the bandwidth roof is the lower one: the kernel is memory-bound. Right of it, the compute roof is. Achieved GFLOP/s = FLOP ÷ time; compare with the roof at that intensity. The recording host could not read GPU performance counters, so these byte counts come from the code, not from a profiler. See <a href="profiling.html">chapter 9</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="lbl">Kernel</div>
+  <div id="e6K"></div>
+  <div id="e6T" style="margin-top:12px"></div>
+  <label for="e6A">Arithmetic intensity, FLOP/byte</label><input type="text" inputmode="decimal" id="e6A" autocomplete="off">
+  <div class="lbl" style="margin-top:12px">Which roof is above this point?</div>
+  <div class="seg" id="e6B"><button class="btn" data-o="m">memory bandwidth</button><button class="btn" data-o="c">compute</button></div>
+  <div class="row"><button class="btn pri" id="e6C">Check</button></div>
+  <div class="fb" id="e6F" hidden role="status"></div>
+  <div class="fig" id="e6W"><svg id="e6G" role="img" aria-label="Roofline with the kernels you have placed"></svg></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 10</div>
+  <h2 id="ex-async">7. How long does a pipeline take?</h2>
+  <p>A buffer is split into chunks. Each chunk is copied to the GPU, processed by a kernel, and copied back. In one stream every operation waits for the previous one. In several streams, a copy of one chunk can run while another chunk is being processed, because copies in each direction and kernels use different engines.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>In order: chunks × (in + kernel + out). Pipelined, with one engine per stage: the first chunk takes in + kernel + out, and after that the slowest stage sets the pace, one chunk per its duration. Real GPUs fall short of this model; the recorded timeline in chapter 10 shows by how much. See <a href="async.html#streams">chapter 10, streams and engines</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e7Q"></div>
+  <label for="e7A">All in one stream, ms</label><input type="text" inputmode="decimal" id="e7A" autocomplete="off">
+  <label for="e7B">Pipelined over several streams, ms</label><input type="text" inputmode="decimal" id="e7B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e7C">Check</button><button class="btn" id="e7N">Another one</button></div>
+  <div class="fb" id="e7F" hidden role="status"></div>
+  <div id="e7T"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 11</div>
+  <h2 id="ex-attention">8. Run online softmax by hand</h2>
+  <p>FlashAttention never stores a whole row of scores. It reads them tile by tile and keeps two numbers per row: the largest score so far, m, and the sum of exponentials relative to it, l. When a new score x arrives:</p>
+<pre data-lang="python" data-label="online softmax, one score at a time">m_new = max(m, x)
+l = l * exp(m - m_new) + exp(x - m_new)
+m = m_new</pre>
+  <p>Start with m = −∞ and l = 0. The result equals Σ exp(xⱼ − max x) computed with the whole row in hand.</p>
+  <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
+    <div class="h"><span>Why multiply the old sum by exp(m − m_new)?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>to keep the sum below 1</button>
+      <button class="btn" data-o="b"><b>B</b>its terms were taken relative to the old maximum and must be moved to the new one</button>
+      <button class="btn" data-o="c"><b>C</b>to round the sum to FP16</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new): one multiplication rescales every term at once, which is what lets the row be processed tile by tile.</div>
+  </div>
+</div>
+<div class="panel ex">
+  <div class="q" id="e8Q"></div>
+  <label for="e8A">l after the last score (4 decimals is enough)</label><input type="text" inputmode="decimal" id="e8A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e8C">Check</button><button class="btn" id="e8N">Another one</button></div>
+  <div class="fb" id="e8F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 12</div>
+  <h2 id="ex-backend">9. PTX or SASS?</h2>
+  <p>The kernel <code>y = relu(a·x + y)</code> of chapter 12, compiled for sm_75, exists twice in the record: as PTX, the virtual instruction set that <code>nvcc</code> emits, and as SASS, the machine code that <code>ptxas</code> makes from it. The lines on the right come from both files.</p>
+  <div class="co check mc" data-right="a" data-ex="ffma">
+    <div class="h"><span>The PTX line <code>fma.rn.f32 %f4, %f2, %f1, %f3;</code> becomes which SASS instruction?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b><code>FFMA</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>IMAD</code></button>
+      <button class="btn" data-o="c"><b>C</b><code>FMNMX</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>LDG.E.SYS</code></button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code>: a fused multiply-add in FP32. Note the third operand: <code>a</code> is not loaded into a register at all but read from the constant bank where kernel parameters live. <code>IMAD</code> is the integer multiply-add that computes the index, <code>FMNMX</code> the <code>max</code> of relu.</div>
+  </div>
+</div>
+<div class="panel ex">
+  <p class="q">For each line, choose whether it is PTX or SASS.</p>
+  <div id="e9L"></div>
+  <div class="row"><button class="btn pri" id="e9C">Check</button><button class="btn" id="e9N">Another one</button></div>
+  <div class="fb" id="e9F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <div class="chs">Chapter 13</div>
+  <h2 id="ex-races">10. Read a race report</h2>
+<div class="g2">
+<div>
+  <p>The block reverse of chapter 13, launched without its barrier, under <code>compute-sanitizer --tool racecheck</code>. The first lines of the recorded report and the kernel:</p>
+  <runlog src="runs/2026-12-12/13-races_racecheck.txt" lines="1-4"/>
+  <codefile src="programs/13-races/races.cu" lang="cuda" lines="7-13"/>
+  <p class="cap">The listing starts at line 7 of <code>races.cu</code>: line 10 writes <code>s[t]</code>, line 11 is the conditional barrier, line 12 reads <code>s[255 - t]</code>.</p>
+</div>
+<div>
+  <div class="co check mc" data-right="a" data-ex="race-line">
+    <div class="h"><span>Which source line performs the write in the reported pair?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>line 10, <code>s[t] = d[…]</code></button>
+      <button class="btn" data-o="b"><b>B</b>line 12, <code>d[…] = s[255 - t]</code></button>
+      <button class="btn" data-o="c"><b>C</b>line 11, the barrier</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>The report names the write at <code>races.cu:10</code> and the read at <code>races.cu:12</code>; <code>+0xa0</code> and <code>+0xc0</code> are the offsets of the two instructions in the kernel's SASS.</div>
+  </div>
+  <div class="co check mc" data-right="c" data-ex="race-mem">
+    <div class="h"><span>In which memory is the race?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>global memory: line 12 writes <code>d</code></button>
+      <button class="btn" data-o="b"><b>B</b>registers</button>
+      <button class="btn" data-o="c"><b>C</b>shared memory: <code>s</code> is written by one thread and read by another</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>Thread <code>t</code> reads <code>s[255 − t]</code>, which thread <code>255 − t</code> writes, in another warp. racecheck tracks shared memory only; each thread writes its own element of <code>d</code>, so global memory has no conflict here.</div>
+  </div>
+  <div class="co check mc" data-right="c" data-ex="race-fix">
+    <div class="h"><span>What removes the race?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>declare <code>s</code> as <code>volatile</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>__syncwarp()</code> between lines 10 and 12</button>
+      <button class="btn" data-o="c"><b>C</b><code>__syncthreads()</code> between lines 10 and 12, reached by every thread</button>
+      <button class="btn" data-o="d"><b>D</b>an <code>atomicExch</code> on line 12</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>The read must happen after a write by another warp of the block, which only a block-wide barrier guarantees. <code>volatile</code> stops caching in registers but orders nothing between warps; <code>__syncwarp()</code> covers one warp; an atomic makes the single access indivisible but not ordered after the write. Line 11 does exactly C when the kernel is called with <code>barrier = true</code>.</div>
+  </div>
+  <div class="co check mc" id="mcCnt" data-right="" data-ex="counter">
+    <div class="h"><span>Each of 1,048,576 threads runs <code>*c += 1</code> on one counter. Where did the recorded runs end?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>exactly at the number of threads</button>
+      <button class="btn" data-o="b"><b>B</b>between a third of it and all of it</button>
+      <button class="btn" data-o="c"><b>C</b>below a third of it</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> Without atomics the counter ended <span id="cntX"></span>: threads read the same old value at once and write back the same new one. <code>atomicAdd</code> reached the full count in every run.</div>
+  </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w">
+  <h2 id="predictions">Your predictions</h2>
+  <p>Every chapter asks you to predict a result before it shows the measurement. The answers you gave are kept in this browser. Here they are by chapter, checked against the answer each chapter gives; follow a link to see the question again.</p>
+  <div id="pS" role="status"></div>
+</div>
+</section>

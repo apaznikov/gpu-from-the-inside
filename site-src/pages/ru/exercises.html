@@ -1,0 +1,359 @@
+<!--{"title":"Упражнения","desc":"Упражнения с автоматической проверкой для каждой группы глав: расхождение, секторы, банки, редукция, записанные времена, roofline, конвейеры, онлайн-softmax, PTX и SASS, отчёт о гонке; и прогнозы, сделанные вами в главах.","js":["exercises.js"]}-->
+<style>
+.ex .q{font-size:16px;margin-bottom:12px}
+.ex .q code{font-size:.9em}
+.btn code{background:none;border:0;padding:0;color:inherit}
+.ex label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+.ex input[type=text]{width:9em;font-family:"IBM Plex Mono",monospace}
+.ex .row{margin-top:12px}
+.fb{margin-top:14px;padding:12px 16px;border-left:3px solid var(--ln);background:var(--s1);border-radius:0 6px 6px 0;font-size:15px}
+.fb.ok{border-left-color:var(--te);background:color-mix(in srgb,var(--te) 10%,var(--s2))}
+.fb.no{border-left-color:var(--rd);background:color-mix(in srgb,var(--rd) 8%,var(--s2))}
+.fb table.sm{width:auto;margin-top:8px;font-size:14px}.fb table.sm td,.fb table.sm th{padding:3px 12px}
+.mrow{display:grid;grid-template-columns:4.2em minmax(0,1fr) 7em;gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:6px}
+.mrow .dv{color:var(--cu);font-weight:600}
+.cells{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px}.cells i{height:16px;border-radius:2px}
+.hist{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;align-items:end;height:70px;margin-top:12px;border-bottom:1px solid var(--ln)}
+.hist i{display:block;border-radius:2px 2px 0 0}
+.hl{display:flex;justify-content:space-between;font:13px "IBM Plex Mono",monospace;color:var(--mut)}
+.mc .opts .btn{font-size:15px}.mc .opts code{background:none;border:0;padding:0;white-space:pre-wrap}
+.why{margin-top:10px;font-size:15px}
+.ord .pool .btn code,.ord .seqo code{background:none;border:0;padding:0}
+.seqo{min-height:2em;margin:6px 0;padding-left:1.6em;font-size:15px}
+.obars{margin-top:12px}.obars .br{grid-template-columns:minmax(0,14em) minmax(0,1fr) minmax(0,6.5em)}
+.obars .br code{background:none;border:0;padding:0;font-size:13px}
+.tl{display:grid;grid-template-columns:4em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:6px}
+.tl>div{position:relative;height:22px;background:var(--off);border-radius:3px}
+.tl i{position:absolute;top:0;bottom:0;border-radius:2px;outline:1px solid var(--s2);font:600 11px/22px "IBM Plex Mono",monospace;font-style:normal;color:var(--on);text-align:center;overflow:hidden}
+#e6T table{font-size:14px}#e6T th{width:46%}
+#e6W{min-height:320px;margin-top:14px}
+.ps{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ln)}
+.ps code{background:none;border:0;padding:0;font-size:13px;overflow-wrap:anywhere}
+.ps .btn{min-height:38px;font-size:13px;padding:0 10px}
+.ps.good{box-shadow:inset 3px 0 0 var(--te);padding-left:8px}.ps.bad{box-shadow:inset 3px 0 0 var(--rd);padding-left:8px}
+.xi{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px}
+.xi li{max-width:none}.xi a{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);text-decoration:none;font-size:15px}
+.xi a:hover{border-color:var(--cu)}.xi .st{font:13px "IBM Plex Mono",monospace;color:var(--mut);white-space:nowrap}.xi a.done{border-color:var(--te)}.xi a.done .st{color:var(--te)}
+.pl{margin:6px 0 0;padding-left:1.2em;font-size:14px}.pl li.ok b{color:var(--te)}.pl li.no b{color:var(--rd)}
+.chs{font-size:14px;color:var(--cu);font-weight:500;margin-bottom:6px}
+@media(max-width:600px){.mrow{grid-template-columns:3.6em minmax(0,1fr);}.mrow span:last-child{grid-column:2}.cells{gap:1px}.ps{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Практика</div>
+<h1>Упражнения</h1>
+<p class="lead">По одному упражнению на каждую группу глав. Каждое проверяется прямо на странице, как только вы ответите, и для большинства можно получить новый вариант. Ответы, зависящие от замера, сверяются с записанным прогоном, а не с числом, вписанным в страницу. Ваш прогресс хранится в этом браузере.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="kv" id="xProg"></div>
+  <ul class="xi">
+    <li><a href="#ex-warp" data-ex-mark="warp">1. Расхождение<span class="st"></span></a></li>
+    <li><a href="#ex-memory" data-ex-mark="sectors">2. Секторы<span class="st"></span></a></li>
+    <li><a href="#ex-shared" data-ex-mark="bank degree">3. Банки<span class="st"></span></a></li>
+    <li><a href="#ex-reduction" data-ex-mark="fix order-red">4. Редукция<span class="st"></span></a></li>
+    <li><a href="#ex-tensor" data-ex-mark="order-ten err">5. Умножение матриц и точность<span class="st"></span></a></li>
+    <li><a href="#ex-roofline" data-ex-mark="roofline">6. Roofline<span class="st"></span></a></li>
+    <li><a href="#ex-async" data-ex-mark="pipe">7. Конвейер<span class="st"></span></a></li>
+    <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">8. Онлайн-softmax<span class="st"></span></a></li>
+    <li><a href="#ex-backend" data-ex-mark="ptx ffma">9. PTX и SASS<span class="st"></span></a></li>
+    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">10. Отчёт о гонке<span class="st"></span></a></li>
+  </ul>
+  <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
+  <noscript><p class="noscript">Для проверки ответов нужен JavaScript. Ключ к ответам — на странице для преподавателей.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Главы 1–2</div>
+  <h2 id="ex-warp">1. Какие варпы расходятся?</h2>
+  <p>Варп расходится, когда его 32 дорожки не согласны в условии. Тогда он выполняет обе ветки, одну за другой, и каждый раз часть дорожек выключена маской. Варп, все дорожки которого согласны, выполняет только одну ветку.</p>
+  <p>Определите, в каких из четырёх варпов блока встречаются оба исхода, и посчитайте инструкции: согласный варп выдаёт одну ветку, расходящийся — обе.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Варп <i>w</i> содержит потоки 32<i>w</i> … 32<i>w</i> + 31. Вычислите условие на обоих концах и в каждой точке внутри диапазона, где оно меняет значение. Условие на <code>blockIdx.x</code> или на <code>threadIdx.x &gt;&gt; 5</code> одинаково для всех дорожек варпа и никогда не расходится. См. <a href="warp.html#mask">главу 2, маска</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e1Q"></div>
+  <label for="e1A">Сколько варпов из 4 расходятся?</label><input type="text" inputmode="numeric" id="e1A" autocomplete="off">
+  <label for="e1B">Сколько инструкций выдадут 4 варпа на этот if/else всего</label><input type="text" inputmode="numeric" id="e1B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e1C">Проверить</button><button class="btn" id="e1N">Другое задание</button></div>
+  <div class="fb" id="e1F" hidden role="status"></div>
+  <div id="e1M"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Глава 3</div>
+  <h2 id="ex-memory">2. Сколько секторов затрагивает варп?</h2>
+  <p>Глобальная память читается 32-байтными секторами. Когда 32 потока варпа загружают по одному элементу, система памяти собирает различные секторы, в которые попадают их адреса, и перевозит каждый сектор один раз. Чем меньше секторов, тем лучше коалесцирован доступ.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Байтовый адрес дорожки <i>i</i> равен <code>sizeof(T) × index(i)</code>. Его сектор — адрес, делённый на 32 с округлением вниз. Посчитайте различные секторы по 32 дорожкам. Варп, читающий 32 соседних <code>float</code>, затрагивает 4 сектора (128 байт); при шаге 8 и больше каждой дорожке нужен свой сектор. См. <a href="memory.html">главу 3</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e2Q"></div>
+  <label for="e2A">Различных 32-байтных секторов</label><input type="text" inputmode="numeric" id="e2A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e2C">Проверить</button><button class="btn" id="e2N">Другое задание</button></div>
+  <div class="fb" id="e2F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Глава 4</div>
+  <h2 id="ex-shared">3. Банки и конфликты</h2>
+  <p>Общая память разделена на 32 банка 4-байтных слов: слово <i>k</i> лежит в банке <i>k</i> mod 32. За один проход каждый банк отдаёт одно слово. Если дорожки варпа просят у одного банка несколько разных слов, запрос делится на столько же проходов; это число и есть степень конфликта. Дорожки, читающие <em>одно и то же</em> слово, получают его рассылкой, без конфликта.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Переведите каждый адрес в индекс слова (байты ÷ 4; для двумерного массива — строка × длина строки + столбец). Банк — индекс mod 32. Для степени сгруппируйте 32 индекса по банкам, посчитайте <em>различные</em> слова в каждой группе и возьмите наибольшее. Для <code>s[lane * S]</code> получится НОД(S, 32). См. <a href="shared.html#banks">главу 4, правило</a>.</p></details>
+</div>
+<div class="panel ex">
+  <h3 style="margin-top:0">а. Какой банк?</h3>
+  <div class="q" id="e3Q"></div>
+  <label for="e3A">Банк (0–31)</label><input type="text" inputmode="numeric" id="e3A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e3C">Проверить</button><button class="btn" id="e3N">Другое задание</button></div>
+  <div class="fb" id="e3F" hidden role="status"></div>
+  <h3>б. Степень конфликта</h3>
+  <div class="q" id="e3P"></div>
+  <label for="e3B">Степень конфликта</label><input type="text" inputmode="numeric" id="e3B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e3D">Проверить</button><button class="btn" id="e3M">Другое задание</button></div>
+  <div class="fb" id="e3G" hidden role="status"></div>
+  <div id="e3W" hidden><div class="hist" id="e3H" aria-hidden="true"></div>
+  <div class="hl"><span>банк 0</span><span>31</span></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <div class="chs">Глава 5</div>
+  <h2 id="ex-reduction">4. Исправьте шаг редукции и упорядочите ядра</h2>
+<div class="g2">
+<div>
+  <p>Это шаг дерева в блочной редукции с последовательной адресацией (шаг 3 главы 5), но барьер из него потерян. Теперь каждый блок из 256 потоков иногда возвращает неверную сумму, а иногда верную.</p>
+<pre data-lang="cuda" data-label="сломано">for (unsigned k = B / 2; k &gt; 0; k &gt;&gt;= 1) {
+    if (t &lt; k) s[t] += s[t + k];
+}</pre>
+  <div class="co check mc" data-right="c" data-ex="fix">
+    <div class="h"><span>Какое тело цикла верно?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b><code>if (t &lt; k) { s[t] += s[t + k]; __syncthreads(); }</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>s[t] += s[t + k];
+__syncthreads();</code></button>
+      <button class="btn" data-o="c"><b>C</b><code>if (t &lt; k) s[t] += s[t + k];
+__syncthreads();</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>if (t &lt; k) s[t] += s[t + k];
+__syncwarp();</code></button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="a" hidden>Барьер внутри ветки, в которую заходит лишь часть потоков, — неопределённое поведение: потоки с <code>t ≥ k</code> до него не доходят, и блок может зависнуть или пойти дальше, не увидев половины записей.</div>
+    <div class="why" data-o="b" hidden>Каждый поток доходит до барьера один раз за шаг, поэтому все сложения одного уровня видны до того, как следующий уровень их прочтёт.</div>
+    <div class="why" data-o="c" hidden>Без условия складывают и потоки выше <code>k</code>, и поток <code>t</code> читает <code>s[t + k]</code>, пока поток <code>t + k</code> его пишет: новая гонка, да ещё и чтение за концом массива.</div>
+    <div class="why" data-o="d" hidden><code>__syncwarp()</code> упорядочивает только 32 потока одного варпа. Пока <code>k ≥ 32</code>, поток читает значение, записанное другим варпом, а его этот барьер не ждёт.</div>
+  </div>
+</div>
+<div class="panel">
+  <h3 style="margin-top:0">Упорядочите четыре ядра редукции по записанному времени</h3>
+  <p class="m" style="font-size:15px">Шаги 1–4 главы 5, все суммируют одни и те же 2²⁵ чисел float: чередующаяся адресация с расходящейся веткой, чередующаяся с индексом через шаг, последовательная адресация и первое сложение во время загрузки.</p>
+  <div class="ord" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Главы 6–7</div>
+  <h2 id="ex-tensor">5. Тензорные ядра: скорость и точность</h2>
+  <p>Одно и то же произведение 4096 × 4096 четырьмя способами: FP32 на CUDA-ядрах (cuBLAS), FP16 на входе на тензорных ядрах с накоплением в FP32 и в FP16 (cuBLAS) и самописное ядро на WMMA, в котором каждый варп считает один тайл C размером 16 × 16 и читает операнды прямо из глобальной памяти.</p>
+  <div class="co check mc" id="mcErr" data-right="" data-ex="err">
+    <div class="h"><span>Как соотносится ошибка накопления в FP16 с ошибкой накопления в FP32, если вход в обоих случаях FP16?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>примерно одинаковы</button>
+      <button class="btn" data-o="b"><b>B</b>примерно в 10 раз больше</button>
+      <button class="btn" data-o="c"><b>C</b>примерно в 100 раз больше</button>
+      <button class="btn" data-o="d"><b>D</b>примерно в 1000 раз больше</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><span class="tag rec">записано</span> Наибольшая относительная ошибка при накоплении в FP16 в <b id="errX"></b> раз больше, чем при накоплении в FP32. FP16 хранит 11 значащих битов: когда текущая сумма 4096 произведений вырастает, каждое новое произведение округляется до шага большого числа. Накопление в FP32 хранит 24 бита, и округление FP16 несут только входы. См. <a href="tensor.html">главу 7</a>.</div>
+  </div>
+</div>
+<div class="panel">
+  <h3 style="margin-top:0">Упорядочите все четыре по записанному времени</h3>
+  <div class="ord" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Главы 8–9</div>
+  <h2 id="ex-roofline">6. Поставьте ядро на roofline</h2>
+  <p>Roofline говорит, насколько быстрым ядро может быть в лучшем случае: меньшее из пиковой производительности и произведения пропускной способности памяти на арифметическую интенсивность, где интенсивность — число операций с плавающей точкой на байт, перевезённый в DRAM и из неё. Для RTX 2080 Ti паспорт даёт около 13,4 ТФЛОП/с в FP32 и 616 ГБ/с, так что точка перегиба лежит около 22 FLOP/байт.</p>
+  <p>Для каждого ядра страница даёт число операций и минимальное число байтов, выведенные из кода, и записанное время. Вычислите интенсивность, решите, какая крыша над точкой, и график поставит ядро на место.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Интенсивность = FLOP ÷ байты. Левее точки перегиба ниже крыша пропускной способности: ядро упирается в память. Правее — крыша вычислений. Достигнутые ГФЛОП/с = FLOP ÷ время; сравните с крышей при этой интенсивности. На машине, где шла запись, счётчики производительности GPU были недоступны, поэтому байты выведены из кода, а не взяты из профилировщика. См. <a href="profiling.html">главу 9</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="lbl">Ядро</div>
+  <div id="e6K"></div>
+  <div id="e6T" style="margin-top:12px"></div>
+  <label for="e6A">Арифметическая интенсивность, FLOP/байт</label><input type="text" inputmode="decimal" id="e6A" autocomplete="off">
+  <div class="lbl" style="margin-top:12px">Какая крыша над этой точкой?</div>
+  <div class="seg" id="e6B"><button class="btn" data-o="m">пропускная способность памяти</button><button class="btn" data-o="c">вычисления</button></div>
+  <div class="row"><button class="btn pri" id="e6C">Проверить</button></div>
+  <div class="fb" id="e6F" hidden role="status"></div>
+  <div class="fig" id="e6W"><svg id="e6G" role="img" aria-label="Roofline с ядрами, которые вы поставили"></svg></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Глава 10</div>
+  <h2 id="ex-async">7. Сколько длится конвейер?</h2>
+  <p>Буфер разбит на части. Каждая часть копируется на GPU, обрабатывается ядром и копируется обратно. В одном потоке (stream) каждая операция ждёт предыдущую. В нескольких потоках копирование одной части может идти, пока другая обрабатывается: копирование в каждую сторону и ядра используют разные движки.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>По порядку: части × (туда + ядро + обратно). Конвейер, по движку на стадию: первая часть занимает туда + ядро + обратно, а дальше темп задаёт самая медленная стадия, по одной части за её длительность. Настоящие GPU до этой модели не дотягивают; записанная временная шкала в главе 10 показывает, насколько. См. <a href="async.html#streams">главу 10, потоки и движки</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="e7Q"></div>
+  <label for="e7A">Всё в одном потоке, мс</label><input type="text" inputmode="decimal" id="e7A" autocomplete="off">
+  <label for="e7B">Конвейер в нескольких потоках, мс</label><input type="text" inputmode="decimal" id="e7B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e7C">Проверить</button><button class="btn" id="e7N">Другое задание</button></div>
+  <div class="fb" id="e7F" hidden role="status"></div>
+  <div id="e7T"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Глава 11</div>
+  <h2 id="ex-attention">8. Онлайн-softmax вручную</h2>
+  <p>FlashAttention никогда не хранит строку оценок целиком. Он читает её тайл за тайлом и держит для строки два числа: наибольшую оценку на данный момент, m, и сумму экспонент относительно неё, l. Когда приходит новая оценка x:</p>
+<pre data-lang="python" data-label="онлайн-softmax, по одной оценке">m_new = max(m, x)
+l = l * exp(m - m_new) + exp(x - m_new)
+m = m_new</pre>
+  <p>Начните с m = −∞ и l = 0. Результат равен Σ exp(xⱼ − max x), вычисленной при всей строке на руках.</p>
+  <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
+    <div class="h"><span>Зачем умножать старую сумму на exp(m − m_new)?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>чтобы сумма не превышала 1</button>
+      <button class="btn" data-o="b"><b>B</b>её слагаемые взяты относительно старого максимума, и их нужно перенести к новому</button>
+      <button class="btn" data-o="c"><b>C</b>чтобы округлить сумму до FP16</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new): одно умножение пересчитывает сразу все слагаемые, и именно это позволяет обрабатывать строку по тайлам.</div>
+  </div>
+</div>
+<div class="panel ex">
+  <div class="q" id="e8Q"></div>
+  <label for="e8A">l после последней оценки (достаточно 4 знаков после запятой)</label><input type="text" inputmode="decimal" id="e8A" autocomplete="off">
+  <div class="row"><button class="btn pri" id="e8C">Проверить</button><button class="btn" id="e8N">Другое задание</button></div>
+  <div class="fb" id="e8F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Глава 12</div>
+  <h2 id="ex-backend">9. PTX или SASS?</h2>
+  <p>Ядро <code>y = relu(a·x + y)</code> из главы 12, собранное для sm_75, есть в записи дважды: как PTX — виртуальный набор инструкций, который выдаёт <code>nvcc</code>, и как SASS — машинный код, который из него делает <code>ptxas</code>. Строки справа взяты из обоих файлов.</p>
+  <div class="co check mc" data-right="a" data-ex="ffma">
+    <div class="h"><span>Строка PTX <code>fma.rn.f32 %f4, %f2, %f1, %f3;</code> становится какой инструкцией SASS?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b><code>FFMA</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>IMAD</code></button>
+      <button class="btn" data-o="c"><b>C</b><code>FMNMX</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>LDG.E.SYS</code></button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code>: слитное умножение-сложение в FP32. Обратите внимание на третий операнд: <code>a</code> вообще не загружается в регистр, а читается из константного банка, где лежат параметры ядра. <code>IMAD</code> — целочисленное умножение-сложение, вычисляющее индекс, <code>FMNMX</code> — <code>max</code> из relu.</div>
+  </div>
+</div>
+<div class="panel ex">
+  <p class="q">Для каждой строки выберите, PTX это или SASS.</p>
+  <div id="e9L"></div>
+  <div class="row"><button class="btn pri" id="e9C">Проверить</button><button class="btn" id="e9N">Другое задание</button></div>
+  <div class="fb" id="e9F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <div class="chs">Глава 13</div>
+  <h2 id="ex-races">10. Прочтите отчёт о гонке</h2>
+<div class="g2">
+<div>
+  <p>Разворот блока из главы 13, запущенный без барьера, под <code>compute-sanitizer --tool racecheck</code>. Первые строки записанного отчёта и ядро:</p>
+  <runlog src="runs/2026-12-12/13-races_racecheck.txt" lines="1-4"/>
+  <codefile src="programs/13-races/races.cu" lang="cuda" lines="7-13"/>
+  <p class="cap">Листинг начинается со строки 7 файла <code>races.cu</code>: строка 10 пишет <code>s[t]</code>, строка 11 — условный барьер, строка 12 читает <code>s[255 - t]</code>.</p>
+</div>
+<div>
+  <div class="co check mc" data-right="a" data-ex="race-line">
+    <div class="h"><span>Какая строка исходника выполняет запись в найденной паре?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>строка 10, <code>s[t] = d[…]</code></button>
+      <button class="btn" data-o="b"><b>B</b>строка 12, <code>d[…] = s[255 - t]</code></button>
+      <button class="btn" data-o="c"><b>C</b>строка 11, барьер</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>В отчёте запись — в <code>races.cu:10</code>, чтение — в <code>races.cu:12</code>; <code>+0xa0</code> и <code>+0xc0</code> — смещения этих двух инструкций в SASS ядра.</div>
+  </div>
+  <div class="co check mc" data-right="c" data-ex="race-mem">
+    <div class="h"><span>В какой памяти гонка?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>в глобальной: строка 12 пишет <code>d</code></button>
+      <button class="btn" data-o="b"><b>B</b>в регистрах</button>
+      <button class="btn" data-o="c"><b>C</b>в общей: <code>s</code> пишет один поток, а читает другой</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>Поток <code>t</code> читает <code>s[255 − t]</code>, который пишет поток <code>255 − t</code> из другого варпа. racecheck следит только за общей памятью; каждый поток пишет свой элемент <code>d</code>, так что в глобальной памяти конфликта здесь нет.</div>
+  </div>
+  <div class="co check mc" data-right="c" data-ex="race-fix">
+    <div class="h"><span>Что устраняет гонку?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>объявить <code>s</code> как <code>volatile</code></button>
+      <button class="btn" data-o="b"><b>B</b><code>__syncwarp()</code> между строками 10 и 12</button>
+      <button class="btn" data-o="c"><b>C</b><code>__syncthreads()</code> между строками 10 и 12, до которого доходит каждый поток</button>
+      <button class="btn" data-o="d"><b>D</b><code>atomicExch</code> в строке 12</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden>Чтение должно произойти после записи другим варпом блока, а это гарантирует только барьер на весь блок. <code>volatile</code> запрещает держать значение в регистре, но ничего не упорядочивает между варпами; <code>__syncwarp()</code> охватывает один варп; атомарная операция делает отдельный доступ неделимым, но не ставит его после записи. Строка 11 делает ровно C, когда ядро вызвано с <code>barrier = true</code>.</div>
+  </div>
+  <div class="co check mc" id="mcCnt" data-right="" data-ex="counter">
+    <div class="h"><span>Каждый из 1 048 576 потоков выполняет <code>*c += 1</code> над одним счётчиком. Чем закончились записанные прогоны?</span></div>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>ровно числом потоков</button>
+      <button class="btn" data-o="b"><b>B</b>от трети этого числа до него целиком</button>
+      <button class="btn" data-o="c"><b>C</b>меньше трети этого числа</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="*" hidden><span class="tag rec">записано</span> Без атомарных операций счётчик остановился на значениях <span id="cntX"></span>: потоки одновременно читают одно и то же старое значение и записывают одно и то же новое. <code>atomicAdd</code> в каждом прогоне дошёл до полного числа.</div>
+  </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w">
+  <h2 id="predictions">Ваши прогнозы</h2>
+  <p>Каждая глава просит предсказать результат, прежде чем показать замер. Ваши ответы хранятся в этом браузере. Здесь они собраны по главам и сверены с ответом, который даёт каждая глава; по ссылке можно вернуться к вопросу.</p>
+  <div id="pS" role="status"></div>
+</div>
+</section>

@@ -1,0 +1,182 @@
+<!--{"title":"A GPU backend for your compiler","desc":"From the IR of a small neural-network compiler to a GPU kernel, and from CUDA to PTX and SASS: a line-by-line map of a recorded kernel's compiler output, a code generator that emits CUDA and WGSL, a live run, and how Triton, MLIR and TVM do the same.","js":["backend.js"]}-->
+<style>
+#lC{font-size:13px!important}
+.x3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(10px,1.6vw,18px);align-items:start}.x3 .p1{grid-column:1/-1}
+.pane .lbl{display:flex;justify-content:space-between;gap:8px}
+.src{font:13px/1.65 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto;max-height:430px;overflow-y:auto}
+.src div{padding:0 10px;white-space:pre;border-left:4px solid transparent;min-height:1.7em}
+.src div.dim{color:var(--mut)}
+.src div.hl{border-left-color:var(--cu);background:color-mix(in srgb,var(--cu) 16%,transparent);color:var(--ink)}
+.src div[data-k]{cursor:pointer}
+.src .ad{color:var(--mut);margin-right:10px}
+.tk{font:inherit;color:inherit;background:none;border:0;padding:1px 2px;margin:0 -2px;border-radius:3px;cursor:pointer;border-bottom:1px dotted var(--mut)}
+.tk:hover,.tk.hl{background:color-mix(in srgb,var(--cu) 28%,transparent);border-bottom-color:var(--cu)}
+.tk:focus-visible{outline:2px solid var(--te);outline-offset:1px}
+.ex{margin-top:14px;padding:12px 16px;border-left:3px solid var(--cu);background:var(--s1);border-radius:0 6px 6px 0;font-size:15px;min-height:4.5em}
+.ex b{font-family:"IBM Plex Mono",monospace}
+textarea.prg{width:100%;min-height:190px;resize:vertical;font:14px/1.65 "IBM Plex Mono",monospace;padding:12px 14px;border:1px solid var(--ln);border-radius:6px;background:var(--code);color:var(--ink)}
+.msg{font-size:14px;margin-top:8px;min-height:1.5em}.msg.er{color:var(--rd);font-weight:600}.msg.ok{color:var(--te)}
+.plan{display:grid;gap:8px;margin-top:12px}
+.kc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-radius:4px;background:var(--s1);border-left:5px solid var(--cu);font-size:14px}
+.kc b{font:600 13px "IBM Plex Mono",monospace}.kc span{color:var(--mut);font-size:13px}.kc em{font:13px "IBM Plex Mono",monospace;font-style:normal;white-space:nowrap;color:var(--mut)}
+.kc.f{border-left-color:var(--te)}
+#gO{max-height:520px;overflow:auto}
+.lg{display:grid;gap:1px;margin-top:10px;grid-template-columns:repeat(32,minmax(0,1fr))}
+.lg i{aspect-ratio:1;border-radius:2px;font:600 9px/1 "IBM Plex Mono",monospace;display:grid;place-items:center;font-style:normal;color:var(--on);cursor:pointer;min-width:0}
+.lg i.sel{outline:2.5px solid var(--ink);outline-offset:-1px;position:relative;z-index:1}
+.lc{display:grid;gap:10px}.lc .seg .btn{min-height:40px;font:13px "IBM Plex Mono",monospace;padding:0 10px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:700px){.x3{grid-template-columns:minmax(0,1fr)}.src{max-height:340px}.lg i{font-size:0}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 12</div>
+<h1>A GPU backend for your compiler</h1>
+<p class="lead">The hand-made compiler of the first series parsed a formula, built a graph and fused operations, but ran the result on the CPU. A GPU backend has to turn that graph into a kernel, and the kernel goes through two more compilers before it runs. Below is the end of that road for one fused kernel, <code>y = relu(a * x + y)</code>: the CUDA source, the PTX the compiler emitted and the SASS machine code the GPU executes, all from the recorded build. Point at a part of the CUDA line.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="x3">
+    <div class="pane p1"><div class="lbl"><span>CUDA, programs/12-backend/axpy_relu.cu, with line breaks added</span></div><div class="src" id="mC"></div></div>
+    <div class="pane"><div class="lbl"><span>PTX, the virtual instruction set</span><span class="tag rec" id="mPt"></span></div><div class="src" id="mP"></div></div>
+    <div class="pane"><div class="lbl"><span>SASS for sm_75, the machine code</span><span class="tag rec" id="mSt"></span></div><div class="src" id="mS"></div></div>
+  </div>
+  <div class="ex" id="mE" aria-live="polite"></div>
+  <p class="cap">The PTX and SASS are the compiler's output, copied from the record. Which line came from which part of the source is mapped by hand on this page: the compiler keeps no such map unless you build with <code>-lineinfo</code>, and even then only line by line.</p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded PTX and SASS are shown in full further down this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="branch">Before reading on: what becomes of the <code>if</code>?</h2>
+<p>Threads past the end of the array must do nothing, so the kernel guards its body with <code>if (i &lt; n)</code>. In the PTX this is a comparison and a conditional branch over the body to a label before <code>ret</code>. The PTX is not what runs, though: another compiler, <code>ptxas</code>, turns it into SASS and is free to change the control flow.</p>
+<codefile src="programs/12-backend/axpy_relu.cu" lang="cuda" lines="3-6"/>
+</div>
+<div class="co predict" id="p-exit" data-right="c">
+  <div class="h">Predict</div>
+  <p>In the SASS that the GPU executes, <code>if (i &lt; n)</code> becomes:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>a branch over the body to the end, as in the PTX</button>
+    <button class="btn" data-o="b"><b>B</b>a predicate on every instruction of the body, with no jump at all</button>
+    <button class="btn" data-o="c"><b>C</b>a predicated exit: threads with <code>i ≥ n</code> end the program on the spot</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Nothing follows the body except the return, so <code>ptxas</code> replaces "jump to the return" with the return itself, made conditional. The threads that pass the check run straight on; the rest leave the warp's mask for good, which is cheaper than a jump and a reconvergence point. The recorded lines:</p>
+  <pre id="pL" style="margin-top:10px;font-size:13px"></pre>
+  <div class="kv" id="pK" style="margin-top:14px"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="gen-sec">
+<div class="w">
+<h2 id="codegen">From your IR to a kernel</h2>
+<div class="g2">
+  <div>
+    <p>The compiler of the first series reads the same small language: declarations <code>x : [n]</code>, assignments, one <code>return</code>, operations <code>+ - *</code> and the functions relu, gelu, sigmoid, tanh and exp. Here a shape <code>[]</code> declares a scalar, passed to the kernel by value. The front end is unchanged: parse into an SSA graph, remove repeats (CSE) and dead nodes (DCE), group element-wise nodes for fusion.</p>
+    <p>The backend is new. For each group it emits one kernel: one thread per element, the index from <code>blockIdx</code> and <code>threadIdx</code>, a guard, loads of the group's inputs, the group's operations as plain expressions on registers, one store. That is the whole template for element-wise code. A node whose value has two consumers is written to memory, so that both groups can read it; with fusion off, every node is.</p>
+    <p>The first preset is the recorded kernel. Its generated CUDA matches the hand-written one, except that it writes to a new buffer: in the IR every value is defined once, so nothing is updated in place.</p>
+    <div class="lbl" style="margin-top:16px">Program</div>
+    <div id="gP" style="margin-bottom:8px"></div>
+    <textarea class="prg" id="gS" spellcheck="false" autocapitalize="off" aria-label="Program text"></textarea>
+    <div class="msg" id="gM" role="status"></div>
+    <div class="row" style="margin-top:6px"><span class="lbl" style="margin:0">Fusion</span><div id="gF"></div></div>
+  </div>
+  <div>
+    <div class="lbl">Kernel plan; on the right, bytes each kernel moves per element</div>
+    <div class="plan" id="gK"></div>
+    <div id="gV" style="margin:18px 0 8px"></div>
+    <pre id="gO"></pre>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="ptx-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ptx">PTX: an assembly for a machine that does not exist</h2>
+    <p>NVIDIA's compiler front end, NVVM, is built on LLVM. It optimizes the kernel and emits PTX, a documented, stable instruction set for a virtual GPU. Every backend that targets NVIDIA hardware without writing CUDA C ends here: LLVM's NVPTX target, which Triton and MLIR use, writes PTX too.</p>
+    <p>Read the record on the right with the IR of the first series in mind. Registers are virtual and unlimited: <code>.reg .f32 %f&lt;7&gt;</code> declares <code>%f0</code> to <code>%f6</code>, and nearly every one is written once, like the SSA values of the IR. Parameters arrive through <code>ld.param</code>, the thread and block numbers through special registers. Two details come from the source: <code>a * x[i] + y[i]</code> became one fused multiply-add, <code>fma.rn.f32</code>, because nvcc contracts by default; and <code>const float* __restrict__</code> let it load <code>x</code> with <code>ld.global.nc</code>, through the read-only non-coherent path.</p>
+    <div class="kv" id="xK" style="margin-top:18px"></div>
+    <p class="cap" id="xT"></p>
+  </div>
+  <div>
+    <div id="cuRec"><codefile src="programs/12-backend/axpy_relu.cu" lang="cuda"/></div>
+    <div id="ptxRec"><runlog src="runs/latest/12-backend_axpy_relu.ptx" lang="ptx"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="sass-sec">
+<div class="w g2">
+  <div>
+    <h2 id="sass">SASS: what the GPU runs</h2>
+    <p><code>ptxas</code>, run by nvcc ahead of time (or its counterpart inside the driver, when PTX is compiled at load time), compiles PTX for one architecture. It allocates physical registers, schedules instructions and picks the machine forms. The record shows its decisions for sm_75:</p>
+    <ul>
+      <li>Parameters are not loaded at all. They sit in constant bank 0, and instructions read them as operands: <code>c[0x0][0x160]</code> is <code>n</code>, <code>0x164</code> is <code>a</code>, <code>0x168</code> and <code>0x170</code> are the pointers. <code>c[0x0][0x0]</code> holds <code>blockDim.x</code>.</li>
+      <li><code>IMAD.WIDE</code> computes a 64-bit address from the 32-bit index in one instruction, multiply by 4 and add the base.</li>
+      <li><code>FMNMX R7, RZ, R7, !PT</code> is <code>fmaxf</code>: <code>RZ</code> is a register that always reads zero, and the predicate operand picks max over min.</li>
+      <li>Each instruction takes 16 bytes. Next to it in the dump is a second 64-bit word that NVIDIA does not document; public reverse engineering of Volta and Turing shows it carries scheduling control: stall cycles, dependency barriers and yield hints. The compiler, not the hardware, decides when an instruction may issue.</li>
+      <li>The final <code>BRA</code> jumps to itself. It is never reached: it fills the space after the last <code>EXIT</code>.</li>
+    </ul>
+  </div>
+  <div>
+    <div id="sassRec"><runlog src="runs/latest/12-backend_axpy_relu.sass" lang="sass"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Live: compile and run your program</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>A browser cannot run PTX, so for the live run the same backend emits WGSL, the WebGPU shading language, from the same kernel plan. Your browser compiles it to the native code of your GPU, the way the driver compiles PTX. The page fills the inputs with 2<sup>22</sup> random values each, runs the program with fusion and without, times both, and compares every output element with a double-precision computation on the CPU.</p>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="real-sec">
+<div class="w">
+<h2 id="real">How real compilers do it</h2>
+<div class="g2">
+  <div>
+    <p>Every production path ends in PTX and <code>ptxas</code>, and they differ in where they leave the graph:</p>
+    <table class="stack">
+      <thead><tr><th>Compiler</th><th>Path to the GPU</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Compiler">Triton</td><td data-l="Path">Python → Triton IR → TritonGPU IR (with layouts) → LLVM IR → PTX → <code>ptxas</code></td></tr>
+        <tr><td data-l="Compiler">MLIR</td><td data-l="Path"><code>linalg</code> → <code>scf</code> loops → <code>gpu</code> dialect → <code>nvvm</code> → LLVM → PTX</td></tr>
+        <tr><td data-l="Compiler">TVM</td><td data-l="Path">tensor expression → TIR → CUDA C → NVRTC → PTX</td></tr>
+        <tr><td data-l="Compiler">This page</td><td data-l="Path">SSA graph → kernel plan → CUDA C or WGSL</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:16px">Our template hands each thread one element. Real backends hand a thread a small tile and choose how the tile is spread over threads and warps. Triton makes that choice explicit: every tensor in TritonGPU IR carries a <b>layout</b>. A <code>#blocked</code> layout has four parameters: how many consecutive elements a thread holds, how the 32 threads of a warp are arranged, how the warps are arranged, and which dimension is fastest. The compiler picks one for loads so that neighbouring threads read neighbouring addresses (chapter 3), the one tensor cores require for <code>tl.dot</code> (chapter 7), and inserts <code>convert_layout</code> through shared memory where neighbours disagree (chapter 4).</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>The recorded kernel updates <code>y</code> in place; the generated one writes a new buffer. When may a backend reuse an input's buffer for a kernel's output, and what does it save?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>When the input is dead after the kernel: no later kernel reads it and the caller does not need it, and each thread reads element <code>i</code> before it writes element <code>i</code>, so no thread overwrites a value another still needs. Element-wise kernels satisfy the second condition; a transpose or a stencil does not. It saves memory, not time: the kernel reads and writes the same bytes either way. Compilers do this as a buffer-assignment pass after fusion, the same liveness analysis a register allocator does on a larger scale.</p></details>
+    </div>
+  </div>
+  <div class="panel lc">
+    <div class="lbl" style="margin:0">A 16 × 32 tile, 4 warps: colour is the warp, the number is the thread in it. Click a cell to pick a thread.</div>
+    <div><div class="lbl">sizePerThread</div><div id="lA"></div></div>
+    <div><div class="lbl">threadsPerWarp</div><div id="lB"></div></div>
+    <div><div class="lbl">warpsPerCTA</div><div id="lW"></div></div>
+    <div><div class="lbl">order</div><div id="lO"></div></div>
+    <div class="lg" id="lG"></div>
+    <p class="cap" id="lT" style="color:var(--ink)"></p>
+    <pre id="lC" data-hl="mlir" style="font-size:12.5px"></pre>
+  </div>
+</div>
+</div>
+</section>

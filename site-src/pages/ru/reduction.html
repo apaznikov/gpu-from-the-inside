@@ -1,0 +1,325 @@
+<!--{"title":"Редукция за семь шагов","desc":"Сумма миллионов чисел на GPU за семь шагов и восьмой с обменом внутри варпа: какие потоки работают на каждом уровне дерева, что даёт каждый шаг на настоящей видеокарте по сравнению с потолком копирования, калькулятор занятости и живой замер на WebGPU.","js":["reduction.js"]}-->
+<style>
+.rh2{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.tb{display:grid;gap:5px}
+.trow{display:grid;grid-template-columns:4.6em minmax(0,1fr) 9em;gap:8px;align-items:center;font-size:13px}
+.trow>span:first-child{font:13px "IBM Plex Mono",monospace;color:var(--mut);text-align:right;white-space:nowrap}
+.trow>span:last-child{color:var(--mut);font-size:13px;line-height:1.25}
+.trow.bar>span:last-child::before{content:"▮ ";color:var(--ink)}
+.ws{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.wp{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));height:18px;border-radius:2px;overflow:hidden;background:var(--off)}
+.wp i{display:block}.wp i.a{background:var(--cu)}.wp i.s{background:var(--te)}.wp i.u{background:color-mix(in srgb,var(--cu) 35%,var(--off))}
+.wp.on{outline:1.5px solid var(--ink);outline-offset:1px}
+.wh{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;font-size:13px;color:var(--mut);text-align:center}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.cfw .codebox{margin-top:10px}.cfw pre{max-height:340px}
+.oc{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(18px,3vw,36px);align-items:start}
+.sl{display:grid;gap:12px}.sl label{display:flex;justify-content:space-between;margin:0}.sl label b{color:var(--ink);font-family:"IBM Plex Mono",monospace}
+.lim{display:grid;gap:6px;margin-top:12px}
+.lim div{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;padding:8px 12px;border-radius:4px;background:var(--s1);font-size:15px}
+.lim div.min{background:color-mix(in srgb,var(--cu) 14%,var(--s2));outline:1.5px solid var(--cu)}
+.lim b{font-family:"IBM Plex Mono",monospace}
+.big{font:700 clamp(44px,5.4vw,64px)/1 "IBM Plex Mono",monospace;color:var(--cu)}
+#oF{min-height:240px}#cF{min-height:320px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.br .t i.ceil{background:var(--au)}
+@media(max-width:900px){.rh2,.oc{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.trow{grid-template-columns:4.8em minmax(0,1fr)}.trow>span:last-child{grid-column:2}.ws,.wh{gap:2px}.wh .wl{display:none}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 5</div>
+<h1>Редукция за семь шагов: одна сумма, восемь ядер</h1>
+<p class="lead">Сложить массив — самая простая задача, которая на GPU оказывается непростой: потоки должны объединять свои результаты, а значит, общаться. Классический доклад NVIDIA «Optimizing Parallel Reduction in CUDA» улучшает ядро суммы за семь шагов, и каждый шаг применяет что-то из прошлых глав; эта глава добавляет восьмой — с обменом внутри варпа (shuffle). Ниже — один блок из 256 потоков, 8 варпов: каждая полоска — уровень дерева сложений.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hV" style="margin-bottom:12px"></div>
+  <div class="rh2">
+    <div>
+      <div class="trow"><span></span><div class="wh" id="hW"></div><span></span></div>
+      <div class="tb" id="hB"></div>
+      <div class="key"><span><i style="background:var(--cu)"></i>поток складывает</span><span><i style="background:color-mix(in srgb,var(--cu) 35%,var(--off))"></i>работает, результат не нужен</span><span><i style="background:var(--te)"></i>shuffle внутри варпа</span><span><i style="background:var(--off)"></i>простаивает</span><span>▮ барьер для всего блока</span></div>
+    </div>
+    <div>
+      <div class="kv" id="hK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <p class="cap" id="hT" style="color:var(--ink)"></p>
+      <div class="cfw">
+        <div data-v="0"><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="6-12"/></div>
+        <div data-v="1" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="13-19"/></div>
+        <div data-v="2" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="20-26"/></div>
+        <div data-v="3" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="27-33"/></div>
+        <div data-v="4" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="34-45"/></div>
+        <div data-v="5" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="46-54"/></div>
+        <div data-v="6" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="55-65"/></div>
+        <div data-v="7" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="66-79"/></div>
+      </div>
+    </div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Прежде чем читать дальше: какой шаг даёт больше всего?</h2>
+<p>Каждый шаг исправляет что-то, что видно в симуляторе. Шаг 2 убирает разбросанное ветвление шага 1, так что простаивают целые варпы, а не половины варпов. Шаг 4 заставляет каждый поток сложить два числа при загрузке, и то же дерево покрывает вдвое больше данных. Шаг 8 заменяет дерево в общей памяти обменом регистрами внутри каждого варпа.</p>
+<p>Записанный запуск складывает каждым ядром 2<sup>25</sup> чисел float и сообщает пропускную способность: сколько байт прочитано в секунду.</p>
+</div>
+<div class="co predict" id="p-step" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>Какой шаг на записанной видеокарте даёт наибольший выигрыш по сравнению с предыдущим?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>шаг 2: больше нет расходящегося ветвления</button>
+    <button class="btn" data-o="b"><b>B</b>шаг 8: shuffle вместо общей памяти</button>
+    <button class="btn" data-o="c"><b>C</b>шаг 4: первое сложение при загрузке</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="aA"></span></p>
+  <div class="kv" id="aK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="tree-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tree">Шаги 1–3: дерево внутри блока</h2>
+    <p>Каждый блок загружает 256 чисел в общую память и уполовинивает их уровень за уровнем: 256 → 128 → … → 1, восемь уровней, после каждого барьер. Первые три шага различаются тем, <i>какие</i> потоки складывают.</p>
+    <ul>
+      <li><b>Шаг 1</b> берёт потоки, чей номер делится на 2<i>k</i>. Они разбросаны по всем восьми варпам, поэтому на первых пяти уровнях работает каждый варп, а большая часть его дорожек выключена маской (глава 2). К тому же <code>%</code> в условии медленный.</li>
+      <li><b>Шаг 2</b> собирает работающие потоки в начале: поток <i>t</i> обрабатывает элемент 2<i>kt</i>. Теперь целые варпы спят, но соседние потоки отстоят в общей памяти на 2<i>k</i> слов, а это конфликт банков (глава 4).</li>
+      <li><b>Шаг 3</b> прибавляет верхнюю половину к нижней: поток <i>t</i> прибавляет элемент <i>t</i> + <i>k</i>. Потоки собраны вместе, адреса подряд, конфликтов нет. Но уже с первого уровня половина блока простаивает.</li>
+    </ul>
+    <p>Таблица считает работу одного блока в каждой версии. Это модель: она не знает, как быстро аппаратура всё это выполняет, только сколько всего нужно выполнить.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">модель</span> Работа на блок, по симулятору</div>
+    <div class="scroll"><table id="mT"></table></div>
+    <p class="cap">«Варп-шаги» — сколько раз какой-либо варп выполняет уровень дерева, с весом по числу проходов при конфликтах банков, а для shuffle — по пяти инструкциям обмена. «Чисел» — сколько входных чисел складывает один блок.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="more-sec">
+<div class="w g2">
+  <div>
+    <h2 id="fewer">Шаги 4–8: меньше потоков, у каждого больше работы</h2>
+    <p><b>Шаг 4</b> вдвое сокращает число блоков: каждый поток загружает два числа и складывает их до начала дерева. Дерево стоит столько же, но покрывает вдвое больше данных.</p>
+    <p><b>Шаг 5</b> замечает, что когда остаётся 32 потока и меньше, все они в варпе 0. Внутри одного варпа барьер блока не нужен: последние шесть уровней идут с <code>__syncwarp()</code>, и складывают все 32 дорожки, даже те, чей результат никому не нужен, потому что пропуск стоил бы ветвления. <b>Шаг 6</b> разворачивает оставшийся цикл; компилятор может это сделать, потому что размер блока — константа времени компиляции.</p>
+    <p><b>Шаг 7</b> перестаёт привязывать сетку к данным. Он запускает фиксированную сетку, подобранную под видеокарту, а не под данные, — <span id="g7"></span>, — и каждый поток идёт по массиву с шагом во всю сетку, накапливая сумму в регистре. Это цикл с шагом сетки из главы 1, и он даёт каждому потоку много независимых загрузок, которые могут быть в полёте одновременно. <b>Шаг 8</b> сохраняет этот цикл, а дерево в общей памяти заменяет пятью shuffle на варп (глава 2) и ещё одним раундом shuffle в варпе 0.</p>
+  </div>
+  <div>
+<codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="34-37"/>
+    <p class="cap"><code>volatile</code> делает каждое <code>s[t]</code> настоящим обращением к общей памяти, а не копией в регистре. До Volta такой код полагался на то, что 32 дорожки идут строго в ногу; с тех пор вызовы <code>__syncwarp()</code> обязательны, как объяснено в главе 2.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="occ-sec">
+<div class="w">
+<h2 id="occupancy">Занятость: сколько варпов помещается на SM</h2>
+<p>Чтобы прятать задержку памяти, на SM должно одновременно жить много варпов (глава 1). Сколько их поместится, решают три ресурса. Регистры: 64 K 32-битных регистров на SM, и каждый поток забирает свою долю. Общая память: каждый блок просит свой кусок. И просто пределы числа варпов и блоков на SM. Отношение живущих варпов к максимуму называют <b>занятостью</b> (occupancy).</p>
+<div class="oc" style="margin-top:18px">
+  <div class="panel sl">
+    <div><div class="lbl">Видеокарта</div><div id="oP"></div></div>
+    <div><label class="lbl" for="oT"><span>Потоков в блоке</span><b id="oTv"></b></label><input type="range" id="oT" min="32" max="1024" step="32" value="256"></div>
+    <div><label class="lbl" for="oR"><span>Регистров на поток</span><b id="oRv"></b></label><input type="range" id="oR" min="16" max="255" step="1" value="32"></div>
+    <div><label class="lbl" for="oS"><span>Общей памяти на блок, КБ</span><b id="oSv"></b></label><input type="range" id="oS" min="0" max="100" step="1" value="1"></div>
+  </div>
+  <div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="big" id="oO"></div><span class="m"><span class="tag mod">модель</span> занятость</span></div><div class="m" style="text-align:right;font-size:14px" id="oW"></div></div>
+    <div class="lim" id="oL"></div>
+    <div class="lbl" style="margin-top:16px">Занятость в зависимости от числа регистров на поток, остальное как выбрано</div>
+    <div class="fig" id="oF"><svg id="oG" role="img" aria-label="Занятость в зависимости от числа регистров на поток"></svg></div>
+  </div>
+</div>
+<div class="g2" style="margin-top:28px">
+  <div><h3>Записанные ядра</h3><p id="oX"></p><p>Больше — не всегда лучше. Высокая занятость важна, когда варпу нечем заняться, пока он ждёт память. Но варп может и сам держать в полёте несколько независимых загрузок — в этом смысл суммы в регистре на шаге 7. Доклад «Better performance at lower occupancy» (2010) показал умножения матриц, которые быстрее всего работают при низкой занятости, когда каждый поток держит в регистрах много результатов (глава 6).</p></div>
+  <div><h3>Откуда берётся число регистров</h3><p>Его выбирает компилятор, а не программист: столько, сколько одновременно нужно живым переменным ядра. Предел (<code>__launch_bounds__</code> или <code>-maxrregcount</code>) заставляет компилятор уложиться, вынося остальное в медленную локальную память: это <b>вытеснение регистров</b> (spilling). WebGPU регистров не показывает вовсе: решает драйвер.</p><p class="cap">Пределы на SM — по документации CUDA. Регистры выделяются порциями по 256 на варп; начиная с Ampere система резервирует 1 КБ общей памяти на каждый блок, и калькулятор это учитывает.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Записано: восемь ядер против потолка копирования</h2>
+    <p>Каждое ядро считает одну частичную сумму на блок; страница показывает этот первый проход, на который уходит почти всё время. Программа проверяет каждый результат, складывая частичные суммы на хосте: все входные числа равны 1.0, поэтому сумма должна равняться числу элементов, и столбец <code>sum</code> показывает, что так и есть.</p>
+    <p>Потолок — копирование того же массива внутри видеокарты. Его скорость учитывает байты прочитанные <i>и</i> записанные, а редукция только читает. Обе упираются в то, как быстро память двигает байты, поэтому хорошая редукция должна оказаться рядом с копированием и может немного его обогнать: при одном только чтении не приходится переключать шину между чтением и записью.</p>
+    <codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="89-115"/>
+    <runlog src="runs/latest/05-reduction_reduce.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div class="row" style="justify-content:space-between"><div class="lbl" id="cS" style="margin:0"></div><div class="row"><button class="btn" id="cP"></button><button class="btn" id="cN"></button><button class="btn" id="cA"></button></div></div>
+    <div class="fig" id="cF"><svg id="cG" role="img" aria-label="Пропускная способность каждого шага редукции против потолка копирования"></svg></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Вживую: шаги на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>2<sup>24</sup> чисел float, 64 МБ. Каждая версия считает частичные суммы по блокам; потом страница читает их обратно, складывает и сверяет с суммой, посчитанной процессором. Последняя строка — копирование того же массива буфер в буфер: потолок.</p>
+    <p class="m">У шагов 5 и 6 нет версии на WGSL: в WGSL нет синхронной внутри варпа общей памяти, и без барьера получилась бы гонка данных. Шагу 8 нужна возможность браузера <code>subgroups</code>; без неё эта строка остаётся пустой.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+    <div id="bKs" style="margin-top:18px"></div>
+    <div data-k="0" hidden><pre data-lang="wgsl" id="k0" data-label="шаг 1: чередование">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 1u; k &lt; 256u; k *= 2u) {
+        if (t % (2u * k) == 0u) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="1" hidden><pre data-lang="wgsl" id="k1" data-label="шаг 2: индекс с шагом">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 1u; k &lt; 256u; k *= 2u) {
+        let j = 2u * k * t;
+        if (j &lt; 256u) { s[j] += s[j + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="2"><pre data-lang="wgsl" id="k2" data-label="шаг 3: последовательные адреса">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="3" hidden><pre data-lang="wgsl" id="k3" data-label="шаг 4: сложение при загрузке">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    let i = b * 512u + t;
+    s[t] = select(0.0, src[i] + src[i + 256u], i + 256u &lt; p.n);
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="4" hidden><pre data-lang="wgsl" id="k4" data-label="шаг 7: много элементов на поток">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    let total = nw.x * nw.y * 256u;
+    var acc = 0.0;
+    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }   // цикл с шагом сетки
+    s[t] = acc;
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="5" hidden><pre data-lang="wgsl" id="k5" data-label="шаг 8: subgroups">enable subgroups;
+struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u,
+        @builtin(subgroup_invocation_id) lane: u32, @builtin(subgroup_size) sg: u32) {
+    let b = wg.x + wg.y * nw.x;
+    let total = nw.x * nw.y * 256u;
+    var acc = 0.0;
+    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }
+    let r = subgroupAdd(acc);                  // сумма по варпу
+    if (lane == 0u) { s[t / sg] = r; }
+    workgroupBarrier();
+    if (t == 0u) {
+        var a = 0.0;
+        for (var w = 0u; w &lt; 256u / sg; w++) { a += s[w]; }
+        part[b] = a;
+    }
+}</pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что компиляторы делают с редукциями</h2>
+    <p>Всё, что в этих шагах делалось вручную, компилятор нейросетей делает сам. Для <code>tl.sum(x, axis=0)</code> Triton раскладывает редукцию на три уровня: сначала каждый поток складывает свои элементы в регистрах (шаг 7), потом варп объединяет их обменом shuffle (шаг 8), и только если ось шире варпа, дело идёт через общую память с барьером.</p>
+    <p>В MLIR есть <code>gpu.subgroup_reduce</code> и <code>gpu.all_reduce</code>, которые при спуске превращаются в цепочки shuffle. TorchInductor умеет ещё и <b>расщеплять</b> большую редукцию: если строк мало, а они длинные, он запускает два ядра — одно считает частичные суммы по кускам каждой строки, другое их складывает. Это схема этой главы: частичные суммы по блокам, потом сумма сумм.</p>
+    <p>Занятость тоже выбирает компилятор: параметры <code>num_warps</code> и <code>num_stages</code> в Triton меняют, сколько регистров и общей памяти нужно блоку. Автотюнинг перебирает несколько вариантов и замеряет их, потому что предсказать победителя трудно даже компилятору.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Шаг 7 запускает фиксированное число блоков при любом размере массива. Что пойдёт не так, если в массиве всего 10 000 элементов, а что — если 10<sup>10</sup>?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>При 10 000 элементах и 139 264 потоках (68 SM × 8 блоков × 256) большинство потоков не находят ни одного элемента и складывают нули; время ядра уходит на запуск и дерево, и хватило бы одного блока. При 10<sup>10</sup> элементах индекс не помещается в 32 бита: <code>unsigned i</code> переполняется, и циклу нужен 64-битный индекс. Сам размер сетки подходит в обоих случаях — в этом и смысл цикла с шагом сетки.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: сумма строки">@triton.jit
+def row_sum(x_ptr, out_ptr, n_cols, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    cols = tl.arange(0, BLOCK)
+    x = tl.load(x_ptr + row * n_cols + cols,
+                mask=cols &lt; n_cols, other=0.0)
+    tl.store(out_ptr + row, tl.sum(x, axis=0))
+    # tl.sum: регистры, затем shuffle внутри варпа,
+    #         затем общая память между варпами</pre>
+<pre data-lang="mlir" data-label="диалект gpu в MLIR">%sum = gpu.subgroup_reduce add %v : (f32) -&gt; f32</pre>
+  </div>
+</div>
+</section>

@@ -1,0 +1,182 @@
+<!--{"title":"GPU-бэкенд для своего компилятора","desc":"От IR маленького компилятора нейросетей до ядра видеокарты и от CUDA до PTX и SASS: построчная карта записанного вывода компилятора, генератор кода на CUDA и WGSL, живой запуск и то, как это делают Triton, MLIR и TVM.","js":["backend.js"]}-->
+<style>
+#lC{font-size:13px!important}
+.x3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(10px,1.6vw,18px);align-items:start}.x3 .p1{grid-column:1/-1}
+.pane .lbl{display:flex;justify-content:space-between;gap:8px}
+.src{font:13px/1.65 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto;max-height:430px;overflow-y:auto}
+.src div{padding:0 10px;white-space:pre;border-left:4px solid transparent;min-height:1.7em}
+.src div.dim{color:var(--mut)}
+.src div.hl{border-left-color:var(--cu);background:color-mix(in srgb,var(--cu) 16%,transparent);color:var(--ink)}
+.src div[data-k]{cursor:pointer}
+.src .ad{color:var(--mut);margin-right:10px}
+.tk{font:inherit;color:inherit;background:none;border:0;padding:1px 2px;margin:0 -2px;border-radius:3px;cursor:pointer;border-bottom:1px dotted var(--mut)}
+.tk:hover,.tk.hl{background:color-mix(in srgb,var(--cu) 28%,transparent);border-bottom-color:var(--cu)}
+.tk:focus-visible{outline:2px solid var(--te);outline-offset:1px}
+.ex{margin-top:14px;padding:12px 16px;border-left:3px solid var(--cu);background:var(--s1);border-radius:0 6px 6px 0;font-size:15px;min-height:4.5em}
+.ex b{font-family:"IBM Plex Mono",monospace}
+textarea.prg{width:100%;min-height:190px;resize:vertical;font:14px/1.65 "IBM Plex Mono",monospace;padding:12px 14px;border:1px solid var(--ln);border-radius:6px;background:var(--code);color:var(--ink)}
+.msg{font-size:14px;margin-top:8px;min-height:1.5em}.msg.er{color:var(--rd);font-weight:600}.msg.ok{color:var(--te)}
+.plan{display:grid;gap:8px;margin-top:12px}
+.kc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-radius:4px;background:var(--s1);border-left:5px solid var(--cu);font-size:14px}
+.kc b{font:600 13px "IBM Plex Mono",monospace}.kc span{color:var(--mut);font-size:13px}.kc em{font:13px "IBM Plex Mono",monospace;font-style:normal;white-space:nowrap;color:var(--mut)}
+.kc.f{border-left-color:var(--te)}
+#gO{max-height:520px;overflow:auto}
+.lg{display:grid;gap:1px;margin-top:10px;grid-template-columns:repeat(32,minmax(0,1fr))}
+.lg i{aspect-ratio:1;border-radius:2px;font:600 9px/1 "IBM Plex Mono",monospace;display:grid;place-items:center;font-style:normal;color:var(--on);cursor:pointer;min-width:0}
+.lg i.sel{outline:2.5px solid var(--ink);outline-offset:-1px;position:relative;z-index:1}
+.lc{display:grid;gap:10px}.lc .seg .btn{min-height:40px;font:13px "IBM Plex Mono",monospace;padding:0 10px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:700px){.x3{grid-template-columns:minmax(0,1fr)}.src{max-height:340px}.lg i{font-size:0}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 12</div>
+<h1>GPU-бэкенд для своего компилятора</h1>
+<p class="lead">Самодельный компилятор первой серии разбирал формулу, строил граф и сливал операции, но выполнял результат на процессоре. GPU-бэкенд должен превратить этот граф в ядро, а ядро до запуска проходит ещё через два компилятора. Ниже — конец этого пути для одного слитого ядра, <code>y = relu(a * x + y)</code>: исходник на CUDA, PTX, который выдал компилятор, и машинный код SASS, который исполняет видеокарта, — всё из записанной сборки. Наведите курсор на часть строки CUDA.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="x3">
+    <div class="pane p1"><div class="lbl"><span>CUDA, programs/12-backend/axpy_relu.cu, с добавленными переносами строк</span></div><div class="src" id="mC"></div></div>
+    <div class="pane"><div class="lbl"><span>PTX, виртуальная система команд</span><span class="tag rec" id="mPt"></span></div><div class="src" id="mP"></div></div>
+    <div class="pane"><div class="lbl"><span>SASS для sm_75, машинный код</span><span class="tag rec" id="mSt"></span></div><div class="src" id="mS"></div></div>
+  </div>
+  <div class="ex" id="mE" aria-live="polite"></div>
+  <p class="cap">PTX и SASS — вывод компилятора, скопированный из записи. Какая строка получилась из какой части исходника, сопоставлено на этой странице вручную: компилятор такой карты не хранит, если не собирать с <code>-lineinfo</code>, да и тогда только построчно.</p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные PTX и SASS целиком приведены ниже на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="branch">Прежде чем читать дальше: во что превращается <code>if</code>?</h2>
+<p>Потоки за концом массива ничего не должны делать, поэтому ядро охраняет тело условием <code>if (i &lt; n)</code>. В PTX это сравнение и условный переход через тело к метке перед <code>ret</code>. Но исполняется не PTX: другой компилятор, <code>ptxas</code>, переводит его в SASS и вправе менять поток управления.</p>
+<codefile src="programs/12-backend/axpy_relu.cu" lang="cuda" lines="3-6"/>
+</div>
+<div class="co predict" id="p-exit" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>В SASS, который исполняет видеокарта, <code>if (i &lt; n)</code> становится:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>переходом через тело к концу, как в PTX</button>
+    <button class="btn" data-o="b"><b>B</b>предикатом на каждой инструкции тела, вообще без перехода</button>
+    <button class="btn" data-o="c"><b>C</b>выходом под предикатом: потоки с <code>i ≥ n</code> тут же завершают программу</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> После тела нет ничего, кроме возврата, поэтому <code>ptxas</code> заменяет «перейти к возврату» самим возвратом, сделанным условным. Потоки, прошедшие проверку, идут дальше без остановки; остальные навсегда выходят из маски варпа — это дешевле перехода и точки схождения. Записанные строки:</p>
+  <pre id="pL" style="margin-top:10px;font-size:13px"></pre>
+  <div class="kv" id="pK" style="margin-top:14px"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="gen-sec">
+<div class="w">
+<h2 id="codegen">От вашего IR к ядру</h2>
+<div class="g2">
+  <div>
+    <p>Компилятор первой серии читает тот же маленький язык: объявления <code>x : [n]</code>, присваивания, одна строка <code>return</code>, операции <code>+ - *</code> и функции relu, gelu, sigmoid, tanh и exp. Здесь форма <code>[]</code> объявляет скаляр, который передаётся в ядро по значению. Передняя часть та же: разбор в граф в форме SSA, удаление повторов (CSE) и мёртвых узлов (DCE), группировка поэлементных узлов для слияния.</p>
+    <p>Бэкенд новый. Для каждой группы он генерирует одно ядро: один поток на элемент, номер из <code>blockIdx</code> и <code>threadIdx</code>, проверка границы, загрузка входов группы, операции группы как простые выражения над регистрами, одна запись. Это весь шаблон для поэлементного кода. Узел, значение которого нужно двум потребителям, пишется в память, чтобы обе группы могли его прочитать; без слияния так пишется каждый узел.</p>
+    <p>Первая заготовка — записанное ядро. Сгенерированный CUDA совпадает с написанным вручную, только пишет в новый буфер: в IR каждое значение определяется один раз, так что ничего не обновляется на месте.</p>
+    <div class="lbl" style="margin-top:16px">Программа</div>
+    <div id="gP" style="margin-bottom:8px"></div>
+    <textarea class="prg" id="gS" spellcheck="false" autocapitalize="off" aria-label="Текст программы"></textarea>
+    <div class="msg" id="gM" role="status"></div>
+    <div class="row" style="margin-top:6px"><span class="lbl" style="margin:0">Слияние</span><div id="gF"></div></div>
+  </div>
+  <div>
+    <div class="lbl">План ядер; справа — сколько байт на элемент двигает каждое ядро</div>
+    <div class="plan" id="gK"></div>
+    <div id="gV" style="margin:18px 0 8px"></div>
+    <pre id="gO"></pre>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="ptx-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ptx">PTX: ассемблер машины, которой нет</h2>
+    <p>Передняя часть компилятора NVIDIA, NVVM, построена на LLVM. Она оптимизирует ядро и выдаёт PTX — документированную, стабильную систему команд виртуальной видеокарты. Сюда приходит любой бэкенд для железа NVIDIA, который не пишет CUDA C: цель NVPTX в LLVM, которой пользуются Triton и MLIR, тоже выдаёт PTX.</p>
+    <p>Читайте запись справа, держа в голове IR первой серии. Регистры виртуальные и неограниченные: <code>.reg .f32 %f&lt;7&gt;</code> объявляет регистры от <code>%f0</code> до <code>%f6</code>, и почти в каждый пишут один раз, как в значения SSA в IR. Параметры приходят через <code>ld.param</code>, номера потока и блока — через специальные регистры. Две детали идут от исходника: <code>a * x[i] + y[i]</code> стало одним слитым умножением-сложением, <code>fma.rn.f32</code>, потому что nvcc по умолчанию сливает умножение со сложением (contraction); а <code>const float* __restrict__</code> позволил загружать <code>x</code> через <code>ld.global.nc</code>, по пути только для чтения без согласования кэшей.</p>
+    <div class="kv" id="xK" style="margin-top:18px"></div>
+    <p class="cap" id="xT"></p>
+  </div>
+  <div>
+    <div id="cuRec"><codefile src="programs/12-backend/axpy_relu.cu" lang="cuda"/></div>
+    <div id="ptxRec"><runlog src="runs/latest/12-backend_axpy_relu.ptx" lang="ptx"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="sass-sec">
+<div class="w g2">
+  <div>
+    <h2 id="sass">SASS: что исполняет видеокарта</h2>
+    <p><code>ptxas</code>, который nvcc запускает заранее (или его аналог внутри драйвера, когда PTX компилируется при загрузке), переводит PTX для одной архитектуры. Он распределяет физические регистры, планирует инструкции и выбирает машинные формы. Запись показывает его решения для sm_75:</p>
+    <ul>
+      <li>Параметры вообще не загружаются. Они лежат в банке констант 0, и инструкции читают их как операнды: <code>c[0x0][0x160]</code> — это <code>n</code>, <code>0x164</code> — <code>a</code>, <code>0x168</code> и <code>0x170</code> — указатели. В <code>c[0x0][0x0]</code> лежит <code>blockDim.x</code>.</li>
+      <li><code>IMAD.WIDE</code> одной инструкцией считает 64-битный адрес из 32-битного номера: умножает на 4 и прибавляет базу.</li>
+      <li><code>FMNMX R7, RZ, R7, !PT</code> — это <code>fmaxf</code>: <code>RZ</code> — регистр, из которого всегда читается ноль, а операнд-предикат выбирает максимум, а не минимум.</li>
+      <li>Каждая инструкция занимает 16 байт. Рядом с ней в дампе — второе 64-битное слово, которое NVIDIA не документирует; публичный обратный анализ Volta и Turing показывает, что в нём управление планированием: такты ожидания, барьеры зависимостей и подсказки yield. Когда инструкции можно выдаваться, решает компилятор, а не железо.</li>
+      <li>Последний <code>BRA</code> прыгает сам на себя. До него дело не доходит: он заполняет место после последнего <code>EXIT</code>.</li>
+    </ul>
+  </div>
+  <div>
+    <div id="sassRec"><runlog src="runs/latest/12-backend_axpy_relu.sass" lang="sass"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Вживую: скомпилируйте и запустите свою программу</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Браузер не умеет выполнять PTX, поэтому для живого запуска тот же бэкенд генерирует из того же плана ядер WGSL — язык шейдеров WebGPU. Браузер компилирует его в родной код вашей видеокарты так же, как драйвер компилирует PTX. Страница заполняет каждый вход 2<sup>22</sup> случайными числами, запускает программу со слиянием и без, замеряет обе версии и сравнивает каждый элемент результата с расчётом на процессоре в двойной точности.</p>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="real-sec">
+<div class="w">
+<h2 id="real">Как это делают настоящие компиляторы</h2>
+<div class="g2">
+  <div>
+    <p>Все промышленные пути заканчиваются на PTX и <code>ptxas</code>, а различаются тем, где они покидают граф:</p>
+    <table class="stack">
+      <thead><tr><th>Компилятор</th><th>Путь к видеокарте</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Компилятор">Triton</td><td data-l="Путь">Python → Triton IR → TritonGPU IR (с раскладками) → LLVM IR → PTX → <code>ptxas</code></td></tr>
+        <tr><td data-l="Компилятор">MLIR</td><td data-l="Путь"><code>linalg</code> → циклы <code>scf</code> → диалект <code>gpu</code> → <code>nvvm</code> → LLVM → PTX</td></tr>
+        <tr><td data-l="Компилятор">TVM</td><td data-l="Путь">тензорное выражение → TIR → CUDA C → NVRTC → PTX</td></tr>
+        <tr><td data-l="Компилятор">Эта страница</td><td data-l="Путь">граф SSA → план ядер → CUDA C или WGSL</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:16px">Наш шаблон даёт каждому потоку один элемент. Настоящие бэкенды дают потоку небольшую плитку и выбирают, как плитка распределяется по потокам и варпам. Triton делает этот выбор явным: каждый тензор в TritonGPU IR несёт <b>раскладку</b>. У раскладки <code>#blocked</code> четыре параметра: сколько элементов подряд держит поток, как расставлены 32 потока варпа, как расставлены варпы и какое измерение быстрое. Компилятор выбирает для загрузок раскладку, при которой соседние потоки читают соседние адреса (глава 3), для <code>tl.dot</code> — ту, которой требуют тензорные ядра (глава 7), а где соседи не согласны, вставляет <code>convert_layout</code> через общую память (глава 4).</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Записанное ядро обновляет <code>y</code> на месте, а сгенерированное пишет в новый буфер. Когда бэкенд может отдать буфер входа под выход ядра и что это экономит?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Когда вход мёртв после ядра: ни одно следующее ядро его не читает и он не нужен вызывающему коду, — и каждый поток читает элемент <code>i</code> раньше, чем пишет элемент <code>i</code>, так что никто не затирает значение, нужное другому. Поэлементные ядра второе условие выполняют; транспонирование или шаблонный расчёт по соседям — нет. Экономится память, а не время: ядро читает и пишет те же байты в любом случае. Компиляторы делают это проходом назначения буферов после слияния — тем же анализом живости, что и распределитель регистров, только в большем масштабе.</p></details>
+    </div>
+  </div>
+  <div class="panel lc">
+    <div class="lbl" style="margin:0">Плитка 16 × 32, 4 варпа: цвет — варп, число — поток в нём. Нажмите на клетку, чтобы выбрать поток.</div>
+    <div><div class="lbl">sizePerThread</div><div id="lA"></div></div>
+    <div><div class="lbl">threadsPerWarp</div><div id="lB"></div></div>
+    <div><div class="lbl">warpsPerCTA</div><div id="lW"></div></div>
+    <div><div class="lbl">order</div><div id="lO"></div></div>
+    <div class="lg" id="lG"></div>
+    <p class="cap" id="lT" style="color:var(--ink)"></p>
+    <pre id="lC" data-hl="mlir" style="font-size:12.5px"></pre>
+  </div>
+</div>
+</div>
+</section>

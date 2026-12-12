@@ -1,0 +1,259 @@
+<!--{"title":"Profiling and the roofline","desc":"Arithmetic intensity, the roofline model of an RTX 2080 Ti with the course's kernels placed on it from recorded times, memory-bound and compute-bound kernels, occupancy and latency hiding, and how to read Nsight Compute.","js":["profiling.js"]}-->
+<style>
+#hF{min-height:460px}#yF{min-height:340px}
+.pick{display:grid;gap:10px}
+.pick select{width:100%}
+.kv.k4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kv.k4 b{font-size:clamp(22px,2.4vw,30px)}
+.wall{font-size:15px;padding:12px 14px;border-radius:6px;margin-top:14px;border:1px solid var(--ln);background:var(--s1)}
+.wall.mem{border-color:var(--te);background:color-mix(in srgb,var(--te) 10%,var(--s2))}
+.wall.cmp{border-color:var(--cu);background:color-mix(in srgb,var(--cu) 10%,var(--s2))}
+.wall.low{border-color:var(--au);border-style:dashed}
+.lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin-top:8px}.lg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.sl2{display:grid;gap:4px;margin-top:10px}.sl2 label{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}.sl2 label b{color:var(--ink);font-family:"IBM Plex Mono",monospace}
+.qz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.qz .panel h3{margin:0 0 4px;font-size:17px}.qz .panel .m{font-size:14px}
+.qz .opts{margin:10px 0 0}.qz .ans{font-size:15px}
+.met td:first-child{font-weight:600}.met code{font-size:13px}
+.err{font:13px/1.6 "IBM Plex Mono",monospace;color:var(--rd);background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:10px 14px;overflow-x:auto;white-space:pre-wrap}
+#bB .br{grid-template-columns:minmax(0,11em) minmax(0,1fr) minmax(0,3.5em)}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.qz{grid-template-columns:minmax(0,1fr)}#hF{min-height:380px}}
+@media(max-width:520px){#hF{min-height:340px}#yF{min-height:300px}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 9</div>
+<h1>Profiling and the roofline: which wall is your kernel hitting?</h1>
+<p class="lead">Every kernel is limited by something: how fast memory delivers bytes, how fast the cores do arithmetic, or neither, because the GPU is waiting. The roofline puts both limits on one chart. Below is the roofline of the RTX 2080 Ti on which the course ran, with the course's kernels placed on it: their times are recorded, their FLOP and byte counts are derived from the code. Select a kernel or click a point.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="hg">
+    <div class="pick">
+      <div><label class="lbl" for="hS">Kernel</label><select id="hS"></select></div>
+      <div><div class="lbl">Bytes counted as</div><div id="hM"></div></div>
+      <div class="kv k4" id="hK"></div>
+      <div class="wall" id="hW"></div>
+      <p class="cap" id="hT" style="margin:0"></p>
+    </div>
+    <div>
+      <div class="lbl" id="hL"></div>
+      <div class="fig" id="hF"><svg id="hG" role="img" aria-label="Roofline of the RTX 2080 Ti with the course's kernels"></svg></div>
+      <div class="lg" id="hLg"></div>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables of the earlier chapters.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w g2">
+<div>
+<h2 id="predict">Before reading on: ten times the arithmetic</h2>
+<p>The last steps of the reduction in chapter 5 read 2<sup>25</sup> floats and add them: one floating-point operation for every 4 bytes read. Suppose each element needed ten operations instead of one, for example a polynomial evaluated before the sum, while the bytes read stay the same.</p>
+<codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="66-79"/>
+</div>
+<div class="co predict" id="p-ai" data-right="a">
+  <div class="h">Predict</div>
+  <p>On the RTX 2080 Ti, the kernel with ten operations per element would take:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>about as long as now: the arithmetic is still far below what the cores can do</button>
+    <button class="btn" data-o="b"><b>B</b>about ten times as long: ten times the work</button>
+    <button class="btn" data-o="c"><b>C</b>about twice as long: memory and arithmetic overlap only partly</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> The kernel's time is set by the bytes. At <span id="pA"></span> FLOP per byte its roof is <span id="pR"></span>, a small fraction of the FP32 peak, and it stays on the memory side of the roof until about <span id="pX"></span> operations per element. The recorded step-8 kernel took <span id="pT"></span>; ten operations per element would add arithmetic the cores mostly do while they wait for memory.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="ai-sec">
+<div class="w">
+<h2 id="intensity">Arithmetic intensity: FLOP per byte</h2>
+<div class="g2">
+  <div>
+    <p>The <b>arithmetic intensity</b> of a kernel is the number of floating-point operations it does for every byte it moves to or from DRAM. <code>y = a*x + y</code> does 2 operations (a multiply and an add) and moves 12 bytes (reads x and y, writes y): 1/6 FLOP per byte. A sum does 1 operation per 4 bytes. A matrix product of two n × n matrices does 2n<sup>3</sup> operations and, at the very least, reads two matrices and writes one, 3 · 4n<sup>2</sup> bytes in FP32: n/6 FLOP per byte, which grows with n.</p>
+    <p>The GPU has its own ratio. The RTX 2080 Ti can do about 13.4 TFLOP/s in FP32 and move about 616 GB/s from DRAM, so it needs about <span id="aR"></span> FLOP for every byte to keep the cores busy. This number is the <b>ridge point</b>. A kernel below it cannot use the cores fully however well it is written: it is <b>memory-bound</b>. A kernel above it can, if it is written well: it is <b>compute-bound</b>.</p>
+    <p>Two counts of bytes are useful. The <b>compulsory</b> count moves every array the code keeps in global memory once per pass: no algorithm with this data layout moves less. The count <b>as issued</b> adds every reload the code makes, as if no cache helped. The truth lies between them, and a profiler measures it.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> Arithmetic intensity of common operations</div>
+    <div id="aP"></div>
+    <div id="aPr" style="margin-top:8px"></div>
+    <div class="sl2" id="aNw"><label for="aN"><span id="aNl"></span><b id="aNv"></b></label><input type="range" id="aN" min="5" max="14" step="1" value="11"></div>
+    <div class="kv" id="aK" style="margin-top:16px"></div>
+    <p class="cap" id="aT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="roof-sec">
+<div class="w g2">
+  <div>
+    <h2 id="roofline">Reading the roofline</h2>
+    <p>Both axes are logarithmic. The horizontal axis is arithmetic intensity, the vertical axis is achieved performance in FLOP per second. The roof has two parts. The slanted part is bandwidth times intensity: a kernel there moves bytes as fast as DRAM allows, and doubling its intensity doubles its performance. The flat part is the peak of the units the kernel uses: FP32 cores, or tensor cores with FP16 or FP32 accumulation. Where they meet is the ridge point.</p>
+    <p>A kernel's point lies on or below the roof. How far below tells you how much is left; which part of the roof is above it tells you what to change:</p>
+    <ul>
+      <li><b>Under the slanted part, close to it:</b> memory-bound and efficient. Only fewer bytes help: fusion (chapter 8), smaller types, reuse through shared memory.</li>
+      <li><b>Under the flat part, close to it:</b> compute-bound and efficient. Only faster units help: tensor cores (chapter 7), lower precision.</li>
+      <li><b>Far below both:</b> the GPU is mostly waiting. Too few threads to hide latency, launch overhead, uncoalesced access (chapter 3), bank conflicts (chapter 4), divergence (chapter 2), or more bytes than the model counts.</li>
+    </ul>
+    <p>The ceilings here are peaks from vendor specifications at the rated boost clock. Under load a GeForce card often runs faster than that, so a point can sit slightly above a ceiling. A point far above the DRAM slope means the bytes came from caches, not DRAM: switch the hero chart to "as issued" and watch the naive matrix product.</p>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl"><span class="tag mod">model</span> Ridge points of the RTX 2080 Ti, from vendor peaks</div>
+      <div class="kv" id="rK"></div>
+      <p class="cap">FLOP per byte of DRAM traffic a kernel needs before the units, rather than memory, become the limit. The tensor-core ridge is so far to the right that only large matrix products reach it.</p>
+    </div>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>Fusion in chapter 8 cut the bytes per element of <code>gelu(x * w + b)</code> from 32 to 16 and left the arithmetic unchanged. On the roofline, which way does the point move, and how much faster should the fused kernel be if both versions sit on the memory roof?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>The FLOP stay the same and the bytes fall, so intensity doubles (32/16 = 2) and the point moves right along the slanted roof, up by the same factor. Time is bytes divided by bandwidth, so the fused kernel should take half the time. <span id="tR"></span></p></details>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="lat-sec">
+<div class="w">
+<h2 id="latency">Occupancy and latency hiding</h2>
+<div class="g2">
+  <div>
+    <p>A load from DRAM takes hundreds of nanoseconds. To keep about 616 GB/s flowing, enough bytes must be on their way at every moment: bandwidth times latency. This is Little's law, and with a latency of 500 ns it asks for about 300 KB in flight across the GPU, some 4.5 KB per SM.</p>
+    <p>Bytes in flight come from warps waiting on loads, times the independent loads each thread has issued, times their width. More warps per SM is <b>occupancy</b>; more independent loads per thread is <b>instruction-level parallelism</b>. Either hides latency. Occupancy is limited by the block's resources: an SM of the RTX 2080 Ti holds at most 32 warps and 16 blocks, has 65,536 registers and up to 64 KB of shared memory, and a block gets an SM only when all of its share fits.</p>
+    <p>That is why the reduction in chapter 5 got faster when each thread added many elements, and why the register-tiled matrix product can run at modest occupancy: its threads have many independent operations in flight. High occupancy is a means, not a goal.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> Occupancy of one SM and the bandwidth it can sustain</div>
+    <div class="sl2"><label for="oB"><span>threads per block</span><b id="oBv"></b></label><input type="range" id="oB" min="0" max="5" step="1" value="3"></div>
+    <div class="sl2"><label for="oR"><span>registers per thread</span><b id="oRv"></b></label><input type="range" id="oR" min="16" max="255" step="1" value="32"></div>
+    <div class="sl2"><label for="oS"><span>shared memory per block</span><b id="oSv"></b></label><input type="range" id="oS" min="0" max="64" step="1" value="0"></div>
+    <div class="sl2"><label for="oI"><span>independent 4-byte loads per thread</span><b id="oIv"></b></label><input type="range" id="oI" min="1" max="8" step="1" value="1"></div>
+    <div class="sl2"><label for="oL"><span>assumed DRAM latency</span><b id="oLv"></b></label><input type="range" id="oL" min="300" max="900" step="50" value="500"></div>
+    <div class="kv" id="oK" style="margin-top:16px"></div>
+    <div id="oBar" style="margin-top:14px"></div>
+    <p class="cap" id="oT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="quiz-sec">
+<div class="w">
+<h2 id="quiz">Which wall are you hitting?</h2>
+<p style="max-width:80ch">Six kernels from the course, with their recorded times and the FLOP and bytes derived from their code. For each, decide what limits it. The verdicts are computed from the same numbers as the chart above: a kernel within 60% of its roof is at that wall, anything lower is mostly waiting.</p>
+<div class="qz" id="qZ"></div>
+<p class="cap" id="qS"></p>
+</div>
+</section>
+
+<section class="band alt" id="prof-sec">
+<div class="w">
+<h2 id="profiler">What a profiler reports, and how to read it</h2>
+<div class="g2">
+  <div>
+    <p>Everything above uses times and counts from the code. A profiler measures the rest. Nsight Compute replays a kernel several times and reads the GPU's hardware counters: bytes that actually crossed each level of the memory hierarchy, instructions of each kind, how often warps were stalled and why. Its "GPU Speed Of Light" section answers this chapter's question in two numbers, and its roofline chart is the one above with measured bytes in place of the model.</p>
+    <p><b>This course has no profiler numbers.</b> The machine that recorded the runs is a system container in which the GPU's performance counters cannot be read: Nsight Compute stops with <code>ERR_NVGPUCTRPERM</code>, even as root with <code>CAP_SYS_ADMIN</code>. The restriction sits outside the container, in the host's driver settings. So the chart places kernels by model counts and says so, and this section shows what you would run and what to look for, without numbers.</p>
+<pre data-lang="shell" data-label="profile one launch of one kernel">ncu --set full --kernel-name regtile --launch-skip 3 --launch-count 1 \
+    -o matmul ./matmul
+ncu --import matmul.ncu-rep --page details
+
+# just the numbers for a roofline point:
+ncu --kernel-name regtile --launch-skip 3 --launch-count 1 --metrics \
+gpu__time_duration.sum,dram__bytes_read.sum,dram__bytes_write.sum,\
+sm__sass_thread_inst_executed_op_ffma_pred_on.sum,\
+sm__sass_thread_inst_executed_op_fadd_pred_on.sum,\
+sm__sass_thread_inst_executed_op_fmul_pred_on.sum ./matmul</pre>
+    <p class="cap">FLOP = 2 × FFMA + FADD + FMUL; intensity = FLOP / (DRAM bytes read + written). Without permission to read the counters, ncu prints:</p>
+    <div class="err">==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0.</div>
+    <p class="cap">On a machine you administer, the driver option <code>NVreg_RestrictProfilingToAdminUsers=0</code> lifts the restriction for all users; otherwise run ncu with administrator rights.</p>
+  </div>
+  <div>
+    <div class="scroll"><table class="stack met">
+      <thead><tr><th>Section</th><th>What to read</th><th>What it tells you</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Section">GPU Speed Of Light</td><td data-l="What to read">Compute (SM) Throughput and Memory Throughput, % of peak (<code>sm__throughput.avg.pct_of_peak_sustained_elapsed</code>, <code>gpu__compute_memory_throughput.avg.pct_of_peak_sustained_elapsed</code>)</td><td data-l="What it tells you">The wall: whichever is high is the limit. Both low means the kernel is mostly waiting.</td></tr>
+        <tr><td data-l="Section">Roofline chart</td><td data-l="What to read">the kernel's point against the DRAM and peak ceilings</td><td data-l="What it tells you">This chapter's chart with measured bytes and counted FLOP.</td></tr>
+        <tr><td data-l="Section">Memory Workload Analysis</td><td data-l="What to read">DRAM bytes (<code>dram__bytes_read.sum</code>), L1 and L2 hit rates (<code>l1tex__t_sector_hit_rate.pct</code>, <code>lts__t_sector_hit_rate.pct</code>), shared-memory bank conflicts (<code>l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum</code>)</td><td data-l="What it tells you">How many bytes really reached DRAM, compared with your model; whether caches absorbed reloads; chapter 4's conflicts, counted.</td></tr>
+        <tr><td data-l="Section">Occupancy</td><td data-l="What to read">theoretical and achieved occupancy (<code>sm__warps_active.avg.pct_of_peak_sustained_active</code>), the limiting resource (<code>launch__occupancy_limit_registers</code> and its siblings)</td><td data-l="What it tells you">Whether registers, shared memory or block size cap the warps per SM, as in the model above.</td></tr>
+        <tr><td data-l="Section">Warp State Statistics</td><td data-l="What to read">stall reasons per issued instruction (<code>smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio</code> and the other reasons)</td><td data-l="What it tells you">Why warps wait: long scoreboard is global memory, short scoreboard and MIO throttle are shared memory, barrier is <code>__syncthreads</code>, math pipe throttle is the arithmetic units.</td></tr>
+        <tr><td data-l="Section">Launch Statistics</td><td data-l="What to read">registers per thread, shared memory per block, grid and block size</td><td data-l="What it tells you">The inputs to the occupancy model.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="cap">Metric names as in recent Nsight Compute versions; <code>ncu --query-metrics</code> lists the ones your version knows. Nsight Systems, the other profiler, draws a timeline of kernels, copies and API calls across the whole program: use it first to find which kernel matters, then Nsight Compute on that kernel.</p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w">
+<h2 id="recorded">Recorded: how close each kernel gets to its roof</h2>
+<div class="g2">
+  <div>
+    <p>Every point on the chart comes from a record of an earlier chapter: its time in milliseconds, nothing else. The FLOP and bytes come from the code. For the matrix product they are 2n<sup>3</sup> operations and, compulsory, 3 · 4n<sup>2</sup> bytes; as issued, each thread of the tiled kernel loads one element of A and one of B per step, so every TS × TS tile reads 2 · TS · n floats and the whole product 8n<sup>3</sup>/TS bytes.</p>
+    <codefile src="programs/06-matmul/matmul.cu" lang="cuda" lines="18-31"/>
+    <runlog src="runs/latest/06-matmul_matmul.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Live: draw the roofline of your GPU</h2>
+    <div class="status" id="vSt" role="status">Checking for WebGPU…</div>
+    <p>Two kernels measure the two ceilings. A copy of 64 MB with 16-byte loads measures bandwidth; a loop of fused multiply-adds on four independent chains of <code>vec4f</code>, with almost no memory traffic, measures FP32 peak. Browsers time coarsely and the driver adds overhead, so these are lower bounds of what native code reaches.</p>
+    <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
+    <div class="prog"><i id="vPr"></i></div>
+<pre id="vK" data-lang="wgsl" data-label="fma.wgsl">@group(0) @binding(0) var&lt;storage, read_write&gt; o: array&lt;vec4f&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) g: vec3u) {
+    var a = vec4f(f32(g.x) * 1e-7);
+    var b = a + 0.5; var c = a + 0.25; var d = a + 0.125;
+    let m = vec4f(0.9999); let k = vec4f(0.0001);
+    for (var i = 0u; i &lt; ITERS; i++) {      // 4 chains x 4 lanes x 2 FLOP
+        a = fma(a, m, k); b = fma(b, m, k);
+        c = fma(c, m, k); d = fma(d, m, k);
+    }
+    o[g.x] = a + b + c + d;
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="yL"></div>
+    <div class="fig" id="yF"><svg id="yG" role="img" aria-label="Roofline of your GPU against the RTX 2080 Ti"></svg></div>
+    <div class="kv" id="yK" style="margin-top:12px"></div>
+    <p class="cap" id="yT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Compilers on the roofline</h2>
+    <p>A compiler that picks tile sizes is picking a point on this chart. Larger tiles raise intensity: the shared-memory tile of 32 in chapter 6 gives 8 FLOP per byte as issued, the 64-wide register tile 16. They also use more registers and shared memory, which lowers occupancy, until latency is no longer hidden. The best tile is where these meet, and it differs between GPUs.</p>
+    <p>Triton's autotuner simply measures a list of configurations and keeps the fastest. TVM's schedulers (Ansor, MetaSchedule) train a cost model on measurements to search a much larger space. A roofline bound is useful to both: a configuration whose model time is already worse than the best measured one need not be run. MLIR-based compilers apply the same reasoning when they decide to fuse: fusion keeps the FLOP and removes bytes, which moves a memory-bound point right.</p>
+  </div>
+  <div>
+    <div class="panel">
+      <h3 style="margin-top:0">A checklist before optimising</h3>
+      <ol>
+        <li>Find the kernel that matters with a timeline (Nsight Systems, or CUDA events around launches).</li>
+        <li>Count its FLOP and compulsory bytes from the code; compute the intensity and the roof.</li>
+        <li>Measure its time; place it. Within 60–80% of the roof, stop or change the algorithm.</li>
+        <li>Far below: profile it. Compare DRAM bytes with your count, check occupancy and stall reasons.</li>
+        <li>Fix the largest cause, measure again, place it again.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+</section>

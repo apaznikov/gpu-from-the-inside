@@ -1,0 +1,325 @@
+<!--{"title":"Reduction in seven steps","desc":"Summing millions of floats on a GPU in seven steps and a warp-shuffle eighth: which threads work at each level of the tree, what each step buys on a real GPU against the copy ceiling, an occupancy calculator and a live WebGPU measurement.","js":["reduction.js"]}-->
+<style>
+.rh2{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.tb{display:grid;gap:5px}
+.trow{display:grid;grid-template-columns:4.6em minmax(0,1fr) 9em;gap:8px;align-items:center;font-size:13px}
+.trow>span:first-child{font:13px "IBM Plex Mono",monospace;color:var(--mut);text-align:right;white-space:nowrap}
+.trow>span:last-child{color:var(--mut);font-size:13px;line-height:1.25}
+.trow.bar>span:last-child::before{content:"▮ ";color:var(--ink)}
+.ws{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.wp{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));height:18px;border-radius:2px;overflow:hidden;background:var(--off)}
+.wp i{display:block}.wp i.a{background:var(--cu)}.wp i.s{background:var(--te)}.wp i.u{background:color-mix(in srgb,var(--cu) 35%,var(--off))}
+.wp.on{outline:1.5px solid var(--ink);outline-offset:1px}
+.wh{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;font-size:13px;color:var(--mut);text-align:center}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.cfw .codebox{margin-top:10px}.cfw pre{max-height:340px}
+.oc{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(18px,3vw,36px);align-items:start}
+.sl{display:grid;gap:12px}.sl label{display:flex;justify-content:space-between;margin:0}.sl label b{color:var(--ink);font-family:"IBM Plex Mono",monospace}
+.lim{display:grid;gap:6px;margin-top:12px}
+.lim div{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;padding:8px 12px;border-radius:4px;background:var(--s1);font-size:15px}
+.lim div.min{background:color-mix(in srgb,var(--cu) 14%,var(--s2));outline:1.5px solid var(--cu)}
+.lim b{font-family:"IBM Plex Mono",monospace}
+.big{font:700 clamp(44px,5.4vw,64px)/1 "IBM Plex Mono",monospace;color:var(--cu)}
+#oF{min-height:240px}#cF{min-height:320px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.br .t i.ceil{background:var(--au)}
+@media(max-width:900px){.rh2,.oc{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.trow{grid-template-columns:4.8em minmax(0,1fr)}.trow>span:last-child{grid-column:2}.ws,.wh{gap:2px}.wh .wl{display:none}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 5</div>
+<h1>Reduction in seven steps: one sum, eight kernels</h1>
+<p class="lead">Adding up an array is the simplest job that turns out not to be simple on a GPU: threads have to combine their results, so they have to talk. The classic NVIDIA talk "Optimizing Parallel Reduction in CUDA" improves a sum kernel in seven steps, each one applying something from the earlier chapters; this chapter adds an eighth with warp shuffles. Below is one block of 256 threads, 8 warps: each strip is a level of the addition tree.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hV" style="margin-bottom:12px"></div>
+  <div class="rh2">
+    <div>
+      <div class="trow"><span></span><div class="wh" id="hW"></div><span></span></div>
+      <div class="tb" id="hB"></div>
+      <div class="key"><span><i style="background:var(--cu)"></i>thread adds</span><span><i style="background:color-mix(in srgb,var(--cu) 35%,var(--off))"></i>runs, result not needed</span><span><i style="background:var(--te)"></i>warp shuffle</span><span><i style="background:var(--off)"></i>idle</span><span>▮ barrier for the whole block</span></div>
+    </div>
+    <div>
+      <div class="kv" id="hK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <p class="cap" id="hT" style="color:var(--ink)"></p>
+      <div class="cfw">
+        <div data-v="0"><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="6-12"/></div>
+        <div data-v="1" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="13-19"/></div>
+        <div data-v="2" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="20-26"/></div>
+        <div data-v="3" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="27-33"/></div>
+        <div data-v="4" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="34-45"/></div>
+        <div data-v="5" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="46-54"/></div>
+        <div data-v="6" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="55-65"/></div>
+        <div data-v="7" hidden><codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="66-79"/></div>
+      </div>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="guess">Before reading on: which step pays most?</h2>
+<p>Every step fixes something the simulator shows. Step 2 removes the scattered branch of step 1, so whole warps fall idle instead of half-busy ones. Step 4 makes each thread add two numbers while loading, so the block covers twice the data with the same tree. Step 8 replaces the shared-memory tree with register shuffles inside each warp.</p>
+<p>The recorded run sums 2<sup>25</sup> floats with each kernel and reports the bandwidth: bytes read per second.</p>
+</div>
+<div class="co predict" id="p-step" data-right="c">
+  <div class="h">Predict</div>
+  <p>On the recorded GPU, which single step gives the largest gain over the step before it?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>step 2: no more divergent branch</button>
+    <button class="btn" data-o="b"><b>B</b>step 8: warp shuffles instead of shared memory</button>
+    <button class="btn" data-o="c"><b>C</b>step 4: the first add during the load</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="aA"></span></p>
+  <div class="kv" id="aK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="tree-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tree">Steps 1–3: the tree inside a block</h2>
+    <p>Each block loads 256 numbers into shared memory and halves them level by level: 256 → 128 → … → 1, eight levels, a barrier after each. What changes between the first three steps is <i>which</i> threads add.</p>
+    <ul>
+      <li><b>Step 1</b> uses threads whose number divides by 2<i>k</i>. They are scattered over all eight warps, so on the first five levels every warp runs, with most of its lanes masked off (chapter 2). The <code>%</code> in the condition is also slow.</li>
+      <li><b>Step 2</b> packs the working threads at the start: thread <i>t</i> handles element 2<i>kt</i>. Whole warps now sleep, but neighbouring threads are 2<i>k</i> words apart in shared memory, and that is a bank conflict (chapter 4).</li>
+      <li><b>Step 3</b> adds the upper half onto the lower half: thread <i>t</i> adds element <i>t</i> + <i>k</i>. Packed threads, consecutive addresses, no conflicts. But from the first level on, half the block is idle.</li>
+    </ul>
+    <p>The table counts the work of one block in each version. It is a model: it does not know how fast the hardware runs any of it, only how much there is to run.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> Work per block, from the simulator</div>
+    <div class="scroll"><table id="mT"></table></div>
+    <p class="cap">"Warp-steps": the number of times some warp issues a tree level, weighted by the bank-conflict passes and, for shuffles, by the five shuffle instructions. "Numbers": how many input numbers one block sums.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="more-sec">
+<div class="w g2">
+  <div>
+    <h2 id="fewer">Steps 4–8: fewer threads, each doing more</h2>
+    <p><b>Step 4</b> halves the number of blocks: each thread loads two numbers and adds them before the tree starts. The tree costs the same, but it now covers twice the data.</p>
+    <p><b>Step 5</b> notices that once 32 or fewer threads remain, they are all in warp 0. Inside one warp no block barrier is needed: the last six levels run with <code>__syncwarp()</code>, and all 32 lanes add, even those whose result nobody needs, because skipping them would cost a branch. <b>Step 6</b> unrolls the remaining loop, which the compiler can do because the block size is a compile-time constant.</p>
+    <p><b>Step 7</b> stops tying the grid to the data. It launches a fixed grid sized to the GPU rather than to the data, <span id="g7"></span>, and each thread walks the array with a grid-wide stride, keeping a running sum in a register. This is chapter 1's grid-stride loop, and it gives every thread many independent loads to keep in flight. <b>Step 8</b> keeps that loop and replaces the shared-memory tree by five shuffles per warp (chapter 2), then one more round of shuffles in warp 0.</p>
+  </div>
+  <div>
+<codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="34-37"/>
+    <p class="cap"><code>volatile</code> makes every <code>s[t]</code> a real shared-memory access, not a register copy. Before Volta, code like this relied on the 32 lanes running in lockstep; since then the <code>__syncwarp()</code> calls are required, as chapter 2 explained.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="occ-sec">
+<div class="w">
+<h2 id="occupancy">Occupancy: how many warps fit on an SM</h2>
+<p>To hide memory latency an SM needs many warps resident at once (chapter 1). Three resources decide how many fit. Registers: 64 K 32-bit registers per SM, and each thread takes its share. Shared memory: each block asks for its piece. And plain limits on the number of warps and blocks per SM. The ratio of resident warps to the maximum is the <b>occupancy</b>.</p>
+<div class="oc" style="margin-top:18px">
+  <div class="panel sl">
+    <div><div class="lbl">GPU</div><div id="oP"></div></div>
+    <div><label class="lbl" for="oT"><span>Threads per block</span><b id="oTv"></b></label><input type="range" id="oT" min="32" max="1024" step="32" value="256"></div>
+    <div><label class="lbl" for="oR"><span>Registers per thread</span><b id="oRv"></b></label><input type="range" id="oR" min="16" max="255" step="1" value="32"></div>
+    <div><label class="lbl" for="oS"><span>Shared memory per block, KB</span><b id="oSv"></b></label><input type="range" id="oS" min="0" max="100" step="1" value="1"></div>
+  </div>
+  <div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="big" id="oO"></div><span class="m"><span class="tag mod">model</span> occupancy</span></div><div class="m" style="text-align:right;font-size:14px" id="oW"></div></div>
+    <div class="lim" id="oL"></div>
+    <div class="lbl" style="margin-top:16px">Occupancy against registers per thread, other settings as chosen</div>
+    <div class="fig" id="oF"><svg id="oG" role="img" aria-label="Occupancy against registers per thread"></svg></div>
+  </div>
+</div>
+<div class="g2" style="margin-top:28px">
+  <div><h3>The recorded kernels</h3><p id="oX"></p><p>More is not always better. High occupancy matters when each warp has nothing to do while it waits for memory. A warp can also keep several independent loads in flight by itself, which is the point of step 7's register sum. The talk "Better performance at lower occupancy" (2010) showed matrix multiplies that run fastest at low occupancy, with each thread holding many results in registers (chapter 6).</p></div>
+  <div><h3>Where the register count comes from</h3><p>The compiler chooses it, not the programmer: as many as the kernel's live variables need at once. A limit (<code>__launch_bounds__</code>, or <code>-maxrregcount</code>) makes the compiler fit, moving the rest to slow local memory: <b>spilling</b>. WebGPU does not show registers at all; the driver decides.</p><p class="cap">Limits per SM from the CUDA documentation. Registers are allocated in units of 256 per warp; on Ampere and later the system reserves 1 KB of shared memory per block, which the calculator counts.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: eight kernels against the copy ceiling</h2>
+    <p>Each kernel computes one partial sum per block; the page reports that first pass, which takes almost all the time. The program checks every result by summing the partial sums on the host: every input is 1.0, so the sum must equal the element count, and the <code>sum</code> column shows it does.</p>
+    <p>The ceiling is a device-to-device copy of the same array. Its rate counts bytes read <i>and</i> written, while a reduction only reads. Both are limited by how fast the memory moves bytes, so a good reduction should land near the copy, and may pass it slightly: a pure read stream does not pay for switching the bus between reads and writes.</p>
+    <codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="89-115"/>
+    <runlog src="runs/latest/05-reduction_reduce.tsv"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div class="row" style="justify-content:space-between"><div class="lbl" id="cS" style="margin:0"></div><div class="row"><button class="btn" id="cP"></button><button class="btn" id="cN"></button><button class="btn" id="cA"></button></div></div>
+    <div class="fig" id="cF"><svg id="cG" role="img" aria-label="Bandwidth of each reduction step against the copy ceiling"></svg></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: the steps on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>2<sup>24</sup> floats, 64 MB. Each version computes the partial sums per block; afterwards the page reads them back, adds them up and compares with the sum computed on the CPU. The last row is a buffer copy of the same array: the ceiling.</p>
+    <p class="m">Steps 5 and 6 have no WGSL version: WGSL has no warp-synchronous shared memory, and leaving out the barrier would be a data race. Step 8 needs the browser's <code>subgroups</code> feature; without it, that row stays empty.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+    <div id="bKs" style="margin-top:18px"></div>
+    <div data-k="0" hidden><pre data-lang="wgsl" id="k0" data-label="step 1: interleaved">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 1u; k &lt; 256u; k *= 2u) {
+        if (t % (2u * k) == 0u) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="1" hidden><pre data-lang="wgsl" id="k1" data-label="step 2: strided index">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 1u; k &lt; 256u; k *= 2u) {
+        let j = 2u * k * t;
+        if (j &lt; 256u) { s[j] += s[j + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="2"><pre data-lang="wgsl" id="k2" data-label="step 3: sequential addressing">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="3" hidden><pre data-lang="wgsl" id="k3" data-label="step 4: add during the load">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    let i = b * 512u + t;
+    s[t] = select(0.0, src[i] + src[i + 256u], i + 256u &lt; p.n);
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="4" hidden><pre data-lang="wgsl" id="k4" data-label="step 7: many elements per thread">struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u) {
+    let b = wg.x + wg.y * nw.x;
+    let total = nw.x * nw.y * 256u;
+    var acc = 0.0;
+    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }   // grid-stride loop
+    s[t] = acc;
+    workgroupBarrier();
+    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+        if (t &lt; k) { s[t] += s[t + k]; }
+        workgroupBarrier();
+    }
+    if (t == 0u) { part[b] = s[0]; }
+}</pre></div>
+    <div data-k="5" hidden><pre data-lang="wgsl" id="k5" data-label="step 8: subgroups">enable subgroups;
+struct P { n: u32 }
+@group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; part: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;uniform&gt; p: P;
+var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256)
+fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
+        @builtin(num_workgroups) nw: vec3u,
+        @builtin(subgroup_invocation_id) lane: u32, @builtin(subgroup_size) sg: u32) {
+    let b = wg.x + wg.y * nw.x;
+    let total = nw.x * nw.y * 256u;
+    var acc = 0.0;
+    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }
+    let r = subgroupAdd(acc);                  // sum over the warp
+    if (lane == 0u) { s[t / sg] = r; }
+    workgroupBarrier();
+    if (t == 0u) {
+        var a = 0.0;
+        for (var w = 0u; w &lt; 256u / sg; w++) { a += s[w]; }
+        part[b] = a;
+    }
+}</pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What compilers do with reductions</h2>
+    <p>Everything done by hand in these steps, a compiler for neural networks does by itself. For <code>tl.sum(x, axis=0)</code> Triton splits the reduction into three levels: each thread first adds its own elements in registers (step 7), then the warp combines them with shuffles (step 8), and only if the axis is wider than a warp does it go through shared memory with a barrier.</p>
+    <p>MLIR has <code>gpu.subgroup_reduce</code> and <code>gpu.all_reduce</code>, which lower to chains of shuffles. TorchInductor can also <b>split</b> a large reduction: when rows are long and few, it launches two kernels, one for partial sums over pieces of each row and one that adds them. That is the scheme of this chapter: partial sums per block, then the sum of the sums.</p>
+    <p>The compiler also picks the occupancy: Triton's <code>num_warps</code> and <code>num_stages</code> change how many registers and how much shared memory a block needs. Autotuning tries several and measures them, because predicting the winner is hard even for a compiler.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>Step 7 launches a fixed number of blocks, whatever the array size. What goes wrong if the array has only 10 000 elements, and what if it has 10<sup>10</sup>?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>With 10 000 elements and 139 264 threads (68 SMs × 8 blocks × 256), most threads find no element at all and add zeros; the kernel is dominated by launch and tree overhead, and a single block would do. With 10<sup>10</sup> elements the index no longer fits in 32 bits: <code>unsigned i</code> wraps around, so the loop needs a 64-bit index. The grid size itself is fine either way, which is the point of the grid-stride loop.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: a row sum">@triton.jit
+def row_sum(x_ptr, out_ptr, n_cols, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    cols = tl.arange(0, BLOCK)
+    x = tl.load(x_ptr + row * n_cols + cols,
+                mask=cols &lt; n_cols, other=0.0)
+    tl.store(out_ptr + row, tl.sum(x, axis=0))
+    # tl.sum: registers, then shuffles inside a warp,
+    #         then shared memory between warps</pre>
+<pre data-lang="mlir" data-label="MLIR gpu dialect">%sum = gpu.subgroup_reduce add %v : (f32) -&gt; f32</pre>
+  </div>
+</div>
+</section>
