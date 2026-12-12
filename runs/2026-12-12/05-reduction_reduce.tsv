@@ -1,0 +1,22 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	steps
+step	kernel	ms	gbps	sum
+1	interleaved_divergent	0.5631	238.3	33554432
+2	interleaved_bank_conflicts	0.7045	190.5	33554432
+3	sequential_addressing	0.5549	241.9	33554432
+4	add_during_load	0.2950	455.0	33554432
+5	unrolled_last_warp	0.2363	568.1	33554432
+6	fully_unrolled	0.2367	567.1	33554432
+7	many_per_thread	0.2461	545.4	33554432
+8	warp_shuffle	0.2459	545.8	33554432
+table	copy
+kernel	ms	gbps
+device_to_device_copy	0.5100	526.4

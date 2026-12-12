@@ -1,0 +1,49 @@
+========= COMPUTE-SANITIZER
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Warning: Maximum number of hazards reached. Environment variable NV_COMPUTE_SANITIZER_MAX_RACECHECK_HAZARDS can be used to increase this count.
+========= 
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	counter
+variant	run	threads	result
+plain	0	1048576	71
+atomic	0	1048576	1048576
+plain	1	1048576	63
+atomic	1	1048576	1048576
+plain	2	1048576	59
+atomic	2	1048576	1048576
+plain	3	1048576	71
+atomic	3	1048576	1048576
+plain	4	1048576	68
+atomic	4	1048576	1048576
+table	reverse
+variant	run	wrong_elements
+no_barrier	0	21952
+no_barrier	1	22848
+no_barrier	2	20992
+no_barrier	3	20928
+no_barrier	4	22272
+with_barrier	0	0
+with_barrier	1	0
+with_barrier	2	0
+with_barrier	3	0
+with_barrier	4	0
+========= RACECHECK SUMMARY: 5 hazards displayed (5 errors, 1 warning)

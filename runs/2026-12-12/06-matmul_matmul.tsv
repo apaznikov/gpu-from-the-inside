@@ -1,0 +1,17 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# check	C[0]=1.613350 C[last]=1.871848
+table	kernels
+kernel	ms	gflops	max_err
+naive	70.679	243	0.00e+00
+coalesced	14.471	1187	0.00e+00
+smem_tiles	8.026	2141	0.00e+00
+register_tiles	3.100	5541	0.00e+00
+cublas	1.176	14614	0.00e+00

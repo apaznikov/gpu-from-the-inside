@@ -1,0 +1,33 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	counter
+variant	run	threads	result
+plain	0	1048576	45
+atomic	0	1048576	1048576
+plain	1	1048576	34
+atomic	1	1048576	1048576
+plain	2	1048576	31
+atomic	2	1048576	1048576
+plain	3	1048576	29
+atomic	3	1048576	1048576
+plain	4	1048576	34
+atomic	4	1048576	1048576
+table	reverse
+variant	run	wrong_elements
+no_barrier	0	136192
+no_barrier	1	135648
+no_barrier	2	136544
+no_barrier	3	137664
+no_barrier	4	133792
+with_barrier	0	0
+with_barrier	1	0
+with_barrier	2	0
+with_barrier	3	0
+with_barrier	4	0

@@ -1,0 +1,15 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	gemm
+kernel	units	ms	tflops	max_rel_err
+sgemm_fp32	cuda_cores	10.369	13.25	1.91e-06
+fp16_in_fp32_acc	tensor_cores	2.359	58.25	4.88e-05
+fp16_in_fp16_acc	tensor_cores	1.287	106.75	5.82e-03
+wmma_simple	tensor_cores	38.662	3.55	4.88e-05

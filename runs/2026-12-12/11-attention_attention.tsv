@@ -1,0 +1,16 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	attention
+L	naive_ms	flash_ms	score_bytes	max_diff
+512	0.315	0.214	1048576	6.33e-08
+1024	1.212	0.418	4194304	6.15e-08
+2048	4.823	0.827	16777216	8.01e-08
+4096	19.227	1.661	67108864	8.94e-08
+8192	77.099	7.203	268435456	1.18e-07
