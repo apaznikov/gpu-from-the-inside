@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Умножение матриц · GPU изнутри</title>
+<meta name="description" content="C = A·B на видеокарте за пять шагов, от наивного цикла до регистровых тайлов и cuBLAS: что считает каждый блок, варп и поток, сколько данных переиспользует каждый шаг, записанный прогон на RTX 2080 Ti и живой замер на WebGPU.">
+<link rel="alternate" hreflang="en" href="../matmul.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class="on"></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../matmul.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#swap">Прежде чем читать дальше: два индекса переставлены</a><a href="#coalesce">Что варп загружает за один шаг k</a><a href="#tiles">Тайлы в общей памяти: загрузить раз, использовать T раз</a><a href="#registers">Регистровые тайлы: внешнее произведение в каждом потоке</a><a href="#recorded">Записано: пять ядер на RTX 2080 Ti</a><a href="#bench">Вживую: те же шаги на вашей видеокарте</a><a href="#compiler">Что ещё делает cuBLAS и кто напишет это за вас</a></div></nav>
+<main id="main">
+
+<style>
+.mmh{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(18px,3vw,40px);align-items:start}
+#hF{min-height:0;aspect-ratio:1/1;max-width:640px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.kv.sm b{font-size:clamp(20px,2.2vw,26px)}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.sl .lbl{display:flex;justify-content:space-between;margin:0}.sl .lbl b{color:var(--ink);font-variant-numeric:tabular-nums}
+#rF{min-height:340px}#oF{min-height:280px}
+.ok{color:var(--te)}.bad{color:var(--rd)}
+@media(max-width:900px){.mmh{grid-template-columns:minmax(0,1fr)}#hF{max-width:none;order:-1}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 6</div>
+<h1>Умножение матриц: от наивных циклов до регистровых тайлов</h1>
+<p class="lead">Каждый элемент <code>C = A·B</code> — скалярное произведение строки A на столбец B: 2n³ операций с плавающей точкой для матриц n × n, и каждое число A и B используется n раз. Вся глава — об одном вопросе: сколько из этих n использований можно обслужить из быстрой памяти, а не из DRAM. Ниже — верхний левый угол C и полосы A и B, которые ему нужны. Выберите ядро и пройдите по k.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hK" style="margin-bottom:14px"></div>
+  <div class="mmh">
+    <div>
+      <div class="kv sm" id="hKV"></div>
+      <p class="cap" id="hT" style="min-height:5.5em"></p>
+      <div class="row"><button class="btn" id="hS"></button><button class="btn" id="hP"></button><button class="btn" id="hR"></button></div>
+      <div class="key"><span><i style="background:color-mix(in srgb,var(--te) 22%,var(--s2));outline:1px solid var(--te)"></i>тайл C одного блока</span><span><i style="background:var(--cu)"></i>один варп</span><span><i style="background:var(--vi)"></i>один поток</span><span><i style="background:var(--au)"></i>часть A и B, загруженная на этом шаге</span></div>
+    </div>
+    <div class="fig" id="hF"><svg id="hG" role="img" aria-label="Часть C, которую считают блок, варп и поток, и полосы A и B, которые они читают"></svg></div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="swap">Прежде чем читать дальше: два индекса переставлены</h2>
+<p>Первые два ядра записанной программы — одни и те же три строки. Разница только в том, какая из двух координат потока идёт по строкам C, а какая — по столбцам. Оба делают 2n³ операций и читают одни и те же числа.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L6">programs/06-matmul/matmul.cu · 6-17</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">naive</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks rows: uncoalesced</span>
+    <span class="t">int</span> r = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, c = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
+    <span class="t">float</span> acc = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
+    C[r * n + c] = acc;
+}
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">coalesced</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks columns</span>
+    <span class="t">int</span> c = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
+    <span class="t">float</span> acc = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
+    C[r * n + c] = acc;
+}</code></pre></div>
+</div>
+<div class="co predict" id="p-swap" data-right="a">
+  <div class="h">Предскажите</div>
+  <p>При n = 2048 на RTX 2080 Ti ядро, в котором <code>threadIdx.x</code> идёт по столбцам:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>в несколько раз быстрее</button>
+    <button class="btn" data-o="b"><b>B</b>примерно так же быстро: кэши скрывают разницу</button>
+    <button class="btn" data-o="c"><b>C</b>примерно в 8 раз быстрее: 17 секторов на шаг превращаются в 4, и время следует за ними</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> В первом ядре варп — это 16 строк × 2 столбца C, поэтому каждая загрузка A задевает 16 разных строк: 16 секторов ради 64 полезных байт. Во втором варп — 2 строки × 16 столбцов: A читается рассылкой (broadcast), B — одним непрерывным куском. Часть потерь кэши всё же перехватывают, поэтому разница не в 16 и не в 32 раза.</p>
+  <div class="kv" id="pKV"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="coal-sec">
+<div class="w g2">
+  <div>
+    <h2 id="coalesce">Что варп загружает за один шаг k</h2>
+    <p>Глава 3 это измерила: память передаёт секторы по 32 байта, и загрузка варпа стоит столько секторов, во сколько попадают его 32 адреса. В наивном ядре соседние потоки получают соседние <em>строки</em> C. При фиксированном k они читают <code>A[r*n + k]</code> для 16 разных r, отстоящих на 8 КиБ, и пишут C вниз по столбцу.</p>
+    <p>Перестановка индексов ставит соседние потоки на соседние <em>столбцы</em>. Теперь 32 потока читают два числа A (каждое — на 16 потоков, рассылкой) и 16 подряд идущих чисел B. Та же арифметика, малая доля трафика.</p>
+    <p>Оба ядра по-прежнему читают каждое число A и B из глобальной памяти n раз: 2 загрузки на каждое слитное умножение-сложение, 8 байт на 2 операции, то есть 0,25 FLOP на байт. При паспортных 616 ГБ/с это ограничило бы их примерно 154 ГФЛОП/с. Оба записанных ядра выше этой линии: L1 и L2 перехватывают повторные чтения, которые этот подсчёт отправляет в DRAM.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">модель</span> Один варп, один шаг k: секторы на загрузку</div>
+    <div id="cK" style="margin-bottom:12px"></div>
+    <table class="stack"><thead><tr><th>доступ</th><th>потоки → адреса</th><th class="n">секторы</th><th class="n">байт нужно / передано</th></tr></thead><tbody id="cT"></tbody></table>
+    <p class="cap" id="cC"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="smem-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tiles">Тайлы в общей памяти: загрузить раз, использовать T раз</h2>
+    <p>Блок считает тайл C размером T × T. Всем его потокам нужны одни и те же T строк A и одни и те же T столбцов B. Поэтому блок идёт по k шагами по T: каждый поток копирует одно число A и одно число B в общую память (глава 4), блок ждёт на <code>__syncthreads()</code>, и каждый поток делает T умножений-сложений из общей памяти. Второй барьер не даёт следующему копированию затереть числа, которые ещё используются.</p>
+    <p>Теперь каждое число приходит из глобальной памяти один раз на блок, а не один раз на поток: загрузок из глобальной памяти на FMA становится не 2, а 2/T. Предел ставит сам блок. Если на каждый элемент C — один поток, в блок должны поместиться T × T потоков (не больше 1024), а в общую память — два тайла T × T. Подвигайте ползунок.</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-32</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
+    <span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
+    <span class="t">int</span> c = <span class="v">blockIdx</span>.x * TS + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * TS + <span class="v">threadIdx</span>.y;
+    <span class="t">float</span> acc = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += TS) {
+        a[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = A[r * n + t + <span class="v">threadIdx</span>.x];
+        b[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = B[(t + <span class="v">threadIdx</span>.y) * n + c];
+        <span class="f">__syncthreads</span>();
+<span class="p">#pragma unroll</span>
+        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; TS; k++) acc += a[<span class="v">threadIdx</span>.y][k] * b[k][<span class="v">threadIdx</span>.x];
+        <span class="f">__syncthreads</span>();
+    }
+    C[r * n + c] = acc;
+}</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="sl"><label class="lbl" for="tT"><span>Размер тайла T</span><b id="tTv"></b></label><input type="range" id="tT" min="0" max="4" step="1" value="3"></div>
+    <div class="kv" id="tKV" style="margin-top:14px"></div>
+    <p class="cap" id="tC"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="reg-sec">
+<div class="w g2">
+  <div>
+    <h2 id="registers">Регистровые тайлы: внешнее произведение в каждом потоке</h2>
+    <p>С тайлами в общей памяти глобальный трафик мал, но каждому умножению-сложению всё ещё нужны два чтения общей памяти. Общая память быстрая, но не бесплатная. SM Turing делает 64 умножения-сложения FP32 за такт, а его общая память отдаёт 32 слова по 4 байта за такт (32 банка), и каждая загрузка — это инструкция, которая занимает слот выдачи, как FMA. При одной-двух загрузках из общей памяти на FMA темп задают загрузки, а не арифметика.</p>
+    <p>Следующий шаг переносит переиспользование на уровень ниже, в регистры. Каждый поток считает кусок C размером TM × TM. На каждом k он читает TM чисел A и TM чисел B из общей памяти в регистры и делает TM² умножений-сложений: внешнее произведение столбца на строку. Чтений общей памяти на FMA становится 2/TM. Записанное ядро использует TM = 4 и тайл блока 64 × 64 с 256 потоками.</p>
+    <p>Платой становятся регистры: TM² аккумуляторов и 2·TM операндов на поток. Больше регистров на поток — меньше варпов на SM (глава 5), и здесь это приемлемо: у каждого варпа хватает собственных независимых FMA.</p>
+  </div>
+  <div class="panel">
+    <div class="sl"><label class="lbl" for="oT"><span>Плитка потока TM × TM</span><b id="oTv"></b></label><input type="range" id="oT" min="0" max="3" step="1" value="2"></div>
+    <div class="fig" id="oF"><svg id="oG" role="img" aria-label="Внешнее произведение одного потока: столбец A и строка B в регистрах"></svg></div>
+    <div class="kv sm" id="oKV" style="margin-top:12px"></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w">
+<h2 id="recorded">Записано: пять ядер на RTX 2080 Ti</h2>
+<div class="g2">
+  <div>
+    <p>Программа умножает две матрицы 2048 × 2048 четырьмя ядрами, описанными выше, и cuBLAS SGEMM, берёт медиану 9 запусков и сравнивает каждый элемент каждого результата с результатом cuBLAS. Ядро с регистровыми тайлами:</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L33">programs/06-matmul/matmul.cu · 33-62</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="c">// Register tiles: a 64x64 block tile, each thread computes a 4x4 patch of C.</span>
+<span class="k">constexpr</span> <span class="t">int</span> BM = <span class="n">64</span>, BK = <span class="n">16</span>, TM = <span class="n">4</span>;
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">regtile</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {
+    <span class="k">__shared__</span> <span class="t">float</span> a[BK][BM], b[BK][BM];
+    <span class="t">int</span> tx = <span class="v">threadIdx</span>.x % <span class="n">16</span>, ty = <span class="v">threadIdx</span>.x / <span class="n">16</span>;
+    <span class="t">int</span> r0 = <span class="v">blockIdx</span>.y * BM, c0 = <span class="v">blockIdx</span>.x * BM;
+    <span class="t">float</span> acc[TM][TM] = {};
+    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += BK) {
+        <span class="k">for</span> (<span class="t">int</span> i = <span class="v">threadIdx</span>.x; i &lt; BM * BK; i += <span class="n">256</span>) {
+            <span class="t">int</span> rr = i / BK, kk = i % BK;
+            a[kk][rr] = A[(r0 + rr) * n + t + kk];
+            <span class="t">int</span> k2 = i / BM, cc = i % BM;
+            b[k2][cc] = B[(t + k2) * n + c0 + cc];
+        }
+        <span class="f">__syncthreads</span>();
+<span class="p">#pragma unroll</span>
+        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; BK; k++) {
+            <span class="t">float</span> ra[TM], rb[TM];
+<span class="p">#pragma unroll</span>
+            <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++) { ra[i] = a[k][ty * TM + i]; rb[i] = b[k][tx * TM + i]; }
+<span class="p">#pragma unroll</span>
+            <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
+<span class="p">#pragma unroll</span>
+                <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) acc[i][j] += ra[i] * rb[j];
+        }
+        <span class="f">__syncthreads</span>();
+    }
+    <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
+        <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) C[(r0 + ty * TM + i) * n + c0 + tx * TM + j] = acc[i][j];
+}</code></pre></div>
+    <div class="co predict" id="p-err" data-right="b">
+      <div class="h">Предскажите</div>
+      <p>Ядра складывают 2048 произведений на элемент во float. При поэлементном сравнении с cuBLAS наибольшая разница:</p>
+      <div class="opts">
+        <button class="btn" data-o="a"><b>A</b>около 10⁻⁵: округления у ядер разные</button>
+        <button class="btn" data-o="b"><b>B</b>ровно ноль у каждого ядра</button>
+        <button class="btn" data-o="c"><b>C</b>ноль у простых ядер, не ноль у ядер с тайлами</button>
+      </div>
+      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Сложение с плавающей точкой не ассоциативно, так что другой порядок почти наверняка изменил бы последние биты. Здесь каждое ядро складывает произведения для одного элемента по возрастанию k, по одному слитному умножению-сложению, и в этом прогоне cuBLAS, судя по всему, делал то же самое. Плитки изменили, откуда берутся числа, но не порядок суммы. Это наблюдение этого прогона, а не правило: для других размеров библиотека может разделить k между блоками (split-K) и дать другой ответ.</p></div>
+    </div>
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/06-matmul_matmul.tsv">сырая запись: 06-matmul_matmul.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# check	C[0]=1.613350 C[last]=1.871848
+table	kernels
+kernel	ms	gflops	max_err
+naive	70.679	243	0.00e+00
+coalesced	14.471	1187	0.00e+00
+smem_tiles	8.026	2141	0.00e+00
+register_tiles	3.100	5541	0.00e+00
+cublas	1.176	14614	0.00e+00</code></pre></div>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="rL"></div>
+      <div id="rB"></div>
+      <div class="kv sm" id="rKV" style="margin-top:16px"></div>
+      <p class="cap" id="rT"></p>
+    </div>
+    <div class="panel" style="margin-top:20px">
+      <div class="lbl" id="fL"></div>
+      <div class="fig" id="rF"><svg id="rG" role="img" aria-label="Roofline: записанная скорость против арифметической интенсивности, посчитанной по коду"></svg></div>
+      <p class="cap" id="fT"></p>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Вживую: те же шаги на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Пять версий на WGSL, которые запускает ваш браузер: два порядка наивного ядра, тайлы 16 × 16 в общей памяти и регистровые тайлы 4 × 4 и 8 × 8. Каждый результат проверяется на процессоре по 64 элементам. Ядра с регистровыми тайлами — один шаблон с пятью параметрами; страница подставляет числа и компилирует текст, как это делает автотюнер.</p>
+    <div class="lbl">Размер матриц n × n</div>
+    <div id="bN" style="margin-bottom:10px"></div>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+    <div class="lbl" style="margin-top:16px">Текст ядра</div>
+    <div id="bV" style="margin-bottom:8px"></div>
+    <div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK"><code class="lang-wgsl">…</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv sm" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что ещё делает cuBLAS и кто напишет это за вас</h2>
+    <p>Ядро с регистровыми тайлами в записи всё ещё заметно отстаёт от cuBLAS. Обычные оставшиеся шаги:</p>
+    <ul>
+      <li><b>Векторные загрузки</b>: <code>float4</code> из глобальной и общей памяти, вчетверо меньше инструкций загрузки.</li>
+      <li><b>Двойная буферизация</b>: загружать следующий тайл по k в регистры, пока считается текущий, чтобы блок никогда не стоял в ожидании копирования (конвейер показан в главе 7).</li>
+      <li><b>Тайлы варпа</b>: уровень между тайлом блока и тайлом потока, чтобы варп читал общую память без конфликтов банков.</li>
+      <li><b>Тензорные ядра</b> для пониженной точности: глава 7.</li>
+    </ul>
+    <p>Компилятор с тайлами порождает ровно эту структуру. В Triton программа — это один тайл блока: <code>tl.dot(a, b)</code> над двумя загруженными тайлами, а тайлы варпа и потока, ширину векторов и конвейер выбирает компилятор. <code>@triton.autotune</code> при первом запуске замеряет список размеров блока, как живой замер выше. В MLIR диалект transform разбивает <code>linalg.matmul</code> на тайлы уровень за уровнем (<code>transform.structured.tile_using_forall</code> для блоков, затем ещё раз для потоков) и переносит тайлы в общую память; TVM и его планировщики ищут в том же пространстве с моделью стоимости.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Ядро с регистровыми тайлами предполагает, что n кратно 64. Что произойдёт при n = 2050 и какие есть два способа с этим справиться?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>В нынешнем виде сетка покрывает только 2048 строк и столбцов, а загрузки читают за краями строк. Первый способ — дополнить матрицы нулями до кратного 64 и отбросить лишние результаты; это стоит памяти и копирования. Второй — проверять каждую загрузку (<code>row &lt; n ? A[…] : 0</code>) и каждую запись; это сравнение на каждый доступ, но только в краевых блоках, если компилятор их специализирует. Аргумент <code>mask=</code> в Triton — второй способ; плохой случай — блок из 64, который делает полный тайл работы ради 2 полезных столбцов.</p></details>
+    </div>
+  </div>
+  <div>
+<div class="codebox"><div class="bar"><span>Triton: одна программа на тайл блока</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-python"><span class="v">@triton.autotune</span>(configs=[
+    triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BN&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BK&#x27;</span>: <span class="n">16</span>}, num_warps=<span class="n">4</span>),
+    triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BN&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BK&#x27;</span>: <span class="n">8</span>},  num_warps=<span class="n">8</span>),
+], key=[<span class="s">&#x27;M&#x27;</span>, <span class="s">&#x27;N&#x27;</span>, <span class="s">&#x27;K&#x27;</span>])
+<span class="v">@triton.jit</span>
+<span class="k">def</span> <span class="f">matmul</span>(a_ptr, b_ptr, c_ptr, M, N, K,
+           BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+    rm = tl.<span class="f">program_id</span>(<span class="n">0</span>) * BM + tl.<span class="f">arange</span>(<span class="n">0</span>, BM)
+    rn = tl.<span class="f">program_id</span>(<span class="n">1</span>) * BN + tl.<span class="f">arange</span>(<span class="n">0</span>, BN)
+    rk = tl.<span class="f">arange</span>(<span class="n">0</span>, BK)
+    acc = tl.<span class="f">zeros</span>((BM, BN), dtype=tl.float32)
+    <span class="k">for</span> k <span class="k">in</span> <span class="f">range</span>(<span class="n">0</span>, K, BK):
+        a = tl.<span class="f">load</span>(a_ptr + rm[:, <span class="k">None</span>] * K + (k + rk)[<span class="k">None</span>, :])
+        b = tl.<span class="f">load</span>(b_ptr + (k + rk)[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :])
+        acc += tl.<span class="f">dot</span>(a, b)       <span class="c"># тайлы варпа и потока выбирает компилятор</span>
+    tl.<span class="f">store</span>(c_ptr + rm[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :], acc)</code></pre></div>
+<div class="codebox"><div class="bar"><span>MLIR: та же разбивка в виде преобразований</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-mlir"><span class="v">%blk</span>, <span class="v">%f0</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%mm</span>
+    tile_sizes [<span class="n">64</span>, <span class="n">64</span>] (mapping = [<span class="v">#gpu.block</span>&lt;y&gt;, <span class="v">#gpu.block</span>&lt;x&gt;])
+<span class="v">%thr</span>, <span class="v">%f1</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%blk</span>
+    tile_sizes [<span class="n">4</span>, <span class="n">4</span>] (mapping = [<span class="v">#gpu.thread</span>&lt;y&gt;, <span class="v">#gpu.thread</span>&lt;x&gt;])</code></pre></div>
+    <p class="cap">Наброски, а не готовые программы: в ядре Triton опущены шаги (strides) и маски краёв, во фрагменте MLIR — цикл по k и перенос в общую память.</p>
+  </div>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="reduction.html"><span>Назад</span>Редукция за семь шагов</a><a class="nx" href="tensor.html"><span>Дальше</span>Тензорные ядра и точность</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="../data.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/matmul.js"></script>
+</body>
+</html>

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU-бэкенд для своего компилятора · GPU изнутри</title>
+<meta name="description" content="От IR маленького компилятора нейросетей до ядра видеокарты и от CUDA до PTX и SASS: построчная карта записанного вывода компилятора, генератор кода на CUDA и WGSL, живой запуск и то, как это делают Triton, MLIR и TVM.">
+<link rel="alternate" hreflang="en" href="../backend.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class="on"></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../backend.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#branch">Прежде чем читать дальше: во что превращается if?</a><a href="#codegen">От вашего IR к ядру</a><a href="#ptx">PTX: ассемблер машины, которой нет</a><a href="#sass">SASS: что исполняет видеокарта</a><a href="#live">Вживую: скомпилируйте и запустите свою программу</a><a href="#real">Как это делают настоящие компиляторы</a></div></nav>
+<main id="main">
+
+<style>
+#lC{font-size:13px!important}
+.x3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(10px,1.6vw,18px);align-items:start}.x3 .p1{grid-column:1/-1}
+.pane .lbl{display:flex;justify-content:space-between;gap:8px}
+.src{font:13px/1.65 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto;max-height:430px;overflow-y:auto}
+.src div{padding:0 10px;white-space:pre;border-left:4px solid transparent;min-height:1.7em}
+.src div.dim{color:var(--mut)}
+.src div.hl{border-left-color:var(--cu);background:color-mix(in srgb,var(--cu) 16%,transparent);color:var(--ink)}
+.src div[data-k]{cursor:pointer}
+.src .ad{color:var(--mut);margin-right:10px}
+.tk{font:inherit;color:inherit;background:none;border:0;padding:1px 2px;margin:0 -2px;border-radius:3px;cursor:pointer;border-bottom:1px dotted var(--mut)}
+.tk:hover,.tk.hl{background:color-mix(in srgb,var(--cu) 28%,transparent);border-bottom-color:var(--cu)}
+.tk:focus-visible{outline:2px solid var(--te);outline-offset:1px}
+.ex{margin-top:14px;padding:12px 16px;border-left:3px solid var(--cu);background:var(--s1);border-radius:0 6px 6px 0;font-size:15px;min-height:4.5em}
+.ex b{font-family:"IBM Plex Mono",monospace}
+textarea.prg{width:100%;min-height:190px;resize:vertical;font:14px/1.65 "IBM Plex Mono",monospace;padding:12px 14px;border:1px solid var(--ln);border-radius:6px;background:var(--code);color:var(--ink)}
+.msg{font-size:14px;margin-top:8px;min-height:1.5em}.msg.er{color:var(--rd);font-weight:600}.msg.ok{color:var(--te)}
+.plan{display:grid;gap:8px;margin-top:12px}
+.kc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 12px;border-radius:4px;background:var(--s1);border-left:5px solid var(--cu);font-size:14px}
+.kc b{font:600 13px "IBM Plex Mono",monospace}.kc span{color:var(--mut);font-size:13px}.kc em{font:13px "IBM Plex Mono",monospace;font-style:normal;white-space:nowrap;color:var(--mut)}
+.kc.f{border-left-color:var(--te)}
+#gO{max-height:520px;overflow:auto}
+.lg{display:grid;gap:1px;margin-top:10px;grid-template-columns:repeat(32,minmax(0,1fr))}
+.lg i{aspect-ratio:1;border-radius:2px;font:600 9px/1 "IBM Plex Mono",monospace;display:grid;place-items:center;font-style:normal;color:var(--on);cursor:pointer;min-width:0}
+.lg i.sel{outline:2.5px solid var(--ink);outline-offset:-1px;position:relative;z-index:1}
+.lc{display:grid;gap:10px}.lc .seg .btn{min-height:40px;font:13px "IBM Plex Mono",monospace;padding:0 10px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:700px){.x3{grid-template-columns:minmax(0,1fr)}.src{max-height:340px}.lg i{font-size:0}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 12</div>
+<h1>GPU-бэкенд для своего компилятора</h1>
+<p class="lead">Самодельный компилятор первой серии разбирал формулу, строил граф и сливал операции, но выполнял результат на процессоре. GPU-бэкенд должен превратить этот граф в ядро, а ядро до запуска проходит ещё через два компилятора. Ниже — конец этого пути для одного слитого ядра, <code>y = relu(a * x + y)</code>: исходник на CUDA, PTX, который выдал компилятор, и машинный код SASS, который исполняет видеокарта, — всё из записанной сборки. Наведите курсор на часть строки CUDA.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="x3">
+    <div class="pane p1"><div class="lbl"><span>CUDA, programs/12-backend/axpy_relu.cu, с добавленными переносами строк</span></div><div class="src" id="mC"></div></div>
+    <div class="pane"><div class="lbl"><span>PTX, виртуальная система команд</span><span class="tag rec" id="mPt"></span></div><div class="src" id="mP"></div></div>
+    <div class="pane"><div class="lbl"><span>SASS для sm_75, машинный код</span><span class="tag rec" id="mSt"></span></div><div class="src" id="mS"></div></div>
+  </div>
+  <div class="ex" id="mE" aria-live="polite"></div>
+  <p class="cap">PTX и SASS — вывод компилятора, скопированный из записи. Какая строка получилась из какой части исходника, сопоставлено на этой странице вручную: компилятор такой карты не хранит, если не собирать с <code>-lineinfo</code>, да и тогда только построчно.</p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные PTX и SASS целиком приведены ниже на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="branch">Прежде чем читать дальше: во что превращается <code>if</code>?</h2>
+<p>Потоки за концом массива ничего не должны делать, поэтому ядро охраняет тело условием <code>if (i &lt; n)</code>. В PTX это сравнение и условный переход через тело к метке перед <code>ret</code>. Но исполняется не PTX: другой компилятор, <code>ptxas</code>, переводит его в SASS и вправе менять поток управления.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu#L3">programs/12-backend/axpy_relu.cu · 3-6</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
+}</code></pre></div>
+</div>
+<div class="co predict" id="p-exit" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>В SASS, который исполняет видеокарта, <code>if (i &lt; n)</code> становится:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>переходом через тело к концу, как в PTX</button>
+    <button class="btn" data-o="b"><b>B</b>предикатом на каждой инструкции тела, вообще без перехода</button>
+    <button class="btn" data-o="c"><b>C</b>выходом под предикатом: потоки с <code>i ≥ n</code> тут же завершают программу</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> После тела нет ничего, кроме возврата, поэтому <code>ptxas</code> заменяет «перейти к возврату» самим возвратом, сделанным условным. Потоки, прошедшие проверку, идут дальше без остановки; остальные навсегда выходят из маски варпа — это дешевле перехода и точки схождения. Записанные строки:</p>
+  <pre id="pL" style="margin-top:10px;font-size:13px"></pre>
+  <div class="kv" id="pK" style="margin-top:14px"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="gen-sec">
+<div class="w">
+<h2 id="codegen">От вашего IR к ядру</h2>
+<div class="g2">
+  <div>
+    <p>Компилятор первой серии читает тот же маленький язык: объявления <code>x : [n]</code>, присваивания, одна строка <code>return</code>, операции <code>+ - *</code> и функции relu, gelu, sigmoid, tanh и exp. Здесь форма <code>[]</code> объявляет скаляр, который передаётся в ядро по значению. Передняя часть та же: разбор в граф в форме SSA, удаление повторов (CSE) и мёртвых узлов (DCE), группировка поэлементных узлов для слияния.</p>
+    <p>Бэкенд новый. Для каждой группы он генерирует одно ядро: один поток на элемент, номер из <code>blockIdx</code> и <code>threadIdx</code>, проверка границы, загрузка входов группы, операции группы как простые выражения над регистрами, одна запись. Это весь шаблон для поэлементного кода. Узел, значение которого нужно двум потребителям, пишется в память, чтобы обе группы могли его прочитать; без слияния так пишется каждый узел.</p>
+    <p>Первая заготовка — записанное ядро. Сгенерированный CUDA совпадает с написанным вручную, только пишет в новый буфер: в IR каждое значение определяется один раз, так что ничего не обновляется на месте.</p>
+    <div class="lbl" style="margin-top:16px">Программа</div>
+    <div id="gP" style="margin-bottom:8px"></div>
+    <textarea class="prg" id="gS" spellcheck="false" autocapitalize="off" aria-label="Текст программы"></textarea>
+    <div class="msg" id="gM" role="status"></div>
+    <div class="row" style="margin-top:6px"><span class="lbl" style="margin:0">Слияние</span><div id="gF"></div></div>
+  </div>
+  <div>
+    <div class="lbl">План ядер; справа — сколько байт на элемент двигает каждое ядро</div>
+    <div class="plan" id="gK"></div>
+    <div id="gV" style="margin:18px 0 8px"></div>
+    <pre id="gO"></pre>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="ptx-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ptx">PTX: ассемблер машины, которой нет</h2>
+    <p>Передняя часть компилятора NVIDIA, NVVM, построена на LLVM. Она оптимизирует ядро и выдаёт PTX — документированную, стабильную систему команд виртуальной видеокарты. Сюда приходит любой бэкенд для железа NVIDIA, который не пишет CUDA C: цель NVPTX в LLVM, которой пользуются Triton и MLIR, тоже выдаёт PTX.</p>
+    <p>Читайте запись справа, держа в голове IR первой серии. Регистры виртуальные и неограниченные: <code>.reg .f32 %f&lt;7&gt;</code> объявляет регистры от <code>%f0</code> до <code>%f6</code>, и почти в каждый пишут один раз, как в значения SSA в IR. Параметры приходят через <code>ld.param</code>, номера потока и блока — через специальные регистры. Две детали идут от исходника: <code>a * x[i] + y[i]</code> стало одним слитым умножением-сложением, <code>fma.rn.f32</code>, потому что nvcc по умолчанию сливает умножение со сложением (contraction); а <code>const float* __restrict__</code> позволил загружать <code>x</code> через <code>ld.global.nc</code>, по пути только для чтения без согласования кэшей.</p>
+    <div class="kv" id="xK" style="margin-top:18px"></div>
+    <p class="cap" id="xT"></p>
+  </div>
+  <div>
+    <div id="cuRec"><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu">programs/12-backend/axpy_relu.cu</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="c">// Chapter 12: what a backend emits. A fused y = relu(a * x + y) kernel; the run</span>
+<span class="c">// records its PTX (the virtual ISA) and its SASS (the machine code for sm_75).</span>
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
+}</code></pre></div></div>
+    <div id="ptxRec"><div class="run"><div class="rh"><span><span class="tag rec">записано</span> 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/12-backend_axpy_relu.ptx">сырая запись: 12-backend_axpy_relu.ptx</a></div><pre><code><span class="c">//</span>
+<span class="c">// Generated by NVIDIA NVVM Compiler</span>
+<span class="c">//</span>
+<span class="c">// Compiler Build ID: CL-35059454</span>
+<span class="c">// Cuda compilation tools, release 12.6, V12.6.85</span>
+<span class="c">// Based on NVVM 7.0.1</span>
+<span class="c">//</span>
+
+<span class="p">.version</span> <span class="n">8.5</span>
+<span class="p">.target</span> sm_75
+<span class="p">.address_size</span> <span class="n">64</span>
+
+	<span class="c">// .globl	_Z9axpy_reluifPKfPf</span>
+
+<span class="p">.visible</span> <span class="p">.entry</span> _Z9axpy_reluifPKfPf(
+	<span class="p">.param</span> <span class="p">.u32</span> _Z9axpy_reluifPKfPf_param_0,
+	<span class="p">.param</span> <span class="p">.f32</span> _Z9axpy_reluifPKfPf_param_1,
+	<span class="p">.param</span> <span class="p">.u64</span> _Z9axpy_reluifPKfPf_param_2,
+	<span class="p">.param</span> <span class="p">.u64</span> _Z9axpy_reluifPKfPf_param_3
+)
+{
+	<span class="p">.reg</span> <span class="p">.pred</span> 	<span class="v">%p</span>&lt;<span class="n">2</span>&gt;;
+	<span class="p">.reg</span> <span class="p">.f32</span> 	<span class="v">%f</span>&lt;<span class="n">7</span>&gt;;
+	<span class="p">.reg</span> <span class="p">.b32</span> 	<span class="v">%r</span>&lt;<span class="n">6</span>&gt;;
+	<span class="p">.reg</span> <span class="p">.b64</span> 	<span class="v">%rd</span>&lt;<span class="n">8</span>&gt;;
+
+
+	<span class="k">ld.param.u32</span> 	<span class="v">%r2</span>, [_Z9axpy_reluifPKfPf_param_0];
+	<span class="k">ld.param.f32</span> 	<span class="v">%f1</span>, [_Z9axpy_reluifPKfPf_param_1];
+	<span class="k">ld.param.u64</span> 	<span class="v">%rd1</span>, [_Z9axpy_reluifPKfPf_param_2];
+	<span class="k">ld.param.u64</span> 	<span class="v">%rd2</span>, [_Z9axpy_reluifPKfPf_param_3];
+	<span class="k">mov.u32</span> 	<span class="v">%r3</span>, <span class="v">%ctaid.x</span>;
+	<span class="k">mov.u32</span> 	<span class="v">%r4</span>, <span class="v">%ntid.x</span>;
+	<span class="k">mov.u32</span> 	<span class="v">%r5</span>, <span class="v">%tid.x</span>;
+	<span class="k">mad.lo.s32</span> 	<span class="v">%r1</span>, <span class="v">%r3</span>, <span class="v">%r4</span>, <span class="v">%r5</span>;
+	<span class="k">setp.ge.s32</span> 	<span class="v">%p1</span>, <span class="v">%r1</span>, <span class="v">%r2</span>;
+	<span class="v">@%p1</span> <span class="k">bra</span> 	$L__BB0_2;
+
+	<span class="k">cvta.to.global.u64</span> 	<span class="v">%rd3</span>, <span class="v">%rd2</span>;
+	<span class="k">cvta.to.global.u64</span> 	<span class="v">%rd4</span>, <span class="v">%rd1</span>;
+	<span class="k">mul.wide.s32</span> 	<span class="v">%rd5</span>, <span class="v">%r1</span>, <span class="n">4</span>;
+	<span class="k">add.s64</span> 	<span class="v">%rd6</span>, <span class="v">%rd4</span>, <span class="v">%rd5</span>;
+	<span class="k">ld.global.nc.f32</span> 	<span class="v">%f2</span>, [<span class="v">%rd6</span>];
+	<span class="k">add.s64</span> 	<span class="v">%rd7</span>, <span class="v">%rd3</span>, <span class="v">%rd5</span>;
+	<span class="k">ld.global.f32</span> 	<span class="v">%f3</span>, [<span class="v">%rd7</span>];
+	<span class="k">fma.rn.f32</span> 	<span class="v">%f4</span>, <span class="v">%f2</span>, <span class="v">%f1</span>, <span class="v">%f3</span>;
+	<span class="k">mov.f32</span> 	<span class="v">%f5</span>, 0f00000000;
+	<span class="k">max.f32</span> 	<span class="v">%f6</span>, <span class="v">%f4</span>, <span class="v">%f5</span>;
+	<span class="k">st.global.f32</span> 	[<span class="v">%rd7</span>], <span class="v">%f6</span>;
+
+$L__BB0_2:
+	<span class="k">ret</span>;
+
+}</code></pre></div></div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="sass-sec">
+<div class="w g2">
+  <div>
+    <h2 id="sass">SASS: что исполняет видеокарта</h2>
+    <p><code>ptxas</code>, который nvcc запускает заранее (или его аналог внутри драйвера, когда PTX компилируется при загрузке), переводит PTX для одной архитектуры. Он распределяет физические регистры, планирует инструкции и выбирает машинные формы. Запись показывает его решения для sm_75:</p>
+    <ul>
+      <li>Параметры вообще не загружаются. Они лежат в банке констант 0, и инструкции читают их как операнды: <code>c[0x0][0x160]</code> — это <code>n</code>, <code>0x164</code> — <code>a</code>, <code>0x168</code> и <code>0x170</code> — указатели. В <code>c[0x0][0x0]</code> лежит <code>blockDim.x</code>.</li>
+      <li><code>IMAD.WIDE</code> одной инструкцией считает 64-битный адрес из 32-битного номера: умножает на 4 и прибавляет базу.</li>
+      <li><code>FMNMX R7, RZ, R7, !PT</code> — это <code>fmaxf</code>: <code>RZ</code> — регистр, из которого всегда читается ноль, а операнд-предикат выбирает максимум, а не минимум.</li>
+      <li>Каждая инструкция занимает 16 байт. Рядом с ней в дампе — второе 64-битное слово, которое NVIDIA не документирует; публичный обратный анализ Volta и Turing показывает, что в нём управление планированием: такты ожидания, барьеры зависимостей и подсказки yield. Когда инструкции можно выдаваться, решает компилятор, а не железо.</li>
+      <li>Последний <code>BRA</code> прыгает сам на себя. До него дело не доходит: он заполняет место после последнего <code>EXIT</code>.</li>
+    </ul>
+  </div>
+  <div>
+    <div id="sassRec"><div class="run"><div class="rh"><span><span class="tag rec">записано</span> 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/12-backend_axpy_relu.sass">сырая запись: 12-backend_axpy_relu.sass</a></div><pre><code>
+	code for sm_75
+		Function : _Z9axpy_reluifPKfPf
+	.headerflags	@<span class="s">&quot;EF_CUDA_TEXMODE_UNIFIED EF_CUDA_64BIT_ADDRESS EF_CUDA_SM75 EF_CUDA_VIRTUAL_SM(EF_CUDA_SM75)&quot;</span>
+        <span class="c">/*0000*/</span>                   <span class="k">MOV</span> <span class="v">R1</span>, <span class="v">c[0x0][0x28]</span> ;                        <span class="c">/* 0x00000a0000017a02 */</span>
+                                                                                 <span class="c">/* 0x000fe40000000f00 */</span>
+        <span class="c">/*0010*/</span>                   <span class="k">S2R</span> <span class="v">R4</span>, <span class="v">SR_CTAID.X</span> ;                          <span class="c">/* 0x0000000000047919 */</span>
+                                                                                 <span class="c">/* 0x000e280000002500 */</span>
+        <span class="c">/*0020*/</span>                   <span class="k">S2R</span> <span class="v">R3</span>, <span class="v">SR_TID.X</span> ;                            <span class="c">/* 0x0000000000037919 */</span>
+                                                                                 <span class="c">/* 0x000e240000002100 */</span>
+        <span class="c">/*0030*/</span>                   <span class="k">IMAD</span> <span class="v">R4</span>, <span class="v">R4</span>, <span class="v">c[0x0][0x0]</span>, <span class="v">R3</span> ;                <span class="c">/* 0x0000000004047a24 */</span>
+                                                                                 <span class="c">/* 0x001fca00078e0203 */</span>
+        <span class="c">/*0040*/</span>                   <span class="k">ISETP.GE.AND</span> <span class="v">P0</span>, <span class="v">PT</span>, <span class="v">R4</span>, <span class="v">c[0x0][0x160]</span>, <span class="v">PT</span> ;  <span class="c">/* 0x0000580004007a0c */</span>
+                                                                                 <span class="c">/* 0x000fd80003f06270 */</span>
+        <span class="c">/*0050*/</span>               @<span class="v">P0</span> <span class="k">EXIT</span> ;                                        <span class="c">/* 0x000000000000094d */</span>
+                                                                                 <span class="c">/* 0x000fea0003800000 */</span>
+        <span class="c">/*0060*/</span>                   <span class="k">MOV</span> <span class="v">R5</span>, <span class="n">0x4</span> ;                                 <span class="c">/* 0x0000000400057802 */</span>
+                                                                                 <span class="c">/* 0x000fca0000000f00 */</span>
+        <span class="c">/*0070*/</span>                   <span class="k">IMAD.WIDE</span> <span class="v">R2</span>, <span class="v">R4</span>, <span class="v">R5</span>, <span class="v">c[0x0][0x168]</span> ;         <span class="c">/* 0x00005a0004027625 */</span>
+                                                                                 <span class="c">/* 0x000fc800078e0205 */</span>
+        <span class="c">/*0080*/</span>                   <span class="k">IMAD.WIDE</span> <span class="v">R4</span>, <span class="v">R4</span>, <span class="v">R5</span>, <span class="v">c[0x0][0x170]</span> ;         <span class="c">/* 0x00005c0004047625 */</span>
+                                                                                 <span class="c">/* 0x000fc800078e0205 */</span>
+        <span class="c">/*0090*/</span>                   <span class="k">LDG.E.CONSTANT.SYS</span> <span class="v">R2</span>, [<span class="v">R2</span>] ;                 <span class="c">/* 0x0000000002027381 */</span>
+                                                                                 <span class="c">/* 0x000ea800001e6900 */</span>
+        <span class="c">/*00a0*/</span>                   <span class="k">LDG.E.SYS</span> <span class="v">R7</span>, [<span class="v">R4</span>] ;                          <span class="c">/* 0x0000000004077381 */</span>
+                                                                                 <span class="c">/* 0x000ea400001ee900 */</span>
+        <span class="c">/*00b0*/</span>                   <span class="k">FFMA</span> <span class="v">R7</span>, <span class="v">R2</span>, <span class="v">c[0x0][0x164]</span>, <span class="v">R7</span> ;              <span class="c">/* 0x0000590002077a23 */</span>
+                                                                                 <span class="c">/* 0x004fca0000000007 */</span>
+        <span class="c">/*00c0*/</span>                   <span class="k">FMNMX</span> <span class="v">R7</span>, <span class="v">RZ</span>, <span class="v">R7</span>, !<span class="v">PT</span> ;                       <span class="c">/* 0x00000007ff077209 */</span>
+                                                                                 <span class="c">/* 0x000fd00007800000 */</span>
+        <span class="c">/*00d0*/</span>                   <span class="k">STG.E.SYS</span> [<span class="v">R4</span>], <span class="v">R7</span> ;                          <span class="c">/* 0x0000000704007386 */</span>
+                                                                                 <span class="c">/* 0x000fe2000010e900 */</span>
+        <span class="c">/*00e0*/</span>                   <span class="k">EXIT</span> ;                                        <span class="c">/* 0x000000000000794d */</span>
+                                                                                 <span class="c">/* 0x000fea0003800000 */</span>
+        <span class="c">/*00f0*/</span>                   <span class="k">BRA</span> <span class="n">0xf0</span>;                                     <span class="c">/* 0xfffffff000007947 */</span>
+                                                                                 <span class="c">/* 0x000fc0000383ffff */</span>
+		..........</code></pre></div></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Вживую: скомпилируйте и запустите свою программу</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Браузер не умеет выполнять PTX, поэтому для живого запуска тот же бэкенд генерирует из того же плана ядер WGSL — язык шейдеров WebGPU. Браузер компилирует его в родной код вашей видеокарты так же, как драйвер компилирует PTX. Страница заполняет каждый вход 2<sup>22</sup> случайными числами, запускает программу со слиянием и без, замеряет обе версии и сравнивает каждый элемент результата с расчётом на процессоре в двойной точности.</p>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="real-sec">
+<div class="w">
+<h2 id="real">Как это делают настоящие компиляторы</h2>
+<div class="g2">
+  <div>
+    <p>Все промышленные пути заканчиваются на PTX и <code>ptxas</code>, а различаются тем, где они покидают граф:</p>
+    <table class="stack">
+      <thead><tr><th>Компилятор</th><th>Путь к видеокарте</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Компилятор">Triton</td><td data-l="Путь">Python → Triton IR → TritonGPU IR (с раскладками) → LLVM IR → PTX → <code>ptxas</code></td></tr>
+        <tr><td data-l="Компилятор">MLIR</td><td data-l="Путь"><code>linalg</code> → циклы <code>scf</code> → диалект <code>gpu</code> → <code>nvvm</code> → LLVM → PTX</td></tr>
+        <tr><td data-l="Компилятор">TVM</td><td data-l="Путь">тензорное выражение → TIR → CUDA C → NVRTC → PTX</td></tr>
+        <tr><td data-l="Компилятор">Эта страница</td><td data-l="Путь">граф SSA → план ядер → CUDA C или WGSL</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:16px">Наш шаблон даёт каждому потоку один элемент. Настоящие бэкенды дают потоку небольшую плитку и выбирают, как плитка распределяется по потокам и варпам. Triton делает этот выбор явным: каждый тензор в TritonGPU IR несёт <b>раскладку</b>. У раскладки <code>#blocked</code> четыре параметра: сколько элементов подряд держит поток, как расставлены 32 потока варпа, как расставлены варпы и какое измерение быстрое. Компилятор выбирает для загрузок раскладку, при которой соседние потоки читают соседние адреса (глава 3), для <code>tl.dot</code> — ту, которой требуют тензорные ядра (глава 7), а где соседи не согласны, вставляет <code>convert_layout</code> через общую память (глава 4).</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Записанное ядро обновляет <code>y</code> на месте, а сгенерированное пишет в новый буфер. Когда бэкенд может отдать буфер входа под выход ядра и что это экономит?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Когда вход мёртв после ядра: ни одно следующее ядро его не читает и он не нужен вызывающему коду, — и каждый поток читает элемент <code>i</code> раньше, чем пишет элемент <code>i</code>, так что никто не затирает значение, нужное другому. Поэлементные ядра второе условие выполняют; транспонирование или шаблонный расчёт по соседям — нет. Экономится память, а не время: ядро читает и пишет те же байты в любом случае. Компиляторы делают это проходом назначения буферов после слияния — тем же анализом живости, что и распределитель регистров, только в большем масштабе.</p></details>
+    </div>
+  </div>
+  <div class="panel lc">
+    <div class="lbl" style="margin:0">Плитка 16 × 32, 4 варпа: цвет — варп, число — поток в нём. Нажмите на клетку, чтобы выбрать поток.</div>
+    <div><div class="lbl">sizePerThread</div><div id="lA"></div></div>
+    <div><div class="lbl">threadsPerWarp</div><div id="lB"></div></div>
+    <div><div class="lbl">warpsPerCTA</div><div id="lW"></div></div>
+    <div><div class="lbl">order</div><div id="lO"></div></div>
+    <div class="lg" id="lG"></div>
+    <p class="cap" id="lT" style="color:var(--ink)"></p>
+    <pre id="lC" data-hl="mlir" style="font-size:12.5px"></pre>
+  </div>
+</div>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="attention.html"><span>Назад</span>Attention по тайлам</a><a class="nx" href="races.html"><span>Дальше</span>Гонки данных на GPU</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="../data.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/backend.js"></script>
+</body>
+</html>

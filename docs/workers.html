@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A thousand slow workers · GPU from the inside</title>
+<meta name="description" content="What a GPU is built from and how a program lands on it: SMs, warps and threads, latency hiding, Little&#x27;s law, grids and blocks, with a scheduler simulator, a recorded saxpy run and a live WebGPU bandwidth measurement.">
+<link rel="alternate" hreflang="ru" href="ru/workers.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. A thousand slow workers" class="on"></a><a href="warp.html" title="2. Inside a warp" class=""></a><a href="memory.html" title="3. How a warp reads memory" class=""></a><a href="shared.html" title="4. Shared memory and banks" class=""></a><a href="reduction.html" title="5. Reduction in seven steps" class=""></a><a href="matmul.html" title="6. Matrix multiply" class=""></a><a href="tensor.html" title="7. Tensor cores and precision" class=""></a><a href="fusion.html" title="8. Fusion" class=""></a><a href="profiling.html" title="9. Profiling and the roofline" class=""></a><a href="async.html" title="10. Asynchrony" class=""></a><a href="attention.html" title="11. Attention, tile by tile" class=""></a><a href="backend.html" title="12. A GPU backend for your compiler" class=""></a><a href="races.html" title="13. Data races on GPUs" class=""></a></nav><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><span class="lang">EN · <a href="ru/workers.html" hreflang="ru">RU</a></span></div></header>
+<nav class="toc" aria-label="On this page"><div class="w"><a href="#first">Before reading on: how long does a tiny kernel take?</a><a href="#anatomy">What a GPU is built from</a><a href="#two">Two strategies against slow memory</a><a href="#little">Little's law: how much must be in flight</a><a href="#grid">Grid, blocks, threads: handing out the work</a><a href="#waves">Waves: how blocks are seated on SMs</a><a href="#recorded">Recorded: saxpy on an RTX 2080 Ti</a><a href="#bench">Live: how your GPU hides latency</a><a href="#compiler">What a compiler decides here</a></div></nav>
+<main id="main">
+
+<style>
+.hsm{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:clamp(16px,2.6vw,32px);align-items:start}
+.tlh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px;align-items:flex-end;margin-bottom:12px}
+.big{font:600 clamp(40px,5vw,60px)/1 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;color:var(--cu);display:block}
+.lane{position:relative;height:22px;margin-bottom:12px}.lane canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:3px}
+#tlF{min-height:300px}
+.axr{display:flex;justify-content:space-between;font:13px "IBM Plex Mono",monospace;color:var(--mut);margin-top:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.sl{display:grid;gap:12px}.sl label{display:flex;justify-content:space-between;gap:8px;margin:0}.sl label b{color:var(--ink);font-family:"IBM Plex Mono",monospace}
+.an{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(18px,3vw,36px);align-items:start}
+.dg{border-radius:6px;background:var(--s1);border:1px solid var(--ln);padding:clamp(10px,1.8vw,18px);margin-top:12px}
+.dg button{font:inherit;color:inherit;cursor:pointer}
+.atg{font-size:13px;color:var(--mut);text-align:center;margin:10px 0 0}
+.box{border-radius:4px;padding:8px 10px;font-size:14px;line-height:1.35;text-align:center}
+.hst{background:var(--s2);border:1px dashed var(--mut)}
+.bus{width:4px;height:26px;background:var(--mut);margin:4px auto;position:relative}.bus span{position:absolute;left:12px;top:3px;white-space:nowrap;font-size:13px;color:var(--mut)}
+.chp{border:2px solid var(--ink);border-radius:6px;padding:10px;display:grid;gap:8px;background:var(--s2)}
+.mm{background:color-mix(in srgb,var(--te) 18%,var(--s2));border:1px solid var(--te)}
+.l2b{background:color-mix(in srgb,var(--te) 38%,var(--s2));border:1px solid var(--te);font-weight:600}
+.smg{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:3px}
+.smg button{aspect-ratio:1;border:0;border-radius:2px;background:var(--cu);opacity:.85;padding:0}
+.smg button:hover,.smg button:focus-visible{opacity:1;outline:2px solid var(--ink);outline-offset:1px}
+.pts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pt{display:grid;gap:6px;text-align:left;border:1px solid var(--ln);border-radius:6px;background:var(--s2);padding:8px}
+.pt:hover,.pt:focus-visible{border-color:var(--cu)}
+.pt .ph{font-weight:600;font-size:14px;background:var(--ink);color:var(--bg);border-radius:3px;padding:3px 8px}
+.pt .rf{font-size:13px;background:color-mix(in srgb,var(--cu) 16%,var(--s2));border-radius:3px;padding:3px 8px}
+.pt .ln{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px}.pt .ln i{height:9px;border-radius:1px;background:var(--cu)}
+.pt .un{display:flex;flex-wrap:wrap;gap:4px}.pt .un i{font-style:normal;font-size:13px;padding:2px 6px;border-radius:3px;background:var(--s1);border:1px solid var(--ln)}
+.l1b{margin-top:8px;background:color-mix(in srgb,var(--te) 26%,var(--s2));border:1px solid var(--te)}
+.a2{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:12px}
+.wl{display:grid;gap:3px;font-size:13px;align-content:start}
+.wl div{display:flex;justify-content:space-between;gap:6px;padding:3px 8px;border-radius:3px;background:var(--s2);border:1px solid var(--ln)}
+.wl div span{color:var(--mut)}
+.wl .wt{background:color-mix(in srgb,var(--te) 22%,var(--s2));border-color:transparent}
+.wl .go{background:var(--cu);color:var(--on);border-color:var(--cu)}.wl .go span{color:var(--on)}
+.ci{font:600 15px "IBM Plex Mono",monospace;padding:10px 12px;border-radius:4px;background:var(--ink);color:var(--bg);margin-bottom:10px}
+.ci span{display:block;font:400 13px var(--sans);opacity:.85;margin-top:2px}
+.lg{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.lg button{border:1px solid var(--ln);background:var(--s2);border-radius:3px;padding:4px 0;font:13px/1.25 "IBM Plex Mono",monospace;text-align:center;min-height:36px}
+.lg button b{display:block;color:var(--cu);font-weight:600}
+.lg button:hover,.lg button:focus-visible{border-color:var(--ink)}
+.rg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 14px}
+.rg div{font:13px "IBM Plex Mono",monospace;padding:6px 8px;border-radius:3px;background:color-mix(in srgb,var(--cu) 14%,var(--s2));border:1px solid var(--ln)}.rg div span{color:var(--mut)}
+.acc{display:grid;gap:6px;font-size:14px}
+.acc div{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:6px;padding:6px 10px;border-radius:4px;background:var(--s2);border:1px solid var(--ln)}
+.acc .y b{color:var(--te)}.acc .n{opacity:.7}.acc .n b{color:var(--rd)}
+.side h3{margin-top:0}.apg{margin-top:14px;padding:10px 14px;border-radius:4px;background:var(--s1);font-size:15px}.apg b{display:block;font-size:13px;color:var(--mut);font-weight:500;margin-bottom:2px}
+.mp{display:grid;gap:6px}
+.mh{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);gap:6px;font-size:13px;color:var(--mut);margin-bottom:2px}
+.mr{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);gap:6px;align-items:stretch;border:0;background:none;padding:0;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.mr>span{padding:8px 12px;border-radius:4px;background:var(--s2);border:1px solid var(--ln);font-size:14px;line-height:1.4}.mr>span b{display:block;font-size:15px}
+.mr i{display:grid;place-items:center;color:var(--mut);font-style:normal}
+.mr.on>span{border-color:var(--cu);background:color-mix(in srgb,var(--cu) 10%,var(--s2))}
+.ml{display:grid;gap:6px}
+.ml div{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) max-content;gap:10px;align-items:center;font-size:14px;padding:6px 10px;border-radius:4px;border:1px solid transparent}
+.ml div.on{border-color:var(--te);background:color-mix(in srgb,var(--te) 8%,var(--s2))}
+.ml s{text-decoration:none;display:block;height:12px;border-radius:2px;background:var(--te)}
+.ml em{font-style:normal;color:var(--mut);white-space:nowrap;font-family:"IBM Plex Mono",monospace;font-size:13px}
+.ml small{display:block;color:var(--mut);font-size:13px}
+.ins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.ins label{display:block;font-size:13px;color:var(--mut)}.ins input{width:100%;margin-top:4px}
+.pk{display:flex;flex-wrap:wrap;gap:3px;margin-top:8px}.pk i{width:12px;height:12px;border-radius:2px;background:var(--te);display:block}.pk i.w{background:color-mix(in srgb,var(--te) 30%,var(--s2))}
+.pg{display:inline-grid;gap:5px;padding:2px}
+.pb{display:grid;gap:1px;border-radius:3px;padding:2px;background:var(--c)}
+.pc{width:var(--cs,18px);height:var(--cs,18px);border-radius:2px;border:0;padding:0;cursor:pointer;background:color-mix(in srgb,var(--c) 45%,var(--s2))}
+.pc.off{background:repeating-linear-gradient(45deg,var(--s2) 0 3px,color-mix(in srgb,var(--c) 35%,var(--s2)) 3px 6px)}
+.pc.sel{outline:3px solid var(--ink);outline-offset:1px;position:relative;z-index:1}
+.ro{font:13.5px/1.75 "IBM Plex Mono",monospace;margin-top:14px;white-space:pre-wrap}.ro b{color:var(--cu)}
+.wv{display:grid;gap:3px;margin-top:12px}
+.wr{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.wc{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(18px,1fr);gap:3px}
+.wc i{height:20px;border-radius:2px;background:var(--cu);font:600 11px/20px "IBM Plex Mono",monospace;color:var(--on);text-align:center;font-style:normal;overflow:hidden}
+.wc i.e{background:repeating-linear-gradient(45deg,transparent 0 4px,var(--off) 4px 8px)}
+.wc i.l{background:var(--te)}.wr.sep{margin-top:4px}
+#rF,#bF{min-height:320px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.hsm,.an{grid-template-columns:minmax(0,1fr)}#tlF{min-height:240px}}
+@media(max-width:600px){.pg{--cs:12px;gap:3px}.pts{grid-template-columns:minmax(0,1fr)}.a2{grid-template-columns:minmax(0,1fr)}.wl{grid-template-columns:repeat(2,minmax(0,1fr))}.lg{grid-template-columns:repeat(4,minmax(0,1fr))}.ml div{grid-template-columns:minmax(0,1fr) max-content}.ml s{grid-column:1/-1;grid-row:2}.ins{grid-template-columns:minmax(0,1fr)}.smg{gap:2px}.bus span{font-size:13px}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 1</div>
+<h1>A thousand slow workers that do not wait for each other</h1>
+<p class="lead">A GPU does not run one task faster than a CPU. It keeps tens of thousands of threads in flight, and while some wait for memory, others compute. Below is one multiprocessor's scheduler, cycle by cycle: each row is a warp of 32 threads, each column a clock cycle. Move the sliders and watch the top strip fill.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="hsm">
+    <div>
+      <div class="tlh">
+        <div><span class="big" id="uB">—</span><span class="m">of cycles the scheduler issues an instruction</span> <span class="tag mod">model</span></div>
+        <div class="m" style="font-size:14px;text-align:right">by formula: <b class="num" id="uF" style="color:var(--ink)">—</b><br>warps needed for 100%: <b class="num" id="uN" style="color:var(--ink)">—</b></div>
+      </div>
+      <div class="lbl">The SM's scheduler: one instruction per cycle</div>
+      <div class="lane"><canvas id="cvS" role="img" aria-label="Cycles in which the scheduler issues an instruction"></canvas></div>
+      <div class="lbl">Warps on this SM, top to bottom; time from left to right</div>
+      <div class="fig" id="tlF"><canvas id="cvW" role="img" aria-label="Timeline of the warps: computing, issuing a load, waiting for memory"></canvas></div>
+      <div class="axr"><span id="tl0"></span><span id="tlT"></span></div>
+      <div class="key"><span><i style="background:var(--cu)"></i>computes</span><span><i style="background:var(--ink)"></i>issues a load</span><span><i style="background:color-mix(in srgb,var(--te) 35%,var(--s2))"></i>waits for memory</span><span><i style="background:var(--off)"></i>ready, but another warp has the slot</span></div>
+    </div>
+    <div>
+      <div class="sl">
+        <div><label for="hW"><span>Warps on the SM</span><b id="vW"></b></label><input type="range" id="hW" min="1" max="32" value="8"></div>
+        <div><label for="hL"><span>Memory latency, cycles</span><b id="vL"></b></label><input type="range" id="hL" min="40" max="800" step="10" value="400"></div>
+        <div><label for="hC"><span>Arithmetic per load</span><b id="vC"></b></label><input type="range" id="hC" min="1" max="64" value="16"></div>
+      </div>
+      <p style="margin-top:16px">While a warp waits for its data, its next instruction cannot run. But the registers of every warp live on the SM, so in that same cycle the scheduler can take another warp that is ready.</p>
+      <p>With one warp the scheduler stands idle most of the time. Add warps: while the first waits, the others work, and the gaps in the top strip close. 32 is the most an SM of the RTX 2080 Ti can hold.</p>
+      <p class="cap">The model is simplified: one scheduler for the whole SM, where a real Turing SM has four, each with up to 8 warps. The point is the same: latency is not shortened, it is hidden.</p>
+    </div>
+  </div>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="first">Before reading on: how long does a tiny kernel take?</h2>
+<p>Here is the simplest useful kernel: <code>y = a·x + y</code> over <code>n</code> elements, one thread per element. The course ran it on an RTX 2080 Ti for <code>n</code> from 1024 up to 67 million, 256 threads per block.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+}</code></pre></div>
+</div>
+<div class="co predict" id="p-launch" data-right="c">
+  <div class="h">Predict</div>
+  <p>The array grows 64 times, from 1024 to 65,536 elements. The kernel time:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>grows about 64 times: 64 times the work</button>
+    <button class="btn" data-o="b"><b>B</b>grows about 8 times: the GPU runs many elements at once, but not all</button>
+    <button class="btn" data-o="c"><b>C</b>stays about the same</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> 65,536 threads are 256 blocks: fewer than 4 per SM on a GPU with 68 SMs. The GPU is nowhere near busy, and the time is what any launch costs: the command reaches the GPU, blocks are handed out, the last one finishes. In the record the larger launch takes <span id="pX">—</span> times as long as the smaller one. <span class="tag rec">recorded</span></p>
+  <div class="kv" id="pA"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="anatomy-sec">
+<div class="w">
+<h2 id="anatomy">What a GPU is built from</h2>
+<p>Zoom in from the whole card to one thread: click the parts of the picture or the steps above it. The numbers are for the RTX 2080 Ti (Turing), the GPU on which this course's programs were recorded, from the vendor's documentation.</p>
+<div class="an">
+  <div>
+    <div id="aC"></div>
+    <div class="dg" id="aD"></div>
+  </div>
+  <div class="side panel" id="aS" aria-live="polite"></div>
+</div>
+<div class="g2" style="margin-top:32px">
+  <div>
+    <h3>Two hierarchies: the program and the hardware</h3>
+    <div class="mh"><span>In the program</span><span></span><span>In the GPU</span></div>
+    <div class="mp" id="aM"></div>
+  </div>
+  <div>
+    <h3>The memory ladder: the closer to the thread, the smaller and faster</h3>
+    <div class="ml" id="aL"></div>
+    <p class="cap">Sizes for the RTX 2080 Ti from vendor documentation; bar length is size on a log scale. Latencies are orders of magnitude from published microbenchmarks, not measured here. The registers of all 68 SMs together, 17 MB, are three times the L2 cache.</p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band" id="two-sec">
+<div class="w g2">
+  <div>
+    <h2 id="two">Two strategies against slow memory</h2>
+    <p>For both a CPU and a GPU, memory is two orders of magnitude slower than arithmetic. The difference is what each does about it.</p>
+    <p><b>A CPU shortens latency.</b> Large caches, branch prediction, out-of-order execution: most of the die is spent so that one thread does not wait. There are few threads, tens at most.</p>
+    <p><b>A GPU hides latency.</b> It has almost no cache per thread and no prediction; each thread is simple and slow. But there are hundreds of thousands of them, and the die is spent on arithmetic lanes and on registers that hold all those threads at once. Switching between warps is free, because each warp's state is always in its registers.</p>
+    <p>Hence the first rule of GPU programming: give it enough independent work. With too few threads a GPU is slower than a CPU.</p>
+  </div>
+  <div>
+    <p>If you know CPUs, compare a GPU with AVX vector instructions rather than with multithreading. One difference matters: on a CPU you write code for the whole vector (<code>_mm256_add_ps</code>); on a GPU you write it for one element, as if it were a separate thread, and the hardware gathers 32 such threads into one vector instruction. This illusion is called <b>SIMT</b>, single instruction, multiple threads.</p>
+    <table class="stack">
+      <thead><tr><th>On a CPU</th><th>On a GPU</th></tr></thead>
+      <tbody>
+        <tr><td data-l="On a CPU">a core</td><td data-l="On a GPU">an SM</td></tr>
+        <tr><td data-l="On a CPU">a hardware thread (Hyper-Threading)</td><td data-l="On a GPU">a warp; but an SM holds 32 of them, not 2</td></tr>
+        <tr><td data-l="On a CPU">an AVX instruction on 8 to 16 numbers</td><td data-l="On a GPU">a warp instruction on 32 threads</td></tr>
+        <tr><td data-l="On a CPU">one element of a vector</td><td data-l="On a GPU">a thread</td></tr>
+        <tr><td data-l="On a CPU">a lane of the vector unit</td><td data-l="On a GPU">a lane, the "CUDA core"</td></tr>
+        <tr><td data-l="On a CPU">OS threads, pthreads</td><td data-l="On a GPU">no direct counterpart; the nearest are blocks, which run independently</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="little-sec">
+<div class="w g2">
+  <div>
+    <h2 id="little">Little's law: how much must be in flight</h2>
+    <p>Why tens of thousands of threads? Memory is like a pipe. Its width is the bandwidth, its length the latency. To keep the pipe full, this much must be in it at any moment:</p>
+<pre>bytes in flight = bandwidth × latency</pre>
+    <p>This is Little's law from queueing theory. One warp asks for 32 × 4 = 128 bytes per load. Divide the bytes in flight by 128 and by the number of SMs, and you get how many warp loads each SM must keep waiting at once.</p>
+    <p>If an SM needs more loads than it holds warps, each warp must keep several independent loads in flight. This is instruction-level parallelism, and compilers get it by unrolling loops.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl"><span class="tag mod">model</span> vendor bandwidth and SM count; latency is an assumption you can change</div>
+    <div id="lP"></div>
+    <div class="ins">
+      <div><label for="lB">Memory, GB/s</label><input id="lB" type="number" min="10" max="20000" step="10" inputmode="decimal"></div>
+      <div><label for="lL">Latency, ns</label><input id="lL" type="number" min="50" max="3000" step="10" inputmode="decimal"></div>
+      <div><label for="lS">SMs</label><input id="lS" type="number" min="1" max="400" step="1" inputmode="numeric"></div>
+    </div>
+    <div class="kv" id="lK"></div>
+    <div class="lbl" style="margin-top:16px" id="lPkL"></div>
+    <div class="pk" id="lPk"></div>
+    <p class="cap" id="lT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="grid-sec">
+<div class="w g2">
+  <div>
+    <h2 id="grid">Grid, blocks, threads: handing out the work</h2>
+    <p>A GPU program is a <b>kernel</b>: a function launched on thousands of threads at once. Each thread knows its number and uses it to decide which element to compute.</p>
+    <p>Threads are grouped into <b>blocks</b>, blocks into a <b>grid</b>. A block lives on one SM whole: its threads can exchange data through shared memory and wait for each other at a barrier. Different blocks are independent and may run in any order.</p>
+    <p>The example adds two 20 × 12 matrices. Choose a block size and click any cell to see how its thread computes its coordinates. Hatched threads are surplus: 20 and 12 do not divide by the block size, and the check <code>if (x &lt; W &amp;&amp; y &lt; H)</code> switches them off.</p>
+    <p>Inside a block, threads are cut into warps of 32 in order. A block of 16 threads leaves half a warp idle. Switch the colouring to warps and look at the 4 × 4 block.</p>
+    <div class="lbl" style="margin-top:18px">The code of this kernel</div>
+    <div id="gL" style="margin-bottom:8px"></div>
+    <pre id="gCode"></pre>
+  </div>
+  <div class="panel">
+    <div class="lbl">Block size (blockDim)</div><div id="gB"></div>
+    <div class="lbl" style="margin-top:12px">Colour</div><div id="gM"></div>
+    <div class="scroll" style="margin-top:14px"><div class="pg" id="gG"></div></div>
+    <div class="kv" id="gK" style="margin-top:14px"></div>
+    <pre class="ro" id="gR"></pre>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="waves-sec">
+<div class="w g2">
+  <div>
+    <h2 id="waves">Waves: how blocks are seated on SMs</h2>
+    <p>The blocks of a grid are handed out to SMs. Several blocks fit on one SM at once: how many depends on the registers and shared memory each asks for, and on hardware limits. A Turing SM holds at most 16 blocks and 1024 threads. This limit is called <b>occupancy</b>; chapter 5 returns to it.</p>
+    <p>When every slot is taken, the remaining blocks wait. If all blocks take the same time, they pass in <b>waves</b>. The last wave is often partial, and some SMs stand idle during it.</p>
+    <p>An example on the real card: a 1024 × 1024 matrix multiply with 128 × 128 tiles gives only 64 blocks, so 4 of the 68 SMs idle for the whole kernel; on a GPU with 132 SMs more than half would. Libraries therefore pick smaller tiles for such sizes, or split the work along the inner dimension too (split-K). This is a decision a compiler makes, not only a programmer.</p>
+  </div>
+  <div class="panel">
+    <div class="row" style="gap:14px 22px;align-items:flex-start">
+      <div><div class="lbl">SMs</div><div id="wS"></div></div>
+      <div><div class="lbl">Blocks per SM at once</div><div id="wR"></div></div>
+    </div>
+    <label class="lbl" for="wN" style="margin-top:12px;display:flex;justify-content:space-between"><span>Blocks in the grid</span><b id="wNv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="wN" min="1" max="96" value="20">
+    <div class="kv" id="wK" style="margin-top:8px"></div>
+    <div class="scroll"><div class="wv" id="wV"></div></div>
+    <p class="cap">A column is one wave. Teal blocks are the last wave; hatching marks idle slots.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Recorded: saxpy on an RTX 2080 Ti</h2>
+    <p>The kernel from the prediction, timed for <code>n</code> from 1024 to 67 million elements with 256 threads per block, then at the largest <code>n</code> with blocks of 32 to 1024 threads. Bandwidth counts 12 bytes per element: two 4-byte reads and one write.</p>
+    <p>The record shows the two halves of this chapter. Up to <span id="rFlat">—</span> elements (<span id="rFlatB">—</span> blocks) the time stays at the launch floor of about <span id="rFloor">—</span> µs: the GPU has too few threads to fill the pipe, and more work is free. From about <span id="rKnee">—</span> elements on, the bandwidth is within 80% of the best, which is <span id="rPct">—</span>% of the vendor peak; from there a larger array only takes longer.</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8,18-28</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+}
+    std::<span class="f">printf</span>(<span class="s">&quot;table\tsize\nn\tms\tgbps\n&quot;</span>);
+    <span class="k">for</span> (<span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">10</span>; n &lt;= NMAX; n &lt;&lt;= <span class="n">2</span>) {
+        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + <span class="n">255</span>) / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
+        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.5f\t%.1f\n&quot;</span>, n, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+    }
+    std::<span class="f">printf</span>(<span class="s">&quot;table\tblock\nblock\tms\tgbps\n&quot;</span>);
+    <span class="k">for</span> (<span class="t">int</span> b = <span class="n">32</span>; b &lt;= <span class="n">1024</span>; b &lt;&lt;= <span class="n">1</span>) {
+        <span class="t">int</span> n = NMAX;
+        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + b - <span class="n">1</span>) / b, b&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
+        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, b, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+    }</code></pre></div>
+    <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/01-workers_saxpy.tsv">raw record: 01-workers_saxpy.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	size
+n	ms	gbps
+1024	0.00432	2.8
+4096	0.00438	11.2
+16384	0.00429	45.9
+65536	0.00442	178.1
+262144	0.00640	491.5
+1048576	0.02739	459.4
+4194304	0.09469	531.6
+16777216	0.36454	552.3
+67108864	1.44384	557.8
+table	block
+block	ms	gbps
+32	2.0481	393.2
+64	1.4455	557.1
+128	1.4459	557.0
+256	1.4455	557.1
+512	1.4729	546.7
+1024	1.4729	546.8</code></pre></div>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="rL"></div>
+      <div class="fig" id="rF"><svg id="rC" role="img" aria-label="saxpy bandwidth against the number of elements"></svg></div>
+      <div class="kv" id="rK" style="margin-top:12px"></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="lbl" id="rBL"></div>
+      <div id="rB"></div>
+      <p class="cap" id="rBT"></p>
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Live: how your GPU hides latency</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>The page runs a real kernel on your GPU through WebGPU: <code>c[i] = a[i] + b[i]</code> over millions of numbers. There is almost no arithmetic, so the speed shows how many gigabytes per second the GPU moves through memory: 12 bytes per element.</p>
+    <p><b>Experiment 1, the number of threads.</b> The same kernel on 256, 512, 1024… threads; each walks the array with a stride equal to the number of threads. While threads are few, speed grows in proportion: Little's law at work. Then it hits the memory ceiling.</p>
+    <p><b>Experiment 2, the problem size.</b> A full grid, arrays from 4 thousand numbers to millions. On small arrays the launch eats everything, as in the record above.</p>
+    <div id="bE" style="margin-top:14px"></div>
+    <div class="row" style="margin-top:10px"><div id="bZ"></div><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span>, stride: <span class="t">u32</span> }
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; a: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; b: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">3</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+    <span class="k">var</span> i = g.x;                  <span class="c">// this thread&#x27;s number</span>
+    <span class="k">loop</span> {
+        <span class="k">if</span> (i &gt;= p.n) { <span class="k">break</span>; }
+        c[i] = a[i] + b[i];       <span class="c">// read 8 bytes, write 4</span>
+        i += p.stride;            <span class="c">// stride = threads in the grid</span>
+    }
+}</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div class="fig" id="bF"><svg id="bC" role="img" aria-label="Bandwidth chart"></svg></div>
+    <div class="kv" id="bKV" style="margin-top:12px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">What a compiler decides here</h2>
+    <p>Everything you touched on this page is a parameter someone has to choose: the block size, the grid size, masks for the ragged edges, how many warps per block, how many independent loads to keep in flight.</p>
+    <p>In CUDA the programmer chooses. In Triton the programmer writes a program for one block of data, and the compiler lays it out over threads and warps itself (the <code>num_warps</code> parameter) and unrolls loops. TorchInductor, on top of Triton, also searches block sizes by autotuning. In MLIR the same choices are made when <code>scf.parallel</code> loops are mapped to GPU blocks and threads.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>A model calls saxpy on a vector of 4096 elements with 256-thread blocks, a thousand times in a row. How many of the 68 SMs have work, and what would make the thousand calls faster?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>4096 / 256 = 16 blocks, so 16 SMs get one block each and 52 stand idle. But a better block size will not help: the record shows that at this size the time is the launch floor, not the work. What helps is fewer launches with more work each: fuse the thousand calls, or the operations around them, into one kernel. Chapter 8 is about exactly that.</p></details>
+    </div>
+    <p>Next: what a warp does when its 32 threads want different things. <a href="warp.html">Chapter 2, Inside a warp</a>.</p>
+  </div>
+  <div>
+    <h3 style="margin-top:0">The same things under three names</h3>
+    <table class="stack">
+      <thead><tr><th>CUDA</th><th>WebGPU (WGSL)</th><th>Triton</th><th>What it is</th></tr></thead>
+      <tbody>
+        <tr><td data-l="CUDA">kernel, <code>__global__</code></td><td data-l="WGSL">compute shader, <code>@compute</code></td><td data-l="Triton"><code>@triton.jit</code></td><td data-l="What it is">a function launched on thousands of threads</td></tr>
+        <tr><td data-l="CUDA">thread</td><td data-l="WGSL">invocation</td><td data-l="Triton">the compiler decides</td><td data-l="What it is">one executor with its own registers</td></tr>
+        <tr><td data-l="CUDA">warp, 32 threads</td><td data-l="WGSL">subgroup: 32 on NVIDIA and Apple, 32 or 64 on AMD, 8 to 32 on Intel</td><td data-l="Triton"><code>num_warps</code> per program</td><td data-l="What it is">threads that execute one instruction together</td></tr>
+        <tr><td data-l="CUDA">block, <code>blockIdx</code>, <code>blockDim</code></td><td data-l="WGSL">workgroup, <code>workgroup_id</code>, <code>@workgroup_size</code></td><td data-l="Triton">program, <code>tl.program_id</code></td><td data-l="What it is">threads on one SM with shared memory and a barrier</td></tr>
+        <tr><td data-l="CUDA">grid, <code>&lt;&lt;&lt;grid, block&gt;&gt;&gt;</code></td><td data-l="WGSL"><code>dispatchWorkgroups(x, y, z)</code></td><td data-l="Triton"><code>kernel[grid](…)</code></td><td data-l="What it is">all blocks of one launch</td></tr>
+        <tr><td data-l="CUDA"><code>__shared__</code></td><td data-l="WGSL"><code>var&lt;workgroup&gt;</code></td><td data-l="Triton">the compiler decides</td><td data-l="What it is">the block's shared memory, chapter 4</td></tr>
+        <tr><td data-l="CUDA"><code>__syncthreads()</code></td><td data-l="WGSL"><code>workgroupBarrier()</code></td><td data-l="Triton">the compiler decides</td><td data-l="What it is">a barrier: all threads of the block wait for each other</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="index.html"><span>Previous</span>Overview</a><a class="nx" href="warp.html"><span>Next</span>Inside a warp</a></div></nav>
+<footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. Written with AI assistance and checked against the recorded runs. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "recorded on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "ai": "Written with AI assistance and checked against the recorded runs.", "repo": "Source, programs and runs"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="data.js"></script>
+<script src="js/common.js"></script>
+<script src="js/workers.js"></script>
+</body>
+</html>

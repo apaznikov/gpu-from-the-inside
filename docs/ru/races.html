@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Гонки данных на GPU · GPU изнутри</title>
+<meta name="description" content="Восемь видов гонок данных на видеокарте с кодом, временной диаграммой и исправлением; потерянные обновления; записанный прогон счётчика с гонкой и разворота блока; как гонки находят compute-sanitizer racecheck и статические верификаторы и какие приёмы их исключают.">
+<link rel="alternate" hreflang="en" href="../races.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class="on"></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../races.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</a><a href="#order">Что упорядочивает обращения и почему гонка — неопределённое поведение</a><a href="#lost">Потерянные обновления: почему варп делает только хуже</a><a href="#recorded">Записано: счётчик с гонкой и разворот блока</a><a href="#detector">Как работает динамический детектор</a><a href="#static">Статический анализ: доказать, что гонки нет</a><a href="#tools">Инструменты</a><a href="#live">Вживую: гонка на вашей видеокарте</a><a href="#fight">Исключить гонки: приёмы, которые убирают целый вид</a><a href="#compiler">Компиляторы: барьеры, которые не пишешь, и проверки, которые не выполняешь</a></div></nav>
+<main id="main">
+
+<style>
+.zt{margin-bottom:14px}.zt .btn{min-height:40px;font-size:14px}
+.zg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
+.cl{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
+.cl div{padding:0 12px;white-space:pre;border-left:4px solid transparent}
+.cl div.a{border-left-color:var(--cu);background:color-mix(in srgb,var(--cu) 12%,transparent)}
+.cl div.s{border-left-color:var(--te);background:color-mix(in srgb,var(--te) 10%,transparent)}
+.cl div.c{color:var(--mut)}
+#zF{min-height:230px}@media(max-width:600px){#zF{min-height:252px}}
+.who{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.who span{font-size:13px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--ln)}
+.who span.y{border-color:var(--te)}.who span.y::before{content:"✓ ";color:var(--te);font-weight:700}
+.who span.n{color:var(--mut)}.who span.n::before{content:"✗ "}
+.who span.q{border-style:dashed;color:var(--mut)}.who span.q::before{content:"? "}
+.zh{font-size:13px;font-weight:600;color:var(--mut);margin:14px 0 4px}
+.gl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}.gl div{border-top:2px solid var(--te);padding-top:8px;font-size:14px;color:var(--mut);line-height:1.45}.gl b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.tm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}.tm div{padding:12px 14px;border-radius:6px;background:var(--s2);border:1px solid var(--ln);font-size:14.5px;color:var(--mut);line-height:1.5}.tm b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.mm td:first-child{font-weight:600;white-space:nowrap}.mm code{overflow-wrap:anywhere}
+.sl{display:grid;gap:12px}.sl label{display:flex;justify-content:space-between;margin:0}
+#lF{min-height:260px}
+.dt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.6vw,30px);align-items:start}
+.ev{display:grid;gap:4px;max-height:420px;overflow-y:auto}
+.ev div{display:grid;grid-template-columns:5.8em minmax(0,1fr) auto;gap:8px;padding:5px 10px;border-radius:4px;font:13px "IBM Plex Mono",monospace;background:var(--s2);border:1px solid var(--ln)}
+.ev div.cur{outline:2px solid var(--ink)}.ev div.fut{opacity:.45}.ev div.bar{background:color-mix(in srgb,var(--te) 14%,var(--s2));border-color:var(--te)}
+.ev div.race{background:color-mix(in srgb,var(--cu) 16%,var(--s2));border-color:var(--cu)}
+.ev em{font-style:normal;color:var(--cu);font-weight:600;font-family:var(--sans)}
+.sh{font:13.5px "IBM Plex Mono",monospace}.sh td,.sh th{padding:7px 6px}.sh tr.hit td{background:color-mix(in srgb,var(--cu) 12%,transparent)}
+.cost .br{grid-template-columns:minmax(0,13em) minmax(0,1fr) minmax(0,5em)}
+.st4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:18px}
+.st4 button{display:grid;gap:2px;text-align:left;padding:10px 12px;min-height:44px;border-radius:6px 6px 0 0;border:1px solid var(--ln);border-bottom:0;background:var(--s1);color:var(--ink);cursor:pointer;font:600 14px var(--sans);line-height:1.25}
+.alt .st4 button{background:var(--bg)}
+.st4 button span{font-weight:400;font-size:13px;color:var(--mut)}
+.st4 button.on{background:var(--s2);box-shadow:inset 0 3px 0 var(--cu)}
+.stb{border:1px solid var(--ln);border-radius:0 0 6px 6px;background:var(--s2);padding:clamp(14px,2vw,22px)}
+.aw{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
+.aw .cl{margin:10px 0}.aw .btn{min-height:40px;font-size:13.5px}.mono .btn{font-family:"IBM Plex Mono",monospace}
+.vd{font-size:15px;padding:12px 14px;border-radius:6px;margin-top:12px}
+.vd.ok{background:color-mix(in srgb,var(--te) 12%,var(--s2));border:1px solid var(--te)}.vd.bad{background:color-mix(in srgb,var(--cu) 12%,var(--s2));border:1px solid var(--cu)}.vd.test{background:color-mix(in srgb,var(--au) 12%,var(--s2));border:1px solid var(--au)}.vd.unk{background:var(--s1);border:1px dashed var(--mut)}
+.lim{margin-top:14px;font-size:14px;color:var(--mut);border-top:1px solid var(--ln);padding-top:10px}.lim b{color:var(--ink)}
+.im{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:1px;margin-top:10px}.im i{height:12px;border-radius:1px;background:var(--off)}.im i.u{background:var(--te)}.im i.x{background:var(--cu)}
+.tw2{display:grid;gap:8px;margin-top:6px}.tw2>div{display:grid;grid-template-columns:8em minmax(0,1fr);gap:10px;align-items:center}
+.acc{display:flex;flex-wrap:wrap;gap:6px}.acc span{font:13px "IBM Plex Mono",monospace;padding:5px 9px;border-radius:4px;background:var(--s1);border:1px solid var(--ln)}.acc span.hit{background:color-mix(in srgb,var(--cu) 16%,var(--s2));border-color:var(--cu)}
+.fm{font:14px/1.7 "IBM Plex Mono",monospace;padding:10px 12px;border-radius:6px;background:var(--code);border:1px solid var(--ln);margin-top:10px;overflow-x:auto;white-space:pre-wrap}
+.sli{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}.sli b{font-variant-numeric:tabular-nums;text-align:right}
+.ph{display:grid;gap:4px;font:13.5px/1.6 "IBM Plex Mono",monospace}
+.ph div{padding:4px 10px;border-radius:4px;border-left:5px solid var(--c);background:color-mix(in srgb,var(--c) 9%,var(--s2));white-space:pre;overflow-x:auto}
+.ph label{display:flex;align-items:center;gap:8px;padding:2px 10px;min-height:40px;color:var(--te);cursor:pointer}
+.ph label input{width:20px;height:20px;accent-color:var(--te)}.ph label.off{color:var(--mut);text-decoration:line-through}
+.pv{display:grid;gap:8px;margin-top:6px}.pv div{padding:10px 12px;border-radius:6px;border:1px solid var(--ln);border-left:5px solid var(--c);font-size:14.5px}.pv b{display:block}
+.mrow{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:4px}
+.cells{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px}
+.cells i{height:20px;border-radius:2px;background:var(--off);font:600 10px/20px "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--on);overflow:hidden}
+.cells i.al{background:var(--s1);outline:1px solid var(--ln);color:var(--mut)}.cells i.cR{background:var(--te)}.cells i.cW{background:var(--cu)}.cells i.cB{background:repeating-linear-gradient(45deg,var(--te) 0 4px,var(--cu) 4px 8px)}
+.tt td:first-child{font-weight:600}.tt tr.grp td{background:var(--s2);font-weight:600;font-size:13px;color:var(--mut)}
+.pp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pp .panel h3{font-size:16px;margin-top:0}.pp .panel p{font-size:14.5px}.pp pre{font-size:13px}
+.lk{font:13.5px/1.8 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
+.lk button{display:grid;grid-template-columns:max-content minmax(5em,1fr);gap:12px;width:100%;min-width:max-content;padding:0 12px;white-space:pre;cursor:pointer;border:0;border-left:4px solid transparent;background:none;color:var(--ink);font:inherit;text-align:left}
+.lk button span:last-child{font:600 13px var(--sans);text-align:right;color:var(--te)}.lk button.chk span:last-child{color:var(--cu)}
+.lk button.on{background:color-mix(in srgb,var(--ink) 8%,transparent);border-left-color:var(--ink)}
+.flow{display:grid;gap:8px;margin-top:14px}#vKV{grid-template-columns:repeat(2,minmax(0,1fr))}#vKV b,#pK b{font-size:clamp(22px,2.4vw,30px)}.flow div{padding:10px 12px;border-radius:6px;background:var(--s2);border:1px solid var(--ln);font-size:14px}.flow b{display:block}
+.src{columns:2;column-gap:32px;font-size:14px;padding-left:18px}.src li{margin-bottom:6px;break-inside:avoid}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:1000px){.st4{grid-template-columns:repeat(2,minmax(0,1fr))}.st4 button{border-radius:6px;border-bottom:1px solid var(--ln)}.stb{border-radius:6px;margin-top:8px}}
+@media(max-width:900px){.zg,.dt,.aw,.pp{grid-template-columns:minmax(0,1fr)}.zg .zc{order:2}.gl{grid-template-columns:repeat(2,minmax(0,1fr))}.tm{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.src{columns:1}}
+@media(max-width:560px){.gl{grid-template-columns:minmax(0,1fr)}.cells i{font-size:0}.tw2>div{grid-template-columns:minmax(0,1fr)}.ev div{grid-template-columns:5.8em minmax(0,1fr)}.ev div em{grid-column:1/-1}.cost .br{grid-template-columns:minmax(0,8em) minmax(0,1fr) minmax(0,4em)}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 13</div>
+<h1>Гонки данных на GPU: барьеры, атомарные операции и детектор гонок</h1>
+<p class="lead">Гонка данных — это два обращения к одному адресу из разных потоков, хотя бы одно из них запись, и ничто не упорядочивает их между собой. Определение то же, что на процессоре. На видеокарте у порядка свои источники: барьер блока, конец ядра, атомарные операции и барьеры памяти с областью видимости, события между потоками CUDA. Поэтому гонки бывают нескольких видов. Ниже восемь из них, у каждого свой код, временная диаграмма, исправление и инструменты, которые его ловят.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="zt" id="zT"></div>
+  <div class="zg">
+    <div class="zc">
+      <div class="lbl" id="zW"></div>
+      <div class="cl" id="zC"></div>
+      <div class="zh">Исправление</div>
+      <pre id="zX" data-hl="cuda"></pre>
+    </div>
+    <div>
+      <div class="fig" id="zF"><svg id="zS" role="img" aria-label="Временная диаграмма гонки"></svg></div>
+      <p id="zE" style="font-size:15px"></p>
+      <div class="zh">Кто это поймает</div>
+      <div class="who" id="zY"></div>
+    </div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w g2">
+<div>
+<h2 id="predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</h2>
+<p>Самая маленькая программа с гонкой. Сетка из 4096 блоков по 256 потоков, всего 1 048 576 потоков, и каждый прибавляет 1 к одному и тому же целому в глобальной памяти обычным <code>+=</code>. Счётчик начинается с 0.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</code></pre></div>
+<p>Второе ядро делает то же через <code>atomicAdd</code>: чтение, сложение и запись становятся одной неделимой операцией в системе памяти.</p>
+</div>
+<div class="co predict" id="p-count" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>После <code>count_plain</code> в счётчике:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>1 048 576 или очень близко: столкновения редки</button>
+    <button class="btn" data-o="b"><b>B</b>около 32 768: каждый варп из 32 теряет все прибавления, кроме одного</button>
+    <button class="btn" data-o="c"><b>C</b>несколько десятков: теряется почти каждое прибавление</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Одновременно в работе тысячи варпов, а чтение из глобальной памяти занимает сотни тактов. Почти все они читают одно и то же старое значение, прежде чем хоть одна запись дойдёт, и последние записи затирают друг друга. Пять записанных прогонов:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="order-sec">
+<div class="w">
+<h2 id="order">Что упорядочивает обращения и почему гонка — неопределённое поведение</h2>
+<div class="g2">
+  <div>
+    <p>Модель памяти CUDA C++ и лежащая под ней модель PTX устроены как в C++: программа без гонок ведёт себя так, будто все её обращения шли в одном порядке; программе с гонкой не обещано ничего. Это не теоретическая оговорка. Компилятор вправе держать значение в регистре и больше его не читать, поэтому <code>while (flag == 0) {}</code> по обычной переменной может стать бесконечным циклом. Он вправе переставить запись данных и запись флага. «Безобидная» гонка, в которой все потоки пишут одно и то же значение, тоже не определена.</p>
+    <p>Главное отличие от процессора — <b>область видимости</b>. Она есть у атомарной операции и барьера памяти в CUDA: блок, кластер, видеокарта или вся система вместе с хостом. Синхронизация с областью «блок» ничего не упорядочивает между разными блоками. Модели такого рода называют heterogeneous-race-free. Гонка из-за слишком узкой области — отдельный вид, пятый в каталоге выше.</p>
+  </div>
+  <div class="scroll"><table class="mm stack">
+    <thead><tr><th>Что упорядочивает</th><th>Между кем</th><th>Пример</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Что упорядочивает">Барьер блока</td><td data-l="Между кем">потоки одного блока</td><td data-l="Пример"><code>__syncthreads()</code>, <code>workgroupBarrier()</code></td></tr>
+      <tr><td data-l="Что упорядочивает">Барьер варпа</td><td data-l="Между кем">потоки одного варпа</td><td data-l="Пример"><code>__syncwarp()</code>, операции <code>*_sync</code></td></tr>
+      <tr><td data-l="Что упорядочивает">Атомарные операции и барьеры памяти</td><td data-l="Между кем">в пределах своей области</td><td data-l="Пример"><code>cuda::atomic_ref&lt;T, thread_scope_device&gt;</code>, <code>__threadfence()</code></td></tr>
+      <tr><td data-l="Что упорядочивает">Синхронизация сетки</td><td data-l="Между кем">все блоки ядра</td><td data-l="Пример"><code>cooperative_groups::this_grid().sync()</code></td></tr>
+      <tr><td data-l="Что упорядочивает">Конец ядра</td><td data-l="Между кем">это ядро и следующие в том же потоке CUDA</td><td data-l="Пример">два ядра подряд в одном потоке CUDA</td></tr>
+      <tr><td data-l="Что упорядочивает">События потоков CUDA</td><td data-l="Между кем">операции разных потоков CUDA и хост</td><td data-l="Пример"><code>cudaStreamWaitEvent</code>, <code>cudaStreamSynchronize</code></td></tr>
+    </tbody></table></div>
+</div>
+<div class="gl">
+  <div><b>Барьерный интервал</b>код блока между двумя <code>__syncthreads()</code>. Обращения разных потоков в одном интервале друг с другом не упорядочены.</div>
+  <div><b>Область видимости</b>атомарной операции или барьера памяти: блок, видеокарта или система. За пределами своей области они ничего не упорядочивают.</div>
+  <div><b>Независимое планирование потоков</b>с Volta потоки варпа могут разойтись в любой точке, так что гонка возможна и внутри варпа (глава 2).</div>
+  <div><b>RAW, WAR, WAW</b>пары конфликтующих обращений: чтение после записи, запись после чтения, запись после записи. Так детекторы гонок называют опасности.</div>
+</div>
+<div class="tm">
+  <div><b>Точность (soundness), в смысле детекторов</b>каждое сообщение — настоящая гонка, ложных тревог нет. Динамические детекторы обычно точны в этом смысле.</div>
+  <div><b>Полнота (completeness)</b>ни одна гонка не пропущена. Динамический детектор полон в лучшем случае для этого запуска и этого входа: путь, по которому программа не прошла, он не видит.</div>
+  <div><b>Осторожно с терминами</b>в статьях о верификаторах «sound» означает обратное: «гонок не пропускаем», а ложные тревоги допустимы. Сравнивая инструменты, уточняйте, в каком смысле.</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="lost-sec">
+<div class="w">
+<h2 id="lost">Потерянные обновления: почему варп делает только хуже</h2>
+<div class="g2">
+  <div>
+    <p><code>count += 1</code> — это три операции: чтение, сложение, запись. Если два потока прочитали одно и то же значение, одно прибавление пропадает. С двумя потоками процессора это редкость. На видеокарте 32 потока варпа читают <b>одной инструкцией</b> и все получают одно и то же число, а потом все записывают одно и то же значение плюс один. Весь варп даёт одно прибавление вместо 32, и варпы чередуются друг с другом так же.</p>
+    <p>Модель справа запускает программу 300 раз со случайным порядком варпов и строит гистограмму итогового значения. Каждый варп делает три шага (чтение, сложение, запись), а планировщик выбирает, чей шаг следующий. Переключите на <code>atomicAdd</code>, и результат всегда точен; на «свой счётчик у потока» — и гонки нет, потому что нет общего адреса.</p>
+    <div class="panel sl" style="margin-top:14px">
+      <div><label class="lbl" for="lN"><span>Потоков</span><b id="lNv" class="num" style="color:var(--ink)"></b></label><input type="range" id="lN" min="32" max="2048" step="32" value="256"></div>
+      <div id="lM"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <div class="fig" id="lF"><svg id="lG" role="img" aria-label="Гистограмма итоговых значений счётчика"></svg></div>
+    <div class="kv" id="lK" style="margin-top:10px"></div>
+    <p class="cap" id="lT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="rec-sec">
+<div class="w">
+<h2 id="recorded">Записано: счётчик с гонкой и разворот блока</h2>
+<div class="g2">
+  <div>
+    <p>В программе два опыта. Первый — счётчик из предсказания, по пять раз каждым способом. Второй разворачивает каждый блок из 256 целых через общую память: каждый поток пишет свой элемент в <code>s[t]</code>, а затем читает <code>s[255 - t]</code>, элемент, записанный другим потоком. Без барьера в строке 11 поток может прочитать ячейку партнёра раньше, чем партнёр её записал. Поток <code>t</code> и поток <code>255 - t</code> всегда в разных варпах (варп <i>w</i> в паре с варпом 7 − <i>w</i>), так что ничто не держит их в ногу.</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
+    <span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
+    <span class="t">int</span> t = <span class="v">threadIdx</span>.x;
+    s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
+    <span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
+    d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
+}</code></pre></div>
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_races.tsv">сырая запись: 13-races_races.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	counter
+variant	run	threads	result
+plain	0	1048576	45
+atomic	0	1048576	1048576
+plain	1	1048576	34
+atomic	1	1048576	1048576
+plain	2	1048576	31
+atomic	2	1048576	1048576
+plain	3	1048576	29
+atomic	3	1048576	1048576
+plain	4	1048576	34
+atomic	4	1048576	1048576
+table	reverse
+variant	run	wrong_elements
+no_barrier	0	136192
+no_barrier	1	135648
+no_barrier	2	136544
+no_barrier	3	137664
+no_barrier	4	133792
+with_barrier	0	0
+with_barrier	1	0
+with_barrier	2	0
+with_barrier	3	0
+with_barrier	4	0</code></pre></div>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="lbl" id="rCL"></div>
+      <div id="rCB"></div>
+      <p class="cap" id="rCT"></p>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="lbl" id="rRL"></div>
+      <div id="rRB"></div>
+      <p class="cap" id="rRT"></p>
+    </div>
+  </div>
+</div>
+<h3>Детектор гонок на той же программе</h3>
+<div class="g2">
+  <div>
+    <p><code>compute-sanitizer --tool racecheck</code> запустил тот же исполняемый файл. Он сообщил о развороте: запись в строке 10 и чтение в строке 12 одного общего массива без барьера между ними, с числом увиденных опасностей. Дойдя до своего предела, он перестал печатать и сказал об этом.</p>
+    <p>О счётчике он не сказал ничего. Racecheck следит <b>только за общей памятью</b>; счётчик живёт в глобальной, и его гонка прошла незамеченной, хотя она хуже из двух. Под инструментом программа к тому же шла медленнее и в другом порядке, поэтому числа в его логе отличаются от обычного прогона выше. Гонка осталась; изменился только её исход.</p>
+    <p>Вариант с барьером сообщений не дал: строка 11 разносит запись и чтение по разным барьерным интервалам.</p>
+  </div>
+  <div><div class="run"><div class="rh"><span><span class="tag rec">записано</span> 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_racecheck.txt">сырая запись: 13-races_racecheck.txt</a></div><pre><code>========= COMPUTE-SANITIZER
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
+=========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
+========= 
+========= Warning: Maximum number of hazards reached. Environment variable NV_COMPUTE_SANITIZER_MAX_RACECHECK_HAZARDS can be used to increase this count.
+========= 
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	counter
+variant	run	threads	result
+plain	0	1048576	71
+atomic	0	1048576	1048576
+plain	1	1048576	63
+atomic	1	1048576	1048576
+plain	2	1048576	59
+atomic	2	1048576	1048576
+plain	3	1048576	71
+atomic	3	1048576	1048576
+plain	4	1048576	68
+atomic	4	1048576	1048576
+table	reverse
+variant	run	wrong_elements
+no_barrier	0	21952
+no_barrier	1	22848
+no_barrier	2	20992
+no_barrier	3	20928
+no_barrier	4	22272
+with_barrier	0	0
+with_barrier	1	0
+with_barrier	2	0
+with_barrier	3	0
+with_barrier	4	0
+========= RACECHECK SUMMARY: 5 hazards displayed (5 errors, 1 warning)</code></pre></div></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="det-sec">
+<div class="w">
+<h2 id="detector">Как работает динамический детектор</h2>
+<p style="max-width:80ch">ThreadSanitizer на процессоре хранит у каждого потока векторные часы, по счётчику на каждый другой поток. У видеокарты потоков миллионы, так нельзя. Детекторы вроде iGUARD хранят вместо этого <b>теневую ячейку</b> на каждый адрес (как racecheck устроен внутри, не опубликовано): кто писал последним и в каком барьерном интервале, кто читал. Порядок внутри блока задают барьеры: два обращения разных потоков в одном интервале, одно из них запись, — гонка. Нажимайте «Шаг»: блок из четырёх потоков выполняется в случайном порядке, а детектор сверяет каждое обращение с тенью. Режим «перечитывание» показывает другой подход, тот, что у SuperCollider: без тени, но результат зависит от порядка.</p>
+<div class="row" style="margin:14px 0"><div id="dM"></div><div id="dP"></div></div>
+<div class="row" style="margin:0 0 14px"><button class="btn" id="dS"></button><button class="btn" id="dA"></button><button class="btn" id="dR"></button></div>
+<div class="dt">
+  <div>
+    <div class="panel"><div class="lbl" id="dL"></div><div class="ev" id="dE"></div></div>
+    <div class="panel" style="margin-top:16px">
+      <h3 style="margin-top:0">Слепые зоны и ложные тревоги</h3>
+      <p style="font-size:14.5px"><b>Только этот запуск.</b> Детектор видит пути и адреса, по которым программа прошла на этом входе. Гонка в ветке, до которой вход не довёл, не найдётся.</p>
+      <p style="font-size:14.5px"><b>Повторное использование памяти.</b> Общая память SM достаётся новому блоку, <code>cudaMalloc</code> снова отдаёт освобождённую память. Если тень не сбросить, детектор свяжет обращения разных владельцев и поднимет ложную тревогу.</p>
+      <p style="font-size:14.5px;margin:0"><b>Модель исполнения.</b> Детектор, считающий, что варп идёт шаг в шаг, пропустит гонки внутри варпа; без областей видимости — гонки областей; без модели асинхронных копий — третий вид из каталога.</p>
+    </div>
+  </div>
+  <div>
+    <div class="panel"><div class="lbl" id="dTL"></div><div class="scroll"><table class="sh"><thead><tr id="dTH"></tr></thead><tbody id="dT"></tbody></table></div><p class="cap" id="dC"></p></div>
+    <div class="panel cost" style="margin-top:16px">
+      <div class="lbl">Цена проверок по опубликованным данным: замедление на 59 программах HeCBench, среднее геометрическое, RTX 6000 Ada</div>
+      <div class="bars" id="dB"></div>
+      <p class="cap">Числа из статьи SuperCollider (PLDI 2026), в этом курсе не измерялись; программы, не уложившиеся в лимит времени, исключены, так что настоящие средние выше. В собственной статье iGUARD сообщается о замедлении в среднем в 5,1 раза на других программах и другой видеокарте: замедление сильно зависит от того, что измеряли. SuperCollider не хранит тень: он перечитывает адрес после случайной задержки, и если значение изменилось, значит, писал другой поток.</p>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="stat-sec">
+<div class="w">
+<h2 id="static">Статический анализ: доказать, что гонки нет</h2>
+<p style="max-width:80ch">Статический анализ не запускает программу, а рассуждает обо всех потоках и всех запусках сразу. Ошибается он в другую сторону, чем детектор: если он говорит «гонки нет», её нет при его допущениях, но он может поднять тревогу там, где гонки нет. Четыре приёма, у каждого маленькая лаборатория. Вердикты четырёх цветов: <b style="color:var(--te)">доказано</b>, <b style="color:var(--au)">доказано при явном допущении о запуске</b>, <b style="color:var(--cu)">контрпример</b>, <b style="color:var(--mut)">доказать не удалось</b>.</p>
+<div class="st4" id="sT"></div>
+<div class="stb" id="sB"></div>
+<h3 style="margin-top:30px">Сводка и ещё один приём</h3>
+<div class="scroll"><table class="stack" id="sS"><thead><tr id="sSH"></tr></thead><tbody></tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="tools-sec">
+<div class="w">
+<h2 id="tools">Инструменты</h2>
+<p style="max-width:80ch">Три семейства. Динамические детекторы проверяют каждое обращение во время запуска и полны в лучшем случае для этого запуска и входа. Статические верификаторы доказывают отсутствие гонок для всех запусков, но дают ложные тревоги. Третье семейство убирает проверки перед детектором: точность та же, цена ниже.</p>
+<div class="scroll"><table class="stack tt" id="tT"><thead><tr id="tTH"></tr></thead><tbody></tbody></table></div>
+<p class="cap">Цена — среднее геометрическое замедление на 59 программах HeCBench на RTX 6000 Ada по данным статьи SuperCollider (PLDI 2026), в этом курсе не измерялась; «—» значит, что в этой статье числа нет. Другие статьи приводят другие числа на других программах: собственная статья iGUARD — в среднем 5,1 раза, статья CURD — 2,88 раза на 53 программах.</p>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Вживую: гонка на вашей видеокарте</h2>
+    <div class="status" id="vSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Оба опыта на WGSL, их запускает ваш браузер. Счётчик: 1 048 576 вызовов делают <code>c[0] = c[0] + 1u</code>, затем то же через <code>atomicAdd</code>. Разворот: рабочие группы по 256 разворачивают свой кусок через память <code>var&lt;workgroup&gt;</code>, с <code>workgroupBarrier()</code> и без. WGSL не определяет результат гонки, так что увиденное зависит от видеокарты и драйвера; прогон без неверных элементов не доказывает, что код верен.</p>
+    <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
+    <div class="prog"><i id="vPr"></i></div>
+<div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="vK"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">plain</span>() { c[<span class="n">0</span>] = c[<span class="n">0</span>] + <span class="n">1u</span>; }              <span class="c">// чтение, сложение, запись</span>
+
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; d: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">u32</span>, <span class="n">256</span>&gt;;
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">reverse</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+           <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+    <span class="k">let</span> base = wg.x * <span class="n">256u</span>;
+    s[t] = d[base + t];
+    <span class="f">workgroupBarrier</span>();                         <span class="c">// в версии с гонкой убран</span>
+    d[base + t] = s[<span class="n">255u</span> - t];
+}</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="vL"></div>
+    <div class="kv" id="vKV"></div>
+    <p class="cap" id="vT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="fight-sec">
+<div class="w">
+<h2 id="fight">Исключить гонки: приёмы, которые убирают целый вид</h2>
+<div class="pp" id="fP"></div>
+<div class="g2" style="margin-top:26px">
+  <div>
+    <h3>Процесс</h3>
+    <p>Гонки проявляются не при каждом запуске, поэтому тестов, сравнивающих только результат, мало. Что работает: запускать детекторы в CI на маленьких входах, где замедление в сотню раз стоит секунды; прогонять ядро дважды и сравнивать результаты побитно, ведь недетерминизм, не объяснимый порядком сложения чисел с плавающей точкой, почти всегда гонка; держать проверки синхронизации включёнными; ядра-кирпичики проверять статически.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Записанный прогон racecheck сообщил о развороте в общей памяти, но не о счётчике в глобальной. Какие ещё из восьми видов каталога racecheck пропустит, и что запустить вместо него для каждого?</p>
+    <details class="reveal"><summary>Один из ответов</summary><p>Racecheck проверяет общую память в пределах запуска. Он пропустит потерянные обновления и гонку атомарной операции с обычным обращением в глобальной памяти (нужен детектор глобальной памяти вроде iGUARD или тест на детерминизм), гонки областей видимости (iGUARD моделирует области), гонки между потоками CUDA и хостом (трасса Nsight Systems или CUDA Graphs с явными рёбрами) и барьеры в ветке, которые проверяет synccheck. Пропущенный барьер в общей памяти он ловит, как показывает записанный прогон, если вход до него доводит. Для гонки внутри варпа проверьте, что ваша версия инструмента говорит о независимом планировании потоков, или снимите вопрос с помощью <code>__syncwarp()</code> и обменов (shuffle).</p></details>
+    </div>
+  </div>
+  <div>
+<div class="codebox"><div class="bar"><span>compute-sanitizer, входит в CUDA Toolkit</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-shell">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># общая память</span>
+compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># барьеры и маски</span>
+compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># выход за границы</span>
+compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># чтение неинициализированной памяти</span></code></pre></div>
+    <p class="cap">Выход за границы — не гонка, но часто прячет её: запись мимо своего индекса попадает в ячейку другого потока.</p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="comp-sec">
+<div class="w">
+<h2 id="compiler">Компиляторы: барьеры, которые не пишешь, и проверки, которые не выполняешь</h2>
+<div class="g2">
+  <div>
+    <p>В Triton, TVM и Halide программист описывает работу над целыми тайлами, а компилятор решает, что положить в общую память и где поставить барьеры. Вместе с этим исчезает целый вид гонок — пропущенный барьер. Атомики и записи разных программ в одни адреса остаются заботой программиста.</p>
+    <p>Компилятор может и удешевить динамический детектор, не снижая его точности. Многие проверки заведомо ничего не найдут: чтение буфера, в который никто не пишет, запись в собственную ячейку потока, чтение после барьера, если в этой фазе никто не пишет. Докажите это при компиляции, и проверку можно убрать. GRace (PPoPP 2011) делал это для общей памяти: статический анализ с решателем линейных ограничений доказывает, что часть обращений не участвует в гонках, и инструментируются только остальные. Он считал, что потоки варпа идут шаг в шаг, а с Volta это больше не гарантировано. CURD (PLDI 2018) с помощью более простой статической проверки выбирает более дешёвый алгоритм: для ядер, которые синхронизируются только барьерами, он сравнивает множества чтений и записей каждого барьерного интервала вместо векторных часов.</p>
+    <div class="flow"><div><b>1. Компиляция</b>статический анализ ядра помечает каждое обращение: доказано, что гонки нет, или проверяется</div><div><b>2. Инструментация</b>код детектора получают только проверяемые обращения</div><div><b>3. Запуск</b>детектор видит меньше обращений и находит те же гонки, пока выполняются допущения доказательств</div></div>
+  </div>
+  <div class="panel">
+    <div class="lbl">Ядро, где помечено каждое обращение: выберите строку</div>
+    <div class="lk" id="gC"></div>
+    <div class="vd ok" id="gV"></div>
+  </div>
+</div>
+<h3 style="margin-top:32px">Источники</h3>
+<ul class="src">
+  <li>Compute Sanitizer documentation (racecheck, synccheck, memcheck, initcheck), NVIDIA.</li>
+  <li>CUDA C++ Programming Guide: модель памяти, области видимости, независимое планирование потоков.</li>
+  <li>A Formal Analysis of the NVIDIA PTX Memory Consistency Model. ASPLOS 2019.</li>
+  <li>Heterogeneous-race-free Memory Models. ASPLOS 2014.</li>
+  <li>GPUVerify: A Verifier for GPU Kernels. OOPSLA 2012.</li>
+  <li>GKLEE: Concolic Verification and Test Generation for GPUs. PPoPP 2012.</li>
+  <li>GRace: A Low-Overhead Mechanism for Detecting Data Races in GPU Programs. PPoPP 2011.</li>
+  <li>BARRACUDA: Binary-level Analysis of Runtime RAces in CUDA programs. PLDI 2017.</li>
+  <li>CURD: A Dynamic CUDA Race Detector. PLDI 2018.</li>
+  <li>ScoRD: A Scoped Race Detector for GPUs. ISCA 2020.</li>
+  <li>iGUARD: In-GPU Advanced Race Detection. SOSP 2021.</li>
+  <li>Simulee: Detecting CUDA Synchronization Bugs via Memory-Access Modeling. ICSE 2020.</li>
+  <li>HiRace: Accurate and Fast Data Race Checking for GPU Programs. SC 2024.</li>
+  <li>Checking Data-Race Freedom of GPU Kernels, Compositionally (инструмент Faial). CAV 2021.</li>
+  <li>SuperCollider: Scalable and Effective Data Race Detection for CUDA. PLDI 2026.</li>
+</ul>
+<p class="cap">Названия, места и годы публикации сверены с данными издателей в декабре 2026 года.</p>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="backend.html"><span>Назад</span>GPU-бэкенд для своего компилятора</a><a class="nx" href="exercises.html"><span>Дальше</span>Упражнения</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="../data.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/races.js"></script>
+</body>
+</html>

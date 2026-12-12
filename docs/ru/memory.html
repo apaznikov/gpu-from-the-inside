@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как варп читает память · GPU изнутри</title>
+<meta name="description" content="Как 32 загрузки варпа превращаются в 32-байтные секторы: коалесцирование, шаг, выравнивание, структура массивов и индекс матрицы — с анализатором секторов, записанным замером шага и сдвига и живым замером на WebGPU.">
+<link rel="alternate" hreflang="en" href="../memory.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class="on"></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../memory.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#align">Прежде чем читать дальше: важно ли выравнивание?</a><a href="#chunks">Почему память отдаёт данные кусками</a><a href="#aos">Массив структур или структура массивов</a><a href="#matrix">Матрица: какой индекс отдать соседним потокам</a><a href="#recorded">Записано: шаг и сдвиг на RTX 2080 Ti</a><a href="#bench">Вживую: доступ с шагом на вашей видеокарте</a><a href="#compiler">Что с этим делает компилятор</a></div></nav>
+<main id="main">
+
+<style>
+.mg{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:clamp(16px,2.6vw,30px);align-items:start}
+#hP .btn{font-family:"IBM Plex Mono",monospace;font-size:14px}
+#hF{min-height:280px}
+.code1{font:15px "IBM Plex Mono",monospace;padding:10px 14px;border-radius:4px;background:var(--ink);color:var(--bg);margin:14px 0 12px}
+.code1 span{display:block;font:13px var(--sans);opacity:.85}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.key i{display:inline-block;width:14px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+#rKey i{width:22px;height:0;border-radius:0;vertical-align:4px}
+.eff{height:14px;border-radius:7px;background:var(--off);overflow:hidden;margin:6px 0 2px}.eff i{display:block;height:100%;background:var(--cu)}
+.lad{display:grid;gap:8px}
+.lad div{display:grid;grid-template-columns:minmax(0,7em) minmax(0,1fr);gap:12px;align-items:center;padding:10px 14px;border-radius:4px;background:var(--s2);border:1px solid var(--ln);font-size:15px}
+.lad b{font:600 18px "IBM Plex Mono",monospace}
+.ao{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ao pre{font-size:13px}
+.mem{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;margin:10px 0 8px}
+.mem i{height:22px;border-radius:2px;font:600 11px/22px "IBM Plex Mono",monospace;text-align:center;font-style:normal;background:var(--off);color:var(--mut);overflow:hidden}
+.mem i.u{background:var(--cu);color:var(--on)}
+.sb{display:flex;gap:2px;flex-wrap:wrap;max-width:240px}.sb i{width:6px;height:14px;border-radius:1px;background:var(--cu)}.sb i.z{background:color-mix(in srgb,var(--te) 30%,var(--s2));outline:1px solid var(--te);outline-offset:-1px}
+#rF{min-height:340px}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+@media(max-width:900px){.mg{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.ao{grid-template-columns:minmax(0,1fr)}.sb{max-width:120px}}
+@media(max-width:600px){#hP .btn{font-size:13px;padding:0 9px}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 3</div>
+<h1>Как варп читает память: 32 запроса, одна поставка</h1>
+<p class="lead">Когда варп выполняет загрузку, у его 32 потоков 32 адреса. Память не отдаёт по 4 байта: она отдаёт куски по 32 байта — <b>секторы</b>. Железо собирает адреса варпа и решает, сколько секторов привезти. Если адреса рядом, хватит четырёх. Если разбросаны — понадобится тридцать два, и большая часть привезённого пропадёт. Объединение запросов называют <b>коалесцированием</b>.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hP"></div>
+  <div class="mg">
+    <div>
+      <div class="code1" id="hC"></div>
+      <div id="hSw" class="row" style="margin-bottom:8px" hidden><span class="lbl" style="margin:0">Шаг s</span><div id="hSs"></div></div>
+      <div class="lbl">Сверху 32 потока варпа, снизу секторы памяти, которых они касаются, по 32 байта (8 чисел float)</div>
+      <div class="fig" id="hF"><svg id="hS" role="img" aria-label="Какие секторы памяти читает варп"></svg></div>
+      <div class="key"><span><i style="background:var(--cu)"></i>байты, которые просила программа</span><span><i style="background:color-mix(in srgb,var(--te) 22%,var(--s2));outline:1px solid var(--te)"></i>привезено, но не нужно</span></div>
+    </div>
+    <div>
+      <div class="lbl"><span class="tag mod">модель</span> одна инструкция загрузки одного варпа</div>
+      <div class="kv" id="hK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <div class="lbl" style="margin-top:16px;display:flex;justify-content:space-between"><span>Полезная доля привезённого</span><b id="hEv" class="num" style="color:var(--ink)"></b></div>
+      <div class="eff"><i id="hE"></i></div>
+      <p class="cap" id="hT" style="color:var(--ink)"></p>
+    </div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="align">Прежде чем читать дальше: важно ли выравнивание?</h2>
+<p>В анализаторе <code>x = a[i + 1]</code> сдвигает каждый варп на одно число, и его 128 байт ложатся уже на пять секторов вместо четырёх. Ядро ниже так копирует массив в 64 МБ, сдвинув начало на <code>o</code> чисел, для <code>o</code> от 0 до 32.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L11">programs/03-coalescing/stride.cu · 11-14</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">offset</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> o) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="k">if</span> (i + o &lt; n) out[i] = in[i + o];
+}</code></pre></div>
+</div>
+<div class="co predict" id="p-offset" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>По сравнению с <code>o = 0</code>, где каждый варп читает ровно четыре выровненных сектора, копирование с <code>o = 1</code>:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>медленнее примерно на 10%: пятый сектор на каждые четыре при чтении</button>
+    <button class="btn" data-o="b"><b>B</b>примерно вдвое медленнее: каждому варпу теперь нужны две транзакции</button>
+    <button class="btn" data-o="c"><b>C</b>так же быстро, в пределах шума замера</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Пятый сектор, которого касается варп, — это первый сектор следующего варпа. Обоим он нужен почти одновременно, и второй, скорее всего, находит его в кэше L2. Память видеокарты перекачивает те же байты, что и при выровненном копировании, поэтому время не меняется. <span class="tag rec">записано</span></p>
+  <div class="kv" id="pOA"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="chunks-sec">
+<div class="w g2">
+  <div>
+    <h2 id="chunks">Почему память отдаёт данные кусками</h2>
+    <p>Микросхема памяти видеокарты (GDDR или HBM) устроена как огромная таблица. Открыть строку таблицы дорого: на это и уходят сотни тактов задержки. Зато из открытой строки много соседних байт выходит одной пачкой. Поэтому память всегда отдаёт подряд несколько соседних байт, даже если просили один.</p>
+    <p>На видеокартах NVIDIA наименьшая пачка — <b>сектор</b> в 32 байта. Четыре сектора составляют <b>строку кэша</b> в 128 байт; кэши L1 и L2 хранят строки, но заполняют их по секторам. 128 байт — ровно столько нужно варпу, когда 32 потока читают по одному float подряд: архитектура подогнана под этот случай.</p>
+    <p>Правило: <b>соседние потоки варпа должны читать соседние адреса</b>. Тогда 32 запроса превращаются в 4 сектора, и пригождается каждый привезённый байт. Порядок внутри не важен: потоки могут читать соседние адреса в любой перестановке, лишь бы попадали в одни и те же сектора.</p>
+    <div class="co predict" id="p-stride" data-right="b">
+      <div class="h">Предскажите</div>
+      <p>Поток <code>i</code> копирует элемент <code>i·s</code>. Начиная с шага 8 у каждого потока уже свой 32-байтный сектор. После какого шага копирование перестаёт замедляться?</p>
+      <div class="opts">
+        <button class="btn" data-o="a"><b>A</b>8: сектор на поток — худший случай</button>
+        <button class="btn" data-o="b"><b>B</b>16</button>
+        <button class="btn" data-o="c"><b>C</b>никогда: оно замедляется до самого 32</button>
+      </div>
+      <div class="ans" hidden><p><b class="verdict"></b> В записи время перестаёт расти на шаге <span id="pSs">—</span>, а не 8. Сектор — наименьший кусок, с которым работают кэши, но память карты отдаёт больше одного сектора за раз: запись согласуется с кусками по 64 байта. Раздел с записью ниже сравнивает обе модели. <span class="tag rec">записано</span></p>
+      <div class="kv" id="pSA"></div></div>
+    </div>
+  </div>
+  <div class="lad">
+    <div><b>4 Б</b><span>один float: столько просит один поток</span></div>
+    <div><b>32 Б</b><span>сектор: меньше система памяти в кэши не привозит</span></div>
+    <div><b>128 Б</b><span>строка кэша; ровно запрос варпа на 32 float подряд</span></div>
+    <div><b>≈ 2 КБ</b><span>строка внутри микросхемы памяти: открыть её — сотни тактов</span></div>
+    <p class="cap">Размеры для NVIDIA — по документации производителя; размер строки типичен для микросхем GDDR. У AMD и Apple числа похожи, принцип тот же.</p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="aos-sec">
+<div class="w g2">
+  <div>
+    <h2 id="aos">Массив структур или структура массивов</h2>
+    <p>Самая частая причина плохого доступа — привычка из обычного программирования хранить объекты целиком. Пусть у частицы четыре поля, а ядро обновляет только координату x. В <b>массиве структур</b> (AoS) соседние x лежат через 16 байт, и из каждого сектора нужна только четверть.</p>
+    <p>В <b>структуре массивов</b> (SoA) все x лежат подряд, и варп читает их идеально. Данные для видеокарт почти всегда раскладывают вторым способом. В нейросетях то же решение — выбор <b>раскладки тензора</b>: NCHW или NHWC, по строкам или по столбцам. Компилятор нейросети умеет менять раскладку, когда это выгодно.</p>
+  </div>
+  <div class="ao">
+    <div class="panel"><b>Массив структур</b>
+<pre data-hl="cuda">struct P { float x,y,z,w; };
+P p[N];
+… = p[i].x;</pre>
+    <div class="mem" id="aA"></div><p class="cap" style="margin:0">Варп читает 16 секторов ради 128 полезных байт: 25%.</p></div>
+    <div class="panel"><b>Структура массивов</b>
+<pre data-hl="cuda">float x[N], y[N],
+      z[N], w[N];
+… = x[i];</pre>
+    <div class="mem" id="aB"></div><p class="cap" style="margin:0">Варп читает 4 сектора: 100%.</p></div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="mat-sec">
+<div class="w g2">
+  <div>
+    <h2 id="matrix">Матрица: какой индекс отдать соседним потокам</h2>
+    <p>Наивное умножение матриц: каждый поток считает один элемент <code>C[i][j]</code>, проходя по <code>k</code>. Остаётся решить, что меняется между соседними потоками варпа: строка <code>i</code> или столбец <code>j</code>. Математически разницы нет. Для памяти разница в разы.</p>
+    <p>Дайте соседним потокам соседние <b>столбцы</b> <code>j</code> — и на каждом шаге <code>k</code> все 32 потока читают одно и то же <code>A[i][k]</code> (одна загрузка на весь варп), соседние <code>B[k][j]</code> (четыре сектора), а в конце пишут соседние <code>C[i][j]</code>. Дайте им соседние <b>строки</b> <code>i</code> — и всё ломается: <code>A[i][k]</code> читается по столбцу матрицы, как и запись <code>C</code>.</p>
+    <p>Этим отличаются первые две версии в главе 6. Переставить два индекса в коде — и ядро ускоряется в разы.</p>
+  </div>
+  <div class="panel">
+    <div id="mS" style="margin-bottom:10px"></div>
+    <div class="scroll"><table><thead><tr><th>Обращение варпа</th><th>Секторы</th><th class="n">секторов</th><th class="n">полезно</th></tr></thead><tbody id="mB"></tbody></table></div>
+    <p class="cap" id="mT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Записано: шаг и сдвиг на RTX 2080 Ti</h2>
+    <p>Программа дважды копирует 16 миллионов чисел float. В первой таблице поток <code>i</code> читает элемент <code>i·s</code> (по кругу через весь массив) для шагов от 1 до 32; во второй — <code>i + o</code> для сдвигов от 0 до 32. Полезных данных всегда одинаково, 4 байта на чтение и 4 на запись на поток, поэтому пропускная способность считается по 8 байт на поток: сколько нужно программе, а не сколько перекачало железо.</p>
+    <p>Таблицу шагов предсказывают две модели. Обе считают байты, которых касается чтение варпа, плюс 128 байт, которые он пишет. Одна считает, что память отдаёт 32-байтные секторы, другая — куски по 64 байта. Переключите график на таблицу сдвигов, чтобы увидеть ответ на предсказание выше.</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L5">programs/03-coalescing/stride.cu · 5-9,23-32</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">strided</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> s) {
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="t">long</span> j = (<span class="t">long</span>)i * s % n;
+    <span class="k">if</span> (i &lt; n) out[i] = in[j];
+}
+    std::<span class="f">printf</span>(<span class="s">&quot;table\tstride\nstride\tms\tgbps\n&quot;</span>);
+    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">1</span>; s &lt;= <span class="n">32</span>; s++) {
+        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { strided&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, s); });
+        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, s, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+    }
+    std::<span class="f">printf</span>(<span class="s">&quot;table\toffset\noffset\tms\tgbps\n&quot;</span>);
+    <span class="k">for</span> (<span class="t">int</span> o = <span class="n">0</span>; o &lt;= <span class="n">32</span>; o++) {
+        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { offset&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, o); });
+        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, o, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+    }</code></pre></div>
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/03-coalescing_stride.tsv">сырая запись: 03-coalescing_stride.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	stride
+stride	ms	gbps
+1	0.2547	527.1
+2	0.3707	362.1
+3	0.4850	276.7
+4	0.6080	220.8
+5	0.7373	182.0
+6	0.8676	154.7
+7	1.0030	133.8
+8	1.1323	118.5
+9	1.2637	106.2
+10	1.3871	96.8
+11	1.5156	88.6
+12	1.6344	82.1
+13	1.7613	76.2
+14	1.8786	71.4
+15	2.0041	67.0
+16	2.1212	63.3
+17	2.1232	63.2
+18	2.1203	63.3
+19	2.1238	63.2
+20	2.1220	63.3
+21	2.1253	63.2
+22	2.1235	63.2
+23	2.1266	63.1
+24	2.1250	63.2
+25	2.1279	63.1
+26	2.1262	63.1
+27	2.1281	63.1
+28	2.1274	63.1
+29	2.1281	63.1
+30	2.1273	63.1
+31	2.1293	63.0
+32	2.1287	63.1
+table	offset
+offset	ms	gbps
+0	0.2547	526.9
+1	0.2548	526.9
+2	0.2547	527.1
+3	0.2547	526.9
+4	0.2546	527.2
+5	0.2546	527.3
+6	0.2544	527.5
+7	0.2547	527.0
+8	0.2547	527.1
+9	0.2548	526.7
+10	0.2547	526.9
+11	0.2546	527.3
+12	0.2547	526.9
+13	0.2546	527.3
+14	0.2545	527.3
+15	0.2547	526.9
+16	0.2546	527.2
+17	0.2546	527.1
+18	0.2546	527.1
+19	0.2547	527.0
+20	0.2547	526.9
+21	0.2550	526.3
+22	0.2547	526.9
+23	0.2548	526.9
+24	0.2546	527.1
+25	0.2548	526.9
+26	0.2546	527.3
+27	0.2547	527.0
+28	0.2548	526.8
+29	0.2545	527.4
+30	0.2547	526.9
+31	0.2548	526.7
+32	0.2546	527.2</code></pre></div>
+  </div>
+  <div class="panel">
+    <div id="rV" style="margin-bottom:12px"></div>
+    <div class="lbl" id="rL"></div>
+    <div class="fig" id="rF"><svg id="rC" role="img" aria-label="Скорость копирования в зависимости от шага или сдвига"></svg></div>
+    <div class="key" id="rKey"></div>
+    <p class="cap" id="rT"></p>
+    <p class="cap">В записи нет аппаратных счётчиков (на машине, где шёл замер, их не прочитать), поэтому размер куска, которым на самом деле работает память, выведен из времён, а не увиден напрямую.</p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="bench-sec">
+<div class="w g2">
+  <div>
+    <h2 id="bench">Вживую: доступ с шагом на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Каждый поток читает одно число по адресу <code>t × s</code> и записывает его по порядку. Полезных данных всегда одинаково: 4 байта на поток на чтение и на запись. Меняется только шаг <code>s</code> между соседними потоками.</p>
+    <p>При шаге 1 соседние потоки читают соседние числа. При шаге 2 из каждого сектора нужна половина, при 4 — четверть, начиная с 8 — одно число на сектор. Чтобы данные не брались из кэша L2, массив занимает 128 МБ, и адреса по кругу проходят его целиком.</p>
+    <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK"><code class="lang-wgsl"><span class="k">struct</span> P { s: <span class="t">u32</span>, e: <span class="t">u32</span>, n: <span class="t">u32</span>, w: <span class="t">u32</span> }
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+    <span class="k">let</span> t = g.x + g.y * p.w;             <span class="c">// номер этого потока</span>
+    <span class="k">if</span> (t &gt;= p.n) { <span class="k">return</span>; }
+    <span class="k">let</span> k = t * p.s;                     <span class="c">// адрес с шагом s</span>
+    dst[t] = src[(k + k / p.e) % p.e];   <span class="c">// по кругу через весь массив</span>
+}</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <div class="kv" id="bKV" style="margin-top:16px"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что с этим делает компилятор</h2>
+    <p>В CUDA за коалесцирование отвечает программист: он решает, какой индекс считать из <code>threadIdx.x</code>. В Triton программист пишет операции над целым блоком, а раскладку блока по потокам выбирает компилятор. Специальный проход — он так и называется, <code>Coalesce</code> — смотрит, какое измерение тензора лежит в памяти подряд, и отдаёт его соседним потокам.</p>
+    <p>Результат записывается как <b>раскладка</b> (layout) прямо в типе тензора. В примере справа каждый поток держит 4 числа подряд (<code>sizePerThread = [1, 4]</code>), значит, читает их одной 16-байтной векторной загрузкой; 8 потоков варпа идут вдоль строки, так что на строку приходится 8 × 4 × 4 = 128 байт подряд — ровно строка кэша.</p>
+    <p>В MLIR то же решение принимается, когда <code>vector.transfer_read</code> опускается в загрузки: компилятор проверяет, что внутреннее измерение непрерывно, и выбирает ширину вектора. Ускорителям без кэшей, которые перемещают данные явными копированиями DMA, нужно то же самое: каждое копирование должно захватывать длинные непрерывные куски.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>Ядро читает матрицу 4096 × 4096, хранящуюся по строкам, по столбцам: поток <code>t</code> варпа читает <code>m[t][c]</code>. Назовите два разных способа сделать чтение коалесцированным.</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Первый — поменять роли: пусть соседние потоки берут соседние столбцы <code>c</code> и идут циклом по строкам, как в разделе про матрицу. Второй, если алгоритму действительно нужны столбцы, — провести тайл через общую память: варп коалесцированно читает строки тайла в общую память, а столбцы берёт уже оттуда, где цена — конфликты банков, а не секторы. Глава 4 делает именно это и показывает отступ, который убирает конфликты.</p></details>
+    </div>
+  </div>
+  <div>
+<div class="codebox"><div class="bar"><span>Triton GPU IR: раскладка блока 16 × 32</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-mlir"><span class="c">// каждый поток: 4 числа подряд, одна 16-байтная загрузка</span>
+<span class="v">#blocked</span> = <span class="v">#ttg.blocked</span>&lt;{
+  sizePerThread  = [<span class="n">1</span>, <span class="n">4</span>],   <span class="c">// 4 числа на поток</span>
+  threadsPerWarp = [<span class="n">4</span>, <span class="n">8</span>],   <span class="c">// 8 потоков вдоль строки</span>
+  warpsPerCTA    = [<span class="n">4</span>, <span class="n">1</span>],   <span class="c">// 4 варпа вниз по строкам</span>
+  order          = [<span class="n">1</span>, <span class="n">0</span>]    <span class="c">// быстрое измерение — столбцы</span>
+}&gt;
+
+<span class="v">%x</span> = <span class="k">tt.load</span> <span class="v">%ptrs</span> : <span class="k">tensor</span>&lt;16x32x<span class="t">!tt.ptr</span>&lt;<span class="t">f32</span>&gt;, <span class="v">#blocked</span>&gt;</code></pre></div>
+    <p class="cap">Запись упрощена; в разных версиях Triton диалект называется <code>triton_gpu</code> или <code>ttg</code>. Глава 12 вернётся к раскладкам, когда будет строить бэкенд.</p>
+  </div>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="warp.html"><span>Назад</span>Варп изнутри</a><a class="nx" href="shared.html"><span>Дальше</span>Общая память и банки</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="../data.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/memory.js"></script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention по тайлам · GPU изнутри</title>
+<meta name="description" content="Attention для одной головы на видеокарте: почему наивная версия упирается в память, онлайн-softmax шаг за шагом, тайлы K и V через общую память, записанное сравнение и живой замер softmax на WebGPU.">
+<link rel="alternate" hreflang="en" href="../attention.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class="on"></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../attention.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#scaling">Прежде чем читать дальше: чего стоит удвоить L?</a><a href="#naive">Почему наивная версия ждёт память</a><a href="#online">Онлайн-softmax: один проход с текущим максимумом</a><a href="#tiles">K и V через общую память</a><a href="#recorded">Записано: три ядра против одного</a><a href="#live">Вживую: онлайн-softmax на вашей видеокарте</a><a href="#compiler">Что компилятор может вывести сам, а что нет</a></div></nav>
+<main id="main">
+
+<style>
+.tl{position:relative;width:100%}.tl>svg{display:block;width:100%}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.osm{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:10px 0}
+.osm div{border:1px solid var(--ln);border-radius:3px;background:var(--s1);text-align:center;font:13px/1.3 "IBM Plex Mono",monospace;padding:4px 0;color:var(--mut)}
+.osm div.on{border-color:var(--cu);color:var(--ink)}.osm div.cur{box-shadow:inset 0 0 0 2px var(--cu)}.osm div.mx{background:color-mix(in srgb,var(--au) 22%,var(--s1))}
+.osm b{display:block;font-size:14px;color:inherit}
+.wbar{height:64px;display:flex;align-items:flex-end;justify-content:center}.wbar i{display:block;width:60%;background:var(--te);border-radius:2px 2px 0 0;transition:height .3s}
+.otab{max-height:300px;overflow-y:auto;margin-top:10px}.otab td,.otab th{padding:4px 6px;font-size:13px}
+.frm{font:15px/1.9 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:10px 14px;margin:12px 0;overflow-x:auto;white-space:nowrap}
+.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
+.hg2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+.kv1{grid-template-columns:minmax(0,1fr)}
+@media(max-width:900px){.hg2{grid-template-columns:minmax(0,1fr)}.kv1{grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr))}}
+@media(max-width:520px){.osm{gap:2px}.osm div{font-size:10px}.osm b{font-size:11px}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 11</div>
+<h1>Attention по тайлам</h1>
+<p class="lead">Attention, сердце трансформера, — это O = softmax(QKᵀ/√d)·V. Записанный как три шага, он строит матрицу оценок L × L, кладёт её в память и дважды читает обратно. Записанный как одно ядро, он не хранит эту матрицу вовсе. Ниже одна голова attention с L = 512 и d = 64 считается обоими способами, тайлами 64 × 64. Пройдите её по шагам и посмотрите, что уходит в память.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div class="ctl"><div id="tM"></div><div class="row"><button class="btn" id="tS"></button><button class="btn" id="tP"></button><button class="btn" id="tR"></button></div></div>
+  <div class="hg2">
+    <div class="tl" id="tF"><svg id="tG" role="img" aria-label="Матрица оценок, посчитанная тайлами"></svg></div>
+    <div>
+      <div class="kv kv1" id="tK"></div>
+      <div class="lbl" id="tL" style="margin-top:16px"></div>
+      <div class="key" id="tKey"></div>
+      <p class="cap" id="tT"></p>
+    </div>
+  </div>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict">
+<div class="w g2">
+<div>
+<h2 id="scaling">Прежде чем читать дальше: чего стоит удвоить L?</h2>
+<p>Записанная программа запускает обе версии для длин последовательности L от 512 до 8192, с d = 64 в FP32. Каждая строка запросов сравнивается с каждым ключом, поэтому работа растёт как L × L у обеих. Тайловая версия лишь не хранит оценки.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L72">programs/11-attention/attention.cu · 72-75</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">    <span class="k">for</span> (<span class="t">int</span> L = <span class="n">512</span>; L &lt;= LM; L *= <span class="n">2</span>) {
+        <span class="t">float</span> sc = <span class="n">1.f</span> / std::<span class="f">sqrt</span>((<span class="t">float</span>)D);
+        <span class="t">float</span> mn = <span class="f">time_ms</span>([&amp;] { scores&lt;&lt;&lt;<span class="t">dim3</span>((L + <span class="n">255</span>) / <span class="n">256</span>, L), <span class="n">256</span>&gt;&gt;&gt;(Q, K, S, L, sc); softmax_rows&lt;&lt;&lt;L, <span class="n">256</span>&gt;&gt;&gt;(S, L); pv&lt;&lt;&lt;L, D&gt;&gt;&gt;(S, V, O1, L); }, <span class="n">7</span>, <span class="n">1</span>);
+        <span class="t">float</span> mf = <span class="f">time_ms</span>([&amp;] { flash&lt;&lt;&lt;L / BR, BR&gt;&gt;&gt;(Q, K, V, O2, L, sc); }, <span class="n">7</span>, <span class="n">1</span>);</code></pre></div>
+</div>
+<div class="co predict" id="p-attn" data-right="b">
+  <div class="h">Предскажите</div>
+  <p>При переходе от L = 4096 к L = 8192 время каждой версии растёт:</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>наивной примерно в 4 раза, тайловой примерно в 2: у тайловой линейная работа</button>
+    <button class="btn" data-o="b"><b>B</b>обеих примерно в 4 раза: обе квадратичны, тайловая просто быстрее</button>
+    <button class="btn" data-o="c"><b>C</b>наивной примерно в 8 раз: её матрица перестаёт помещаться в пропускную способность памяти</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Тайлы меняют то, где живут оценки, а не то, сколько их. Обе версии считают L² оценок и L² произведений с V, поэтому удвоение L обходится обеим примерно вчетверо. Записанный рост:</p>
+  <div class="kv" id="pK"></div></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="naive-sec">
+<div class="w g2">
+  <div>
+    <h2 id="naive">Почему наивная версия ждёт память</h2>
+    <p>Прямолинейная программа — это три ядра, как фреймворк запустил бы три оператора:</p>
+    <ol>
+      <li><code>scores</code>: S = QKᵀ/√d, матрица L × L, записывается в глобальную память;</li>
+      <li><code>softmax_rows</code>: каждая строка S читается, находятся её максимум и сумма (две редукции, как в главе 5), и вероятности P записываются обратно;</li>
+      <li><code>pv</code>: P снова читается и умножается на V.</li>
+    </ol>
+    <p>Каждый элемент S записывается один раз, читается один раз, ещё раз записывается как P и снова читается: не меньше 16 байт трафика на оценку. Арифметики на одну оценку — одно скалярное произведение длины d с K и по одному умножению-сложению на каждый столбец V: 4d операций с плавающей точкой. Значит, наивная версия делает около d/4 операций на байт, 16 при d = 64.</p>
+    <p>У RTX 2080 Ti по спецификации около 13,4 ТФЛОП/с FP32 и 616 ГБ/с пропускной способности памяти: её точка перегиба (глава 9) — около 22 операций на байт. С 16 наивная версия лежит левее перегиба, на склоне памяти, и чем меньше d, тем хуже. Модель справа сравнивает два нижних предела, а также предел версии, которая читает Q, K и V один раз и один раз пишет O.</p>
+  </div>
+  <div class="panel">
+    <label class="lbl" for="nL" style="display:flex;justify-content:space-between"><span>Длина последовательности L</span><b id="nLv" class="num" style="color:var(--ink)"></b></label>
+    <input type="range" id="nL" min="9" max="15" step="1" value="13">
+    <div class="lbl" style="margin-top:8px">Размер головы d</div>
+    <div id="nD"></div>
+    <div class="kv" id="nK" style="margin-top:16px"></div>
+    <div class="lbl" style="margin-top:16px"><span class="tag mod">модель</span> Нижние пределы времени, мс</div>
+    <div id="nB"></div>
+    <p class="cap" id="nT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="online-sec">
+<div class="w">
+<h2 id="online">Онлайн-softmax: один проход с текущим максимумом</h2>
+<div class="g2">
+  <div>
+    <p>Softmax строки x — это e<sup>x<sub>j</sub></sup> / Σ e<sup>x<sub>k</sub></sup>. В FP32 e<sup>x</sup> переполняется уже при x ≈ 89, поэтому любая настоящая реализация сначала вычитает максимум строки m: e<sup>x<sub>j</sub> − m</sup>. Для этого максимум нужен до первой экспоненты, а значит, как будто нужен отдельный проход по всей строке. Из-за этого прохода строка и должна лежать в памяти.</p>
+    <p>Не должна. Храните текущий максимум m, текущую сумму ℓ и текущий выход o, а когда новая оценка поднимает максимум, перемасштабируйте всё, что уже накоплено:</p>
+    <div class="frm">m′ = max(m, x<sub>j</sub>)<br>c = e<sup>m − m′</sup><br>ℓ′ = ℓ·c + e<sup>x<sub>j</sub> − m′</sup><br>o′ = o·c + e<sup>x<sub>j</sub> − m′</sup>·v<sub>j</sub></div>
+    <p>В конце o/ℓ — ровно сумма v, взвешенная softmax, причём каждая экспонента взята относительно окончательного максимума. Ничего в строке не нужно видеть дважды. То же обновление работает сразу на целом тайле оценок: взять максимум тайла, один раз перемасштабировать, добавить тайл. И два частичных состояния (m₁, ℓ₁) и (m₂, ℓ₂) объединяются по тому же правилу, так что операция ассоциативна и может быть редукцией деревом, как в главе 5.</p>
+    <p>Справа восемь оценок x<sub>j</sub>, у каждой своё значение v<sub>j</sub> (одно число вместо строки V). Полоски — текущие веса e<sup>x<sub>j</sub> − m</sup>: когда максимум сдвигается, каждая прежняя полоска уменьшается в одно и то же число раз c.</p>
+  </div>
+  <div class="panel">
+    <div class="ctl"><div id="oM"></div><div class="row"><button class="btn" id="oS"></button><button class="btn" id="oP"></button><button class="btn" id="oR"></button><button class="btn" id="oX"></button></div></div>
+    <div class="osm" id="oW"></div>
+    <div class="osm" id="oV"></div>
+    <div class="kv" id="oK" style="margin-top:12px"></div>
+    <div class="otab"><table><thead><tr><th>j</th><th class="n">x</th><th class="n">m</th><th class="n">c</th><th class="n">ℓ</th><th class="n">o</th></tr></thead><tbody id="oB"></tbody></table></div>
+    <p class="cap" id="oT"></p>
+  </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="tiles-sec">
+<div class="w g2">
+  <div>
+    <h2 id="tiles">K и V через общую память</h2>
+    <p>С онлайн-обновлением attention становится одним ядром: это идея FlashAttention. Блок берёт тайл строк запросов. Он проходит по K и V тайлами по 64 ключа: загружает тайл в общую память (глава 4), считает оценки 64 × 64 для своих запросов, вносит их в текущие m, ℓ и o и идёт дальше. Оценки живут в регистрах несколько инструкций и исчезают. Записывается только O — L × d чисел.</p>
+    <p>Это слияние (глава 8) трёх операторов, но не того рода, что компилятор находит сам: между умножением матриц и softmax стоит редукция по всей строке, а слияние через полную редукцию обычно на ней и останавливается. Онлайн-форма softmax и убирает этот барьер.</p>
+    <p>Ядро справа — учебная версия курса: один поток на строку запросов, 64 строки на блок, d = 64 в FP32, q и o в регистрах. Промышленный FlashAttention отдаёт тайл запросов целой группе варпов, использует тензорные ядра для обоих произведений (глава 7), держит P в FP16 или BF16 и перекрывает загрузку следующего тайла счётом текущего. Поток данных тот же.</p>
+    <p class="cap" id="sT"></p>
+  </div>
+  <div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L37">programs/11-attention/attention.cu · 37-59</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> BR = <span class="n">64</span>, BC = <span class="n">64</span>;
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">flash</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L, <span class="t">float</span> sc) {
+    <span class="k">__shared__</span> <span class="t">float</span> k[BC][D + <span class="n">1</span>], v[BC][D];
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * BR + <span class="v">threadIdx</span>.x;  <span class="c">// one thread per query row</span>
+    <span class="t">float</span> q[D], o[D], m = -INFINITY, l = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) { q[c] = Q[i * D + c] * sc; o[c] = <span class="n">0</span>; }
+    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; L; t += BC) {
+        <span class="k">for</span> (<span class="t">int</span> x = <span class="v">threadIdx</span>.x; x &lt; BC * D; x += BR) { k[x / D][x % D] = K[(t + x / D) * D + x % D]; v[x / D][x % D] = V[(t + x / D) * D + x % D]; }
+        <span class="f">__syncthreads</span>();
+        <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; BC; j++) {
+            <span class="t">float</span> s = <span class="n">0</span>;
+<span class="p">#pragma unroll</span>
+            <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) s += q[c] * k[j][c];
+            <span class="t">float</span> mn = <span class="f">fmaxf</span>(m, s), corr = <span class="f">__expf</span>(m - mn), p = <span class="f">__expf</span>(s - mn);
+            l = l * corr + p;
+<span class="p">#pragma unroll</span>
+            <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) o[c] = o[c] * corr + p * v[j][c];
+            m = mn;
+        }
+        <span class="f">__syncthreads</span>();
+    }
+    <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) O[i * D + c] = o[c] / l;
+}</code></pre></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="rec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="recorded">Записано: три ядра против одного</h2>
+    <p>Три наивных ядра и тайловое ядро из предыдущего раздела, замеренные для L от 512 до 8192. Программа также копирует оба выхода обратно и записывает наибольшую разницу между ними.</p>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L9">programs/11-attention/attention.cu · 9-36</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">scores</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="t">float</span>* S, <span class="t">int</span> L, <span class="t">float</span> sc) {
+    <span class="t">int</span> j = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.y;
+    <span class="k">if</span> (j &gt;= L) <span class="k">return</span>;
+    <span class="t">float</span> acc = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; D; k++) acc += Q[i * D + k] * K[j * D + k];
+    S[(<span class="t">size_t</span>)i * L + j] = acc * sc;
+}
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">softmax_rows</span>(<span class="t">float</span>* S, <span class="t">int</span> L) {  <span class="c">// one block per row</span>
+    <span class="k">__shared__</span> <span class="t">float</span> red[<span class="n">256</span>];
+    <span class="t">float</span>* r = S + (<span class="t">size_t</span>)<span class="v">blockIdx</span>.x * L;
+    <span class="t">float</span> m = -INFINITY;
+    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) m = <span class="f">fmaxf</span>(m, r[j]);
+    red[<span class="v">threadIdx</span>.x] = m; <span class="f">__syncthreads</span>();
+    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] = <span class="f">fmaxf</span>(red[<span class="v">threadIdx</span>.x], red[<span class="v">threadIdx</span>.x + s]); <span class="f">__syncthreads</span>(); }
+    m = red[<span class="n">0</span>]; <span class="f">__syncthreads</span>();
+    <span class="t">float</span> sum = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) { <span class="t">float</span> e = <span class="f">__expf</span>(r[j] - m); r[j] = e; sum += e; }
+    red[<span class="v">threadIdx</span>.x] = sum; <span class="f">__syncthreads</span>();
+    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] += red[<span class="v">threadIdx</span>.x + s]; <span class="f">__syncthreads</span>(); }
+    sum = red[<span class="n">0</span>];
+    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) r[j] /= sum;
+}
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">pv</span>(<span class="k">const</span> <span class="t">float</span>* S, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L) {  <span class="c">// one block per row, one thread per output column</span>
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x, c = <span class="v">threadIdx</span>.x;
+    <span class="t">float</span> acc = <span class="n">0</span>;
+    <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; L; j++) acc += S[(<span class="t">size_t</span>)i * L + j] * V[j * D + c];
+    O[i * D + c] = acc;
+}</code></pre></div>
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/11-attention_attention.tsv">сырая запись: 11-attention_attention.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	attention
+L	naive_ms	flash_ms	score_bytes	max_diff
+512	0.315	0.214	1048576	6.33e-08
+1024	1.212	0.418	4194304	6.15e-08
+2048	4.823	0.827	16777216	8.01e-08
+4096	19.227	1.661	67108864	8.94e-08
+8192	77.099	7.203	268435456	1.18e-07</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="rL"></div>
+    <div class="tl" id="rF"><svg id="rG" role="img" aria-label="Время наивного и тайлового attention в зависимости от длины последовательности"></svg></div>
+    <div class="key"><span><i style="background:var(--cu)"></i>наивно: три ядра</span><span><i style="background:var(--te)"></i>по тайлам: одно ядро</span></div>
+    <div class="kv" id="rK" style="margin-top:16px"></div>
+    <p class="cap" id="rT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Вживую: онлайн-softmax на вашей видеокарте</h2>
+    <div class="status" id="lSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Только шаг softmax, на строках из 32 768 чисел, одна рабочая группа на строку. Классический безопасный softmax читает каждую строку трижды: для максимума, для суммы и чтобы записать результат. Онлайн-версия находит максимум и сумму за одно чтение, затем пишет: два чтения вместо трёх ценой второй экспоненты на элемент. Если строки помещаются в кэш вашей видеокарты, лишнее чтение почти бесплатно, и обе версии сближаются.</p>
+    <div class="row"><button class="btn pri" id="lRun" disabled></button></div>
+    <div class="prog"><i id="lPr"></i></div>
+<div class="codebox"><div class="bar"><span>softmax.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="lW"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; x: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; y: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; n: <span class="t">vec4u</span>;
+<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sm: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sl: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+
+<span class="k">fn</span> <span class="f">reduce</span>(t: <span class="t">u32</span>, op: <span class="t">u32</span>) {             <span class="c">// op 0: max, 1: sum, 2: (m, l) pairs</span>
+    <span class="k">for</span> (<span class="k">var</span> s = <span class="n">128u</span>; s &gt; <span class="n">0u</span>; s &gt;&gt;= <span class="n">1u</span>) {
+        <span class="k">if</span> (t &lt; s) {
+            <span class="k">if</span> (op == <span class="n">0u</span>) { sm[t] = <span class="f">max</span>(sm[t], sm[t + s]); }
+            <span class="k">else</span> <span class="k">if</span> (op == <span class="n">1u</span>) { sl[t] = sl[t] + sl[t + s]; }
+            <span class="k">else</span> {
+                <span class="k">let</span> m = <span class="f">max</span>(sm[t], sm[t + s]);
+                sl[t] = sl[t] * <span class="f">exp</span>(sm[t] - m) + sl[t + s] * <span class="f">exp</span>(sm[t + s] - m);
+                sm[t] = m;
+            }
+        }
+        <span class="f">workgroupBarrier</span>();
+    }
+}
+
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">safe3</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+    <span class="k">let</span> b = g.x * n.x;
+    <span class="k">var</span> m = -<span class="n">3.0e38</span>;
+    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { m = <span class="f">max</span>(m, x[b + j]); }       <span class="c">// read 1</span>
+    sm[t] = m; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">0u</span>); m = sm[<span class="n">0</span>];
+    <span class="k">var</span> l = <span class="n">0.0</span>;
+    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { l += <span class="f">exp</span>(x[b + j] - m); }     <span class="c">// read 2</span>
+    sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">1u</span>); l = sl[<span class="n">0</span>];
+    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 3</span>
+}
+
+<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+<span class="k">fn</span> <span class="f">online</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+    <span class="k">let</span> b = g.x * n.x;
+    <span class="k">var</span> m = -<span class="n">3.0e38</span>;
+    <span class="k">var</span> l = <span class="n">0.0</span>;
+    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) {                                <span class="c">// read 1</span>
+        <span class="k">let</span> v = x[b + j];
+        <span class="k">let</span> m2 = <span class="f">max</span>(m, v);
+        l = l * <span class="f">exp</span>(m - m2) + <span class="f">exp</span>(v - m2);
+        m = m2;
+    }
+    sm[t] = m; sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">2u</span>);
+    m = sm[<span class="n">0</span>]; l = sl[<span class="n">0</span>];
+    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 2</span>
+}</code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <div id="lB"></div>
+    <div class="kv" id="lKV" style="margin-top:16px"></div>
+    <p class="cap" id="lT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Что компилятор может вывести сам, а что нет</h2>
+    <p>Первая серия этих материалов строит вручную небольшой компилятор нейросетей, и его проход слияния работает на графе операторов: поэлементный оператор после умножения матриц вливается в него, редукция завершает группу. Получив matmul → softmax → matmul, такой проход вливает масштабирование в первый matmul и останавливается на softmax, потому что максимуму и сумме softmax нужна вся строка. Это и есть наивная версия из этой главы: три ядра и матрица L × L в памяти.</p>
+    <p>Чтобы прийти к тайловой версии, компилятор должен сначала <b>переписать softmax в онлайн-форму</b>: заменить «максимум, потом сумма экспонент, потом деление» текущим обновлением (m, ℓ) и перемасштабированием частичного выхода. Это алгебраическое тождество про exp, а не преобразование циклов, и никакое общее правило слияния его не даёт. Когда softmax записан так, остальное (тайлы K и V, S в регистрах) — обычные тайлинг и слияние, которые умеют компиляторы уровня циклов.</p>
+    <p>На практике компиляторы держат это как образец. <code>scaled_dot_product_attention</code> в PyTorch вызывает написанное вручную ядро FlashAttention; Triton поставляет слитый attention как учебное ядро на своём блочном языке, с явно расписанным онлайн-softmax; GPU-бэкенд XLA и TVM умеют распознать подграф attention и отдать его слитому библиотечному ядру. В MLIR то же самое — шаблон переписывания на найденном подграфе.</p>
+  </div>
+  <div class="co think"><div class="h">Подумайте</div>
+    <p>Тайловое ядро обходится без матрицы L × L, но всё ещё читает каждый тайл K и V один раз для каждого блока из 64 запросов. Сколько это байт при L = 8192 и d = 64, и почему это вредит гораздо меньше, чем матрица оценок?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Блоков 8192/64 = 128, и каждый читает все K и V: 2 × 8192 × 64 × 4 байт = 4 МиБ на блок, 512 МиБ всего — больше байт, чем в самой матрице оценок, 8192² × 4. Разница в том, откуда они приходят. K и V вместе — 4 МиБ, это помещается в кэш L2 видеокарты (5,5 МБ у RTX 2080 Ti), поэтому после первых блоков повторные чтения обслуживает L2, а не DRAM. Матрица оценок пишется и читается по одному разу на элемент и не помещается ни в какой кэш. Тайлы запросов побольше сокращают повторные чтения ещё сильнее — это одна из причин, почему промышленные ядра отдают тайл из 128 запросов группе варпов.</p></details>
+  </div>
+</div>
+</section>
+
+</main>
+<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="async.html"><span>Назад</span>Асинхронность</a><a class="nx" href="backend.html"><span>Дальше</span>GPU-бэкенд для своего компилятора</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script src="../data.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/attention.js"></script>
+</body>
+</html>
