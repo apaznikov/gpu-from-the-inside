@@ -7,4 +7,4 @@
  "unnamedGPU":"an unnamed GPU","deviceLost":"<b>The GPU dropped the WebGPU device.</b> Reload the page.","webgpuOK":"<b>WebGPU works:</b> {0}.","webgpuFail":"<b>WebGPU failed to start:</b>",
  "needsJS":"This widget needs JavaScript. The recorded results are in the tables on this page.",
  "footer":"Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.",
- "license":"Text and diagrams CC BY 4.0, code MIT.","ai":"Written with AI assistance and checked against the recorded runs.","repo":"Source, programs and runs"}
+ "license":"Text and diagrams CC BY 4.0, code MIT.","repo":"Source, programs and runs"}
