@@ -79,7 +79,7 @@ function autoHL() {
     const lang = p.dataset.hl, t = p.textContent;
     if (!HL[lang] || p._hl === lang + t || p.querySelector('span') || !t.trim()) return;
     p._hl = lang + t;
-    if (WRAP[lang]) { p.classList.add('wrap'); p.style.setProperty('--h', WRAP[lang]); }
+    p.classList.toggle('wrap', !!WRAP[lang]); if (WRAP[lang]) p.style.setProperty('--h', WRAP[lang]);
     p.innerHTML = `<code class="lang-${lang}">${WRAP[lang] ? wrapLines(hl(t, lang)) : hl(t, lang)}</code>`;
   };
   document.querySelectorAll('pre[data-hl]').forEach(p => { run(p); new MutationObserver(() => run(p)).observe(p, {childList: true, attributes: true, attributeFilter: ['data-hl']}); });
