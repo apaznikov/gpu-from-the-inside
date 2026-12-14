@@ -146,7 +146,7 @@ P p[N];
     <h2 id="recorded">Recorded: stride and offset on an RTX 2080 Ti</h2>
     <p>The program copies 16 million floats twice over. In the first table thread <code>i</code> reads element <code>i·s</code> (wrapping around the array) for strides 1 to 32; in the second it reads <code>i + o</code> for offsets 0 to 32. The useful data is the same every time, 4 bytes read and 4 written per thread, so bandwidth counts 8 bytes per thread: what the program needed, not what the hardware moved.</p>
     <p>Two models predict the stride table. Both count the bytes a warp's read touches, plus the 128 bytes it writes. One assumes memory delivers 32-byte sectors, the other 64-byte pieces. Switch the chart to the offset table to see the prediction above answered.</p>
-    <codefile src="programs/03-coalescing/stride.cu" lang="cuda" lines="5-9,23-32"/>
+    <codefile src="programs/03-coalescing/stride.cu" lang="cuda" lines="5-34"/>
     <runlog src="runs/latest/03-coalescing_stride.tsv"/>
   </div>
   <div class="panel">

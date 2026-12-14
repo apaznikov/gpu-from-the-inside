@@ -84,13 +84,15 @@ def data_js():
     return "window.REC=" + json.dumps(rec, separators=(",", ":")) + ";\n"
 
 
-def slice_lines(text, spec):
+def slice_lines(text, spec, gap="…"):
     if not spec:
         return text.rstrip("\n")
     lines = text.splitlines()
     out = []
     for part in spec.split(","):
         a, _, b = part.partition("-")
+        if out:
+            out.append(gap)
         out += lines[int(a) - 1:int(b or a)]
     return "\n".join(out)
 
@@ -113,7 +115,7 @@ def expand(body, T, page):
         if not p.exists():
             fail(f"{page}: codefile {a['src']} missing")
             return ""
-        code = slice_lines(p.read_text(), a.get("lines"))
+        code = slice_lines(p.read_text(), a.get("lines"), "# …" if a.get("lang") in ("python", "py") else "// …")
         label = a["src"] + (f' · {a["lines"]}' if a.get("lines") else "")
         href = f'{REPO}/blob/main/{a["src"]}' + (f'#L{a["lines"].split("-")[0]}' if a.get("lines") else "")
         return codebox(code, a.get("lang", "cuda"), label, href, T)
