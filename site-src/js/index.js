@@ -32,9 +32,9 @@ const Q = [
    o: RU ? ['в 2 раза', 'в 10 раз', 'в 50 раз'] : ['2 times', '10 times', '50 times'],
    pick: () => { const x = by(mm, 'kernel', 'naive'), y = by(mm, 'kernel', 'cublas'); return x && y ? nearest(x.ms / y.ms, [2, 10, 50]) : -1; },
    a: () => { const x = by(mm, 'kernel', 'naive'), y = by(mm, 'kernel', 'cublas'); return x && y ? (RU ? `${nf(x.ms, 1)} мс против ${nf(y.ms, 2)} мс: в ${nf(x.ms / y.ms)} раз.` : `${nf(x.ms, 1)} ms against ${nf(y.ms, 2)} ms: ${nf(x.ms / y.ms)} times.`) : ''; }},
-  {ch: 'races', q: RU ? 'Миллион потоков делают counter += 1 без атомарных операций. Что окажется в счётчике?' : 'A million threads do counter += 1 without atomics. What ends up in the counter?',
-   o: RU ? ['ровно 1 048 576', 'чуть меньше миллиона', 'несколько десятков'] : ['exactly 1,048,576', 'a bit under a million', 'a few dozen'],
-   pick: () => { const p = cnt && cnt.filter(r => r.variant === 'plain'); if (!p || !p.length) return -1; const hi = Math.max(...p.map(r => r.result)); return hi === p[0].threads ? 0 : hi > p[0].threads / 2 ? 1 : 2; },
+  {ch: 'races', q: RU ? 'Миллион потоков делают counter += 1 без атомарных операций. Результат не определён и меняется от запуска к запуску. Где он оказался в записанных прогонах?' : 'A million threads do counter += 1 without atomics. The result is undefined and differs from run to run. Where did it land in the recorded runs?',
+   o: RU ? ['1 048 576 или почти: столкновения редки', 'сотни тысяч: теряется часть', 'несколько десятков: теряется почти всё'] : ['1,048,576 or nearly: collisions are rare', 'hundreds of thousands: some are lost', 'a few dozen: nearly all are lost'],
+   pick: () => { const p = cnt && cnt.filter(r => r.variant === 'plain'); if (!p || !p.length) return -1; const hi = Math.max(...p.map(r => r.result)); return hi > p[0].threads * .99 ? 0 : hi > p[0].threads / 100 ? 1 : 2; },
    a: () => { const p = cnt && cnt.filter(r => r.variant === 'plain').map(r => nf(r.result)); return p ? (RU ? `В пяти запусках: ${p.join(', ')}.` : `In five runs: ${p.join(', ')}.`) : ''; }},
 ];
 safe(() => {

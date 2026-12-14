@@ -103,7 +103,7 @@
 </div>
 <div class="co predict" id="p-count" data-right="c">
   <div class="h">Predict</div>
-  <p>After <code>count_plain</code>, the counter holds:</p>
+  <p>A racy program is promised nothing, so the final value is not defined and differs from run to run. Still, on a real GPU it lands somewhere. In the recorded runs of <code>count_plain</code>, the counter ended at:</p>
   <div class="opts">
     <button class="btn" data-o="a"><b>A</b>1,048,576 or very close: collisions are rare</button>
     <button class="btn" data-o="b"><b>B</b>about 32,768: each warp of 32 loses all but one increment</button>
