@@ -188,11 +188,11 @@ out[...] = t[tx][ty];  // a column out</pre>
 
 @compute @workgroup_size(32, 8)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
-    let x = wg.x * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let y = wg.y * 32u + l.y + j;
-        dst[y * p.n + x] = src[y * p.n + x];
-    }
+  let x = wg.x * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let y = wg.y * 32u + l.y + j;
+    dst[y * p.n + x] = src[y * p.n + x];
+  }
 }</pre></div>
     <div data-k="1" hidden><pre data-lang="wgsl" id="k1" data-label="1. naive">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -201,11 +201,11 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u
 
 @compute @workgroup_size(32, 8)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
-    let x = wg.x * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let y = wg.y * 32u + l.y + j;
-        dst[x * p.n + y] = src[y * p.n + x];   // writes by column
-    }
+  let x = wg.x * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let y = wg.y * 32u + l.y + j;
+    dst[x * p.n + y] = src[y * p.n + x];   // writes by column
+  }
 }</pre></div>
     <div data-k="2"><pre data-lang="wgsl" id="k2" data-label="2. 32 × 32 tile">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -216,17 +216,17 @@ fn idx(r: u32, c: u32) -&gt; u32 { return r * 32u + c; }
 
 @compute @workgroup_size(32, 8)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
-    let x = wg.x * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {          // read rows of the input
-        let r = l.y + j;
-        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
-    }
-    workgroupBarrier();                            // the whole tile is written
-    let x2 = wg.y * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {          // write rows of the output
-        let r = l.y + j;
-        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
-    }
+  let x = wg.x * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {          // read rows of the input
+    let r = l.y + j;
+    tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+  }
+  workgroupBarrier();                            // the whole tile is written
+  let x2 = wg.y * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {          // write rows of the output
+    let r = l.y + j;
+    dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+  }
 }</pre></div>
     <div data-k="3" hidden><pre data-lang="wgsl" id="k3" data-label="3. 32 × 33 tile">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -237,17 +237,17 @@ fn idx(r: u32, c: u32) -&gt; u32 { return r * 33u + c; }   // one spare column
 
 @compute @workgroup_size(32, 8)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
-    let x = wg.x * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let r = l.y + j;
-        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
-    }
-    workgroupBarrier();
-    let x2 = wg.y * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let r = l.y + j;
-        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
-    }
+  let x = wg.x * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let r = l.y + j;
+    tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+  }
+  workgroupBarrier();
+  let x2 = wg.y * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let r = l.y + j;
+    dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+  }
 }</pre></div>
     <div data-k="4" hidden><pre data-lang="wgsl" id="k4" data-label="4. swizzled tile">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -258,17 +258,17 @@ fn idx(r: u32, c: u32) -&gt; u32 { return r * 32u + (c ^ r); }   // XOR swizzle
 
 @compute @workgroup_size(32, 8)
 fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u) {
-    let x = wg.x * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let r = l.y + j;
-        tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
-    }
-    workgroupBarrier();
-    let x2 = wg.y * 32u + l.x;
-    for (var j = 0u; j &lt; 32u; j += 8u) {
-        let r = l.y + j;
-        dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
-    }
+  let x = wg.x * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let r = l.y + j;
+    tile[idx(r, l.x)] = src[(wg.y * 32u + r) * p.n + x];
+  }
+  workgroupBarrier();
+  let x2 = wg.y * 32u + l.x;
+  for (var j = 0u; j &lt; 32u; j += 8u) {
+    let r = l.y + j;
+    dst[(wg.x * 32u + r) * p.n + x2] = tile[idx(l.x, r)];
+  }
 }</pre></div>
   </div>
   <div class="panel">
@@ -293,14 +293,14 @@ fn main(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) l: vec3u
   <div>
 <pre data-lang="mlir" data-label="TritonGPU IR (simplified) and the MLIR gpu dialect">// a shared buffer in TritonGPU IR
 #shared = #ttg.swizzled_shared&lt;{
-  vec = 4, perPhase = 1, maxPhase = 8, order = [1, 0]
+ vec = 4, perPhase = 1, maxPhase = 8, order = [1, 0]
 }&gt;
 %t = ttg.local_alloc %x : (tensor&lt;64x64xf16, #blocked&gt;)
-       -&gt; !ttg.memdesc&lt;64x64xf16, #shared&gt;
+   -&gt; !ttg.memdesc&lt;64x64xf16, #shared&gt;
 
 // the same idea in the MLIR gpu dialect
 %tile = memref.alloc() : memref&lt;32x33xf32,
-          #gpu.address_space&lt;workgroup&gt;&gt;
+     #gpu.address_space&lt;workgroup&gt;&gt;
 gpu.barrier</pre>
     <p class="cap"><code>vec</code>, <code>perPhase</code> and <code>maxPhase</code> parametrise the XOR permutation: groups of <code>vec</code> elements are permuted, and the phase changes every <code>perPhase</code> rows. The names differ slightly between Triton versions.</p>
   </div>

@@ -149,35 +149,35 @@
 // y = a*x + y, по потоку на число
 __global__ void saxpy(int n, float a,
                       const float* x, float* y) {
-    // элемент этого потока
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    // лишние потоки ничего не делают
-    if (i &lt; n) y[i] = a * x[i] + y[i];
+  // элемент этого потока
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  // лишние потоки ничего не делают
+  if (i &lt; n) y[i] = a * x[i] + y[i];
 }
 
 int main() {
-    int n = 1 &lt;&lt; 20;
-    size_t bytes = n * sizeof(float);
-    // массивы в памяти CPU
-    std::vector&lt;float&gt; hx(n, 1.0f), hy(n, 2.0f);
-    // указатели в память GPU
-    float *x, *y;
-    cudaMalloc(&amp;x, bytes);
-    cudaMalloc(&amp;y, bytes);
-    // копируем вход на видеокарту
-    cudaMemcpy(x, hx.data(), bytes, cudaMemcpyHostToDevice);
-    cudaMemcpy(y, hy.data(), bytes, cudaMemcpyHostToDevice);
+  int n = 1 &lt;&lt; 20;
+  size_t bytes = n * sizeof(float);
+  // массивы в памяти CPU
+  std::vector&lt;float&gt; hx(n, 1.0f), hy(n, 2.0f);
+  // указатели в память GPU
+  float *x, *y;
+  cudaMalloc(&amp;x, bytes);
+  cudaMalloc(&amp;y, bytes);
+  // копируем вход на видеокарту
+  cudaMemcpy(x, hx.data(), bytes, cudaMemcpyHostToDevice);
+  cudaMemcpy(y, hy.data(), bytes, cudaMemcpyHostToDevice);
 
-    int threads = 256;
-    // n / 256 с округлением вверх
-    int blocks = (n + threads - 1) / threads;
-    // запуск: ставит ядро в очередь, сразу возвращается
-    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y);
+  int threads = 256;
+  // n / 256 с округлением вверх
+  int blocks = (n + threads - 1) / threads;
+  // запуск: ставит ядро в очередь, сразу возвращается
+  saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y);
 
-    // копируем обратно: ждёт окончания ядра
-    cudaMemcpy(hy.data(), y, bytes, cudaMemcpyDeviceToHost);
-    cudaFree(x);
-    cudaFree(y);
+  // копируем обратно: ждёт окончания ядра
+  cudaMemcpy(hy.data(), y, bytes, cudaMemcpyDeviceToHost);
+  cudaFree(x);
+  cudaFree(y);
 }</pre>
 <p class="cap">Минимальная версия записанной программы, без проверок ошибок; сама она среди записанных программ не значится. Собирается командой <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. Записанная <code>saxpy.cu</code> вдобавок проверяет каждый вызов и замеряет каждый запуск событиями CUDA.</p>
 </div>
@@ -369,12 +369,12 @@ int main() {
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    var i = g.x;                  // номер этого потока
-    loop {
-        if (i &gt;= p.n) { break; }
-        c[i] = a[i] + b[i];       // прочесть 8 байт, записать 4
-        i += p.stride;            // шаг = число потоков в сетке
-    }
+  var i = g.x;                  // номер этого потока
+  loop {
+    if (i &gt;= p.n) { break; }
+    c[i] = a[i] + b[i];         // прочесть 8 байт, записать 4
+    i += p.stride;              // шаг = число потоков в сетке
+  }
 }</pre>
   </div>
   <div class="panel">

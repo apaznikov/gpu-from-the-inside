@@ -117,7 +117,7 @@ P p[N];
     <div class="mem" id="aA"></div><p class="cap" style="margin:0">Варп читает 16 секторов ради 128 полезных байт: 25%.</p></div>
     <div class="panel"><b>Структура массивов</b>
 <pre data-hl="cuda">float x[N], y[N],
-      z[N], w[N];
+   z[N], w[N];
 … = x[i];</pre>
     <div class="mem" id="aB"></div><p class="cap" style="margin:0">Варп читает 4 сектора: 100%.</p></div>
   </div>
@@ -176,10 +176,10 @@ P p[N];
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    let t = g.x + g.y * p.w;             // номер этого потока
-    if (t &gt;= p.n) { return; }
-    let k = t * p.s;                     // адрес с шагом s
-    dst[t] = src[(k + k / p.e) % p.e];   // по кругу через весь массив
+  let t = g.x + g.y * p.w;             // номер этого потока
+  if (t &gt;= p.n) { return; }
+  let k = t * p.s;                     // адрес с шагом s
+  dst[t] = src[(k + k / p.e) % p.e];   // по кругу через весь массив
 }</pre>
   </div>
   <div class="panel">
@@ -206,10 +206,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   <div>
 <pre data-lang="mlir" data-label="Triton GPU IR: раскладка блока 16 × 32">// каждый поток: 4 числа подряд, одна 16-байтная загрузка
 #blocked = #ttg.blocked&lt;{
-  sizePerThread  = [1, 4],   // 4 числа на поток
-  threadsPerWarp = [4, 8],   // 8 потоков вдоль строки
-  warpsPerCTA    = [4, 1],   // 4 варпа вниз по строкам
-  order          = [1, 0]    // быстрое измерение — столбцы
+ sizePerThread  = [1, 4],   // 4 числа на поток
+ threadsPerWarp = [4, 8],   // 8 потоков вдоль строки
+ warpsPerCTA    = [4, 1],   // 4 варпа вниз по строкам
+ order          = [1, 0]    // быстрое измерение — столбцы
 }&gt;
 
 %x = tt.load %ptrs : tensor&lt;16x32x!tt.ptr&lt;f32&gt;, #blocked&gt;</pre>

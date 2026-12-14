@@ -117,7 +117,7 @@ P p[N];
     <div class="mem" id="aA"></div><p class="cap" style="margin:0">The warp reads 16 sectors for 128 useful bytes: 25%.</p></div>
     <div class="panel"><b>Structure of arrays</b>
 <pre data-hl="cuda">float x[N], y[N],
-      z[N], w[N];
+   z[N], w[N];
 … = x[i];</pre>
     <div class="mem" id="aB"></div><p class="cap" style="margin:0">The warp reads 4 sectors: 100%.</p></div>
   </div>
@@ -176,10 +176,10 @@ P p[N];
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    let t = g.x + g.y * p.w;             // this thread's number
-    if (t &gt;= p.n) { return; }
-    let k = t * p.s;                     // address with stride s
-    dst[t] = src[(k + k / p.e) % p.e];   // wrap around the whole array
+  let t = g.x + g.y * p.w;             // this thread's number
+  if (t &gt;= p.n) { return; }
+  let k = t * p.s;                     // address with stride s
+  dst[t] = src[(k + k / p.e) % p.e];   // wrap around the whole array
 }</pre>
   </div>
   <div class="panel">
@@ -206,10 +206,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   <div>
 <pre data-lang="mlir" data-label="Triton GPU IR: layout of a 16 × 32 block">// each thread: 4 numbers in a row, one 16-byte load
 #blocked = #ttg.blocked&lt;{
-  sizePerThread  = [1, 4],   // 4 numbers per thread
-  threadsPerWarp = [4, 8],   // 8 threads along a row
-  warpsPerCTA    = [4, 1],   // 4 warps down the rows
-  order          = [1, 0]    // columns are the fast dimension
+ sizePerThread  = [1, 4],   // 4 numbers per thread
+ threadsPerWarp = [4, 8],   // 8 threads along a row
+ warpsPerCTA    = [4, 1],   // 4 warps down the rows
+ order          = [1, 0]    // columns are the fast dimension
 }&gt;
 
 %x = tt.load %ptrs : tensor&lt;16x32x!tt.ptr&lt;f32&gt;, #blocked&gt;</pre>

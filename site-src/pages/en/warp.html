@@ -111,15 +111,15 @@
 <pre data-lang="cuda" data-label="hangs before Volta, works since">__device__ int lock = 0;
 
 __global__ void k(int* counter) {
-    bool done = false;
-    while (!done) {
-        if (atomicCAS(&amp;lock, 0, 1) == 0) {   // took the lock
-            *counter += 1;
-            __threadfence();
-            atomicExch(&amp;lock, 0);            // released it
-            done = true;
-        }
+  bool done = false;
+  while (!done) {
+    if (atomicCAS(&amp;lock, 0, 1) == 0) {   // took the lock
+      *counter += 1;
+      __threadfence();
+      atomicExch(&amp;lock, 0);              // released it
+      done = true;
     }
+  }
 }</pre>
 <pre data-lang="cuda" data-label="was common, now a bug">smem[lane] = v;          // all 32 threads write...
 v += smem[lane ^ 1];     // ...and read a neighbour at once
@@ -143,12 +143,12 @@ v += smem[lane ^ 1];</pre>
 <div id="fC0"><pre data-lang="cuda" data-label="butterfly">float v = data[i];
 // exchange with lane ^ offset
 for (int offset = 16; offset &gt; 0; offset /= 2)
-    v += __shfl_xor_sync(0xffffffff, v, offset);
+  v += __shfl_xor_sync(0xffffffff, v, offset);
 // every lane now holds the sum</pre></div>
 <div id="fC1" hidden><pre data-lang="cuda" data-label="shift down">float v = data[i];
 // take the value of lane + offset
 for (int offset = 16; offset &gt; 0; offset /= 2)
-    v += __shfl_down_sync(0xffffffff, v, offset);
+  v += __shfl_down_sync(0xffffffff, v, offset);
 // only lane 0 holds the correct sum</pre></div>
     <p class="cap">In WGSL it is one function, <code>subgroupAdd(v)</code>; inside, the browser and the driver take the same steps. Chapter 5 uses this shuffle as the last step of a reduction.</p>
   </div>
@@ -199,13 +199,13 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3u,
         @builtin(local_invocation_index) li: u32) {
-    var x = buf[gid.x];
-    if (((li / p.g) &amp; 1u) == 0u) {          // branch A
-        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, 1.0001, 0.5); }
-    } else {                                 // branch B
-        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, -0.9999, 1.25); }
-    }
-    buf[gid.x] = x;
+  var x = buf[gid.x];
+  if (((li / p.g) &amp; 1u) == 0u) {          // branch A
+    for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, 1.0001, 0.5); }
+  } else {                                 // branch B
+    for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, -0.9999, 1.25); }
+  }
+  buf[gid.x] = x;
 }</pre>
   </div>
   <div class="panel">
@@ -232,9 +232,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u,
   <div>
     <div class="g3">
 <pre data-lang="cuda" data-label="CUDA: branch">if (lane &lt; 16)
-    y = x * x;
+  y = x * x;
 else
-    y = x * 0.5f;</pre>
+  y = x * 0.5f;</pre>
 <pre data-lang="ptx" data-label="PTX: predicates">setp.lt.u32 %p, %lane, 16;
 @%p  mul.f32 %y, %x, %x;
 @!%p mul.f32 %y, %x, 0.5;</pre>

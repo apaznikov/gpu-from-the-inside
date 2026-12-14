@@ -178,14 +178,14 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u) {
-    let b = wg.x + wg.y * nw.x;
-    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  let b = wg.x + wg.y * nw.x;
+  s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  workgroupBarrier();
+  for (var k = 1u; k &lt; 256u; k *= 2u) {
+    if (t % (2u * k) == 0u) { s[t] += s[t + k]; }
     workgroupBarrier();
-    for (var k = 1u; k &lt; 256u; k *= 2u) {
-        if (t % (2u * k) == 0u) { s[t] += s[t + k]; }
-        workgroupBarrier();
-    }
-    if (t == 0u) { part[b] = s[0]; }
+  }
+  if (t == 0u) { part[b] = s[0]; }
 }</pre></div>
     <div data-k="1" hidden><pre data-lang="wgsl" id="k1" data-label="step 2: strided index">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -196,15 +196,15 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u) {
-    let b = wg.x + wg.y * nw.x;
-    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  let b = wg.x + wg.y * nw.x;
+  s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  workgroupBarrier();
+  for (var k = 1u; k &lt; 256u; k *= 2u) {
+    let j = 2u * k * t;
+    if (j &lt; 256u) { s[j] += s[j + k]; }
     workgroupBarrier();
-    for (var k = 1u; k &lt; 256u; k *= 2u) {
-        let j = 2u * k * t;
-        if (j &lt; 256u) { s[j] += s[j + k]; }
-        workgroupBarrier();
-    }
-    if (t == 0u) { part[b] = s[0]; }
+  }
+  if (t == 0u) { part[b] = s[0]; }
 }</pre></div>
     <div data-k="2"><pre data-lang="wgsl" id="k2" data-label="step 3: sequential addressing">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -215,14 +215,14 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u) {
-    let b = wg.x + wg.y * nw.x;
-    s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  let b = wg.x + wg.y * nw.x;
+  s[t] = select(0.0, src[b * 256u + t], b * 256u + t &lt; p.n);
+  workgroupBarrier();
+  for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+    if (t &lt; k) { s[t] += s[t + k]; }
     workgroupBarrier();
-    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
-        if (t &lt; k) { s[t] += s[t + k]; }
-        workgroupBarrier();
-    }
-    if (t == 0u) { part[b] = s[0]; }
+  }
+  if (t == 0u) { part[b] = s[0]; }
 }</pre></div>
     <div data-k="3" hidden><pre data-lang="wgsl" id="k3" data-label="step 4: add during the load">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -233,15 +233,15 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u) {
-    let b = wg.x + wg.y * nw.x;
-    let i = b * 512u + t;
-    s[t] = select(0.0, src[i] + src[i + 256u], i + 256u &lt; p.n);
+  let b = wg.x + wg.y * nw.x;
+  let i = b * 512u + t;
+  s[t] = select(0.0, src[i] + src[i + 256u], i + 256u &lt; p.n);
+  workgroupBarrier();
+  for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+    if (t &lt; k) { s[t] += s[t + k]; }
     workgroupBarrier();
-    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
-        if (t &lt; k) { s[t] += s[t + k]; }
-        workgroupBarrier();
-    }
-    if (t == 0u) { part[b] = s[0]; }
+  }
+  if (t == 0u) { part[b] = s[0]; }
 }</pre></div>
     <div data-k="4" hidden><pre data-lang="wgsl" id="k4" data-label="step 7: many elements per thread">struct P { n: u32 }
 @group(0) @binding(0) var&lt;storage, read&gt; src: array&lt;f32&gt;;
@@ -252,17 +252,17 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u) {
-    let b = wg.x + wg.y * nw.x;
-    let total = nw.x * nw.y * 256u;
-    var acc = 0.0;
-    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }   // grid-stride loop
-    s[t] = acc;
+  let b = wg.x + wg.y * nw.x;
+  let total = nw.x * nw.y * 256u;
+  var acc = 0.0;
+  for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }   // grid-stride loop
+  s[t] = acc;
+  workgroupBarrier();
+  for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
+    if (t &lt; k) { s[t] += s[t + k]; }
     workgroupBarrier();
-    for (var k = 128u; k &gt; 0u; k &gt;&gt;= 1u) {
-        if (t &lt; k) { s[t] += s[t + k]; }
-        workgroupBarrier();
-    }
-    if (t == 0u) { part[b] = s[0]; }
+  }
+  if (t == 0u) { part[b] = s[0]; }
 }</pre></div>
     <div data-k="5" hidden><pre data-lang="wgsl" id="k5" data-label="step 8: subgroups">enable subgroups;
 struct P { n: u32 }
@@ -275,18 +275,18 @@ var&lt;workgroup&gt; s: array&lt;f32, 256&gt;;
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u,
         @builtin(num_workgroups) nw: vec3u,
         @builtin(subgroup_invocation_id) lane: u32, @builtin(subgroup_size) sg: u32) {
-    let b = wg.x + wg.y * nw.x;
-    let total = nw.x * nw.y * 256u;
-    var acc = 0.0;
-    for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }
-    let r = subgroupAdd(acc);                  // sum over the warp
-    if (lane == 0u) { s[t / sg] = r; }
-    workgroupBarrier();
-    if (t == 0u) {
-        var a = 0.0;
-        for (var w = 0u; w &lt; 256u / sg; w++) { a += s[w]; }
-        part[b] = a;
-    }
+  let b = wg.x + wg.y * nw.x;
+  let total = nw.x * nw.y * 256u;
+  var acc = 0.0;
+  for (var i = b * 256u + t; i &lt; p.n; i += total) { acc += src[i]; }
+  let r = subgroupAdd(acc);                  // sum over the warp
+  if (lane == 0u) { s[t / sg] = r; }
+  workgroupBarrier();
+  if (t == 0u) {
+    var a = 0.0;
+    for (var w = 0u; w &lt; 256u / sg; w++) { a += s[w]; }
+    part[b] = a;
+  }
 }</pre></div>
   </div>
   <div class="panel">

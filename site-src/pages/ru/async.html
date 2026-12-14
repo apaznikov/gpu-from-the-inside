@@ -84,17 +84,17 @@
   </div>
   <div>
 <pre data-lang="cuda" data-label="постановка по кускам (в глубину)">for (int k = 0; k &lt; CH; k++) {
-    cudaStream_t st = s[k % NS];
-    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
-    work&lt;&lt;&lt;CN/256, 256, 0, st&gt;&gt;&gt;(d + k*CN, CN);
-    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
+  cudaStream_t st = s[k % NS];
+  cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
+  work&lt;&lt;&lt;CN/256, 256, 0, st&gt;&gt;&gt;(d + k*CN, CN);
+  cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
 }</pre>
 <pre data-lang="cuda" data-label="постановка по этапам (в ширину)">for (int k = 0; k &lt; CH; k++)
-    cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
+  cudaMemcpyAsync(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
 for (int k = 0; k &lt; CH; k++)
-    work&lt;&lt;&lt;CN/256, 256, 0, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
+  work&lt;&lt;&lt;CN/256, 256, 0, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
 for (int k = 0; k &lt; CH; k++)
-    cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</pre>
+  cudaMemcpyAsync(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</pre>
     <p class="cap">Оба цикла дают каждому куску те же три шага в том же потоке. Различается только порядок, в котором команды попадают в аппаратные очереди. Здесь каждое ядро занимает всю видеокарту, поэтому ядра идут одно за другим; небольшие ядра из разных потоков могут выполняться на SM и бок о бок.</p>
   </div>
 </div>
@@ -185,12 +185,12 @@ __shared__ float tile[2][T];
 load_async(tile[0], src, 0);            // __pipeline_memcpy_async per element
 __pipeline_commit();
 for (int k = 0; k &lt; nTiles; k++) {
-    if (k + 1 &lt; nTiles) load_async(tile[(k + 1) % 2], src, k + 1);
-    __pipeline_commit();
-    __pipeline_wait_prior(1);           // tile k has arrived
-    __syncthreads();
-    compute(tile[k % 2]);
-    __syncthreads();                    // before the buffer is overwritten
+  if (k + 1 &lt; nTiles) load_async(tile[(k + 1) % 2], src, k + 1);
+  __pipeline_commit();
+  __pipeline_wait_prior(1);           // tile k has arrived
+  __syncthreads();
+  compute(tile[k % 2]);
+  __syncthreads();                    // before the buffer is overwritten
 }</pre>
   </div>
 </div>

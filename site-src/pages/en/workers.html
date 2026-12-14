@@ -149,35 +149,35 @@
 // y = a*x + y, one thread per number
 __global__ void saxpy(int n, float a,
                       const float* x, float* y) {
-    // this thread's element
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    // surplus threads do nothing
-    if (i &lt; n) y[i] = a * x[i] + y[i];
+  // this thread's element
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  // surplus threads do nothing
+  if (i &lt; n) y[i] = a * x[i] + y[i];
 }
 
 int main() {
-    int n = 1 &lt;&lt; 20;
-    size_t bytes = n * sizeof(float);
-    // arrays in CPU memory
-    std::vector&lt;float&gt; hx(n, 1.0f), hy(n, 2.0f);
-    // pointers into GPU memory
-    float *x, *y;
-    cudaMalloc(&amp;x, bytes);
-    cudaMalloc(&amp;y, bytes);
-    // copy the input to the GPU
-    cudaMemcpy(x, hx.data(), bytes, cudaMemcpyHostToDevice);
-    cudaMemcpy(y, hy.data(), bytes, cudaMemcpyHostToDevice);
+  int n = 1 &lt;&lt; 20;
+  size_t bytes = n * sizeof(float);
+  // arrays in CPU memory
+  std::vector&lt;float&gt; hx(n, 1.0f), hy(n, 2.0f);
+  // pointers into GPU memory
+  float *x, *y;
+  cudaMalloc(&amp;x, bytes);
+  cudaMalloc(&amp;y, bytes);
+  // copy the input to the GPU
+  cudaMemcpy(x, hx.data(), bytes, cudaMemcpyHostToDevice);
+  cudaMemcpy(y, hy.data(), bytes, cudaMemcpyHostToDevice);
 
-    int threads = 256;
-    // n / 256, rounded up
-    int blocks = (n + threads - 1) / threads;
-    // launch: queues the kernel, returns at once
-    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y);
+  int threads = 256;
+  // n / 256, rounded up
+  int blocks = (n + threads - 1) / threads;
+  // launch: queues the kernel, returns at once
+  saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y);
 
-    // copy back: waits for the kernel
-    cudaMemcpy(hy.data(), y, bytes, cudaMemcpyDeviceToHost);
-    cudaFree(x);
-    cudaFree(y);
+  // copy back: waits for the kernel
+  cudaMemcpy(hy.data(), y, bytes, cudaMemcpyDeviceToHost);
+  cudaFree(x);
+  cudaFree(y);
 }</pre>
 <p class="cap">A minimal version of the recorded program, without error checks; it is not itself one of the recorded programs. It builds with <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. The recorded <code>saxpy.cu</code> also checks every call and times each launch with CUDA events.</p>
 </div>
@@ -369,12 +369,12 @@ int main() {
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    var i = g.x;                  // this thread's number
-    loop {
-        if (i &gt;= p.n) { break; }
-        c[i] = a[i] + b[i];       // read 8 bytes, write 4
-        i += p.stride;            // stride = threads in the grid
-    }
+  var i = g.x;                  // this thread's number
+  loop {
+    if (i &gt;= p.n) { break; }
+    c[i] = a[i] + b[i];         // read 8 bytes, write 4
+    i += p.stride;              // stride = threads in the grid
+  }
 }</pre>
   </div>
   <div class="panel">

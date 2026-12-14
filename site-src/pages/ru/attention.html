@@ -156,46 +156,46 @@ var&lt;workgroup&gt; sm: array&lt;f32, 256&gt;;
 var&lt;workgroup&gt; sl: array&lt;f32, 256&gt;;
 
 fn reduce(t: u32, op: u32) {             // op 0: max, 1: sum, 2: (m, l) pairs
-    for (var s = 128u; s &gt; 0u; s &gt;&gt;= 1u) {
-        if (t &lt; s) {
-            if (op == 0u) { sm[t] = max(sm[t], sm[t + s]); }
-            else if (op == 1u) { sl[t] = sl[t] + sl[t + s]; }
-            else {
-                let m = max(sm[t], sm[t + s]);
-                sl[t] = sl[t] * exp(sm[t] - m) + sl[t + s] * exp(sm[t + s] - m);
-                sm[t] = m;
-            }
-        }
-        workgroupBarrier();
+  for (var s = 128u; s &gt; 0u; s &gt;&gt;= 1u) {
+    if (t &lt; s) {
+      if (op == 0u) { sm[t] = max(sm[t], sm[t + s]); }
+      else if (op == 1u) { sl[t] = sl[t] + sl[t + s]; }
+      else {
+        let m = max(sm[t], sm[t + s]);
+        sl[t] = sl[t] * exp(sm[t] - m) + sl[t + s] * exp(sm[t + s] - m);
+        sm[t] = m;
+      }
     }
+    workgroupBarrier();
+  }
 }
 
 @compute @workgroup_size(256)
 fn safe3(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
-    let b = g.x * n.x;
-    var m = -3.0e38;
-    for (var j = t; j &lt; n.x; j += 256u) { m = max(m, x[b + j]); }       // read 1
-    sm[t] = m; workgroupBarrier(); reduce(t, 0u); m = sm[0];
-    var l = 0.0;
-    for (var j = t; j &lt; n.x; j += 256u) { l += exp(x[b + j] - m); }     // read 2
-    sl[t] = l; workgroupBarrier(); reduce(t, 1u); l = sl[0];
-    for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 3
+  let b = g.x * n.x;
+  var m = -3.0e38;
+  for (var j = t; j &lt; n.x; j += 256u) { m = max(m, x[b + j]); }       // read 1
+  sm[t] = m; workgroupBarrier(); reduce(t, 0u); m = sm[0];
+  var l = 0.0;
+  for (var j = t; j &lt; n.x; j += 256u) { l += exp(x[b + j] - m); }     // read 2
+  sl[t] = l; workgroupBarrier(); reduce(t, 1u); l = sl[0];
+  for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 3
 }
 
 @compute @workgroup_size(256)
 fn online(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) t: u32) {
-    let b = g.x * n.x;
-    var m = -3.0e38;
-    var l = 0.0;
-    for (var j = t; j &lt; n.x; j += 256u) {                                // read 1
-        let v = x[b + j];
-        let m2 = max(m, v);
-        l = l * exp(m - m2) + exp(v - m2);
-        m = m2;
-    }
-    sm[t] = m; sl[t] = l; workgroupBarrier(); reduce(t, 2u);
-    m = sm[0]; l = sl[0];
-    for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 2
+  let b = g.x * n.x;
+  var m = -3.0e38;
+  var l = 0.0;
+  for (var j = t; j &lt; n.x; j += 256u) {                                // read 1
+    let v = x[b + j];
+    let m2 = max(m, v);
+    l = l * exp(m - m2) + exp(v - m2);
+    m = m2;
+  }
+  sm[t] = m; sl[t] = l; workgroupBarrier(); reduce(t, 2u);
+  m = sm[0]; l = sl[0];
+  for (var j = t; j &lt; n.x; j += 256u) { y[b + j] = exp(x[b + j] - m) / l; }  // read 2
 }</pre>
   </div>
   <div class="panel">

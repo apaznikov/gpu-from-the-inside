@@ -109,11 +109,11 @@ const MAP = {
   fma: [/fma\.rn/, /^FFMA/], max: [/mov\.f32|max\.f32/, /^FMNMX/], st: [/st\.global/, /^STG/], ret: [/^ret;|^\}$/, /^EXIT|^BRA/],
 };
 const SRC = [
-  [['__global__ void axpy_relu(', 'sig']], [['    int n', 'n'], ','], [['    float a', 'a'], ','], [['    const float* __restrict__ x', 'x'], ','], [['    float* __restrict__ y', 'y'], [') {', 'sig']],
-  [['    int i = blockIdx.x * blockDim.x', 'idx']], [['            + threadIdx.x;', 'idx']],
-  ['    ', ['if (i < n)', 'if']],
-  ['        ', ['y[i] =', 'st'], ' ', ['fmaxf(', 'max'], ['a *', 'fma'], ' ', ['x[i]', 'ldx'], ' ', ['+', 'fma'], ' ', ['y[i]', 'ldy'], [',', 'max']],
-  ['                     ', ['0.0f)', 'max'], ';'],
+  [['__global__ void axpy_relu(', 'sig']], [['  int n', 'n'], ','], [['  float a', 'a'], ','], [['  const float* __restrict__ x', 'x'], ','], [['  float* __restrict__ y', 'y'], [') {', 'sig']],
+  [['  int i = blockIdx.x * blockDim.x', 'idx']], [['          + threadIdx.x;', 'idx']],
+  ['  ', ['if (i < n)', 'if']],
+  ['    ', ['y[i] =', 'st'], ' ', ['fmaxf(', 'max'], ['a *', 'fma'], ' ', ['x[i]', 'ldx'], ' ', ['+', 'fma'], ' ', ['y[i]', 'ldy'], [',', 'max']],
+  ['                 ', ['0.0f)', 'max'], ';'],
   [['}', 'ret']]];
 const M = {sel: 'ldx', pin: 'ldx'};
 function drawMap(from) {
@@ -270,7 +270,7 @@ function cuda(P) {
   P.ks.forEach(k => {
     const b = body(P, k, true), o = P.g.nodes[k.out];
     const prm = ['int n', ...k.sc.map(n => 'float ' + n.name), ...k.vec.map(n => 'const float* __restrict__ ' + bname(P, n)), 'float* __restrict__ ' + bname(P, o)];
-    out.push(`// ${S_.irK(k.i + 1)}: ${opsOf(P, k)} -> ${bname(P, o)}\n__global__ void k${k.i + 1}(${prm.join(', ')}) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < n) {\n${b.st.map(s => '        ' + s).join('\n')}\n        ${bname(P, o)}[i] = ${b.res};\n    }\n}`);
+    out.push(`// ${S_.irK(k.i + 1)}: ${opsOf(P, k)} -> ${bname(P, o)}\n__global__ void k${k.i + 1}(${prm.join(', ')}) {\n  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i < n) {\n${b.st.map(s => '        ' + s).join('\n')}\n    ${bname(P, o)}[i] = ${b.res};\n  }\n}`);
     launch.push(`k${k.i + 1}<<<(n + 255) / 256, 256>>>(n, ${[...k.sc.map(n => n.name), ...k.vec.map(n => bname(P, n)), bname(P, o)].join(', ')});`);
   });
   return out.join('\n\n') + `\n\n// host: n = ${L}\n` + launch.join('\n');
@@ -278,7 +278,7 @@ function cuda(P) {
 function wgsl(P, k) {
   const b = body(P, k, false), o = P.g.nodes[k.out];
   const bind = k.vec.map((n, j) => `@group(0) @binding(${j + 1}) var<storage, read> ${bname(P, n)}: array<f32>;`).join('\n');
-  return `// ${S_.irK(k.i + 1)}: ${opsOf(P, k)} -> ${bname(P, o)}\nstruct P { n: u32, s0: f32, s1: f32, s2: f32 }\n@group(0) @binding(0) var<uniform> p: P;\n${bind}\n@group(0) @binding(${k.vec.length + 1}) var<storage, read_write> ${bname(P, o)}: array<f32>;\n\n@compute @workgroup_size(256)\nfn main(@builtin(global_invocation_id) g: vec3u) {\n    let i = g.x;\n    if (i < p.n) {\n${b.st.map(s => '        ' + s).join('\n')}\n        ${bname(P, o)}[i] = ${b.res};\n    }\n}`;
+  return `// ${S_.irK(k.i + 1)}: ${opsOf(P, k)} -> ${bname(P, o)}\nstruct P { n: u32, s0: f32, s1: f32, s2: f32 }\n@group(0) @binding(0) var<uniform> p: P;\n${bind}\n@group(0) @binding(${k.vec.length + 1}) var<storage, read_write> ${bname(P, o)}: array<f32>;\n\n@compute @workgroup_size(256)\nfn main(@builtin(global_invocation_id) g: vec3u) {\n  let i = g.x;\n  if (i < p.n) {\n${b.st.map(s => '        ' + s).join('\n')}\n    ${bname(P, o)}[i] = ${b.res};\n  }\n}`;
 }
 function irText(P) {
   const N = P.g.nodes, an = id => { const n = N[id]; return n.op === 'const' ? lit(n.value) : n.op === 'input' ? n.name : (n.name || '%' + id); };

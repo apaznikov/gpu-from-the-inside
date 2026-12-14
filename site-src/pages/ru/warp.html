@@ -111,15 +111,15 @@
 <pre data-lang="cuda" data-label="зависает до Volta, работает начиная с Volta">__device__ int lock = 0;
 
 __global__ void k(int* counter) {
-    bool done = false;
-    while (!done) {
-        if (atomicCAS(&amp;lock, 0, 1) == 0) {   // взял замок
-            *counter += 1;
-            __threadfence();
-            atomicExch(&amp;lock, 0);            // отпустил
-            done = true;
-        }
+  bool done = false;
+  while (!done) {
+    if (atomicCAS(&amp;lock, 0, 1) == 0) {   // взял замок
+      *counter += 1;
+      __threadfence();
+      atomicExch(&amp;lock, 0);              // отпустил
+      done = true;
     }
+  }
 }</pre>
 <pre data-lang="cuda" data-label="было принято, теперь ошибка">smem[lane] = v;          // все 32 потока пишут...
 v += smem[lane ^ 1];     // ...и сразу читают соседа
@@ -143,12 +143,12 @@ v += smem[lane ^ 1];</pre>
 <div id="fC0"><pre data-lang="cuda" data-label="бабочка">float v = data[i];
 // обмен с дорожкой lane ^ offset
 for (int offset = 16; offset &gt; 0; offset /= 2)
-    v += __shfl_xor_sync(0xffffffff, v, offset);
+  v += __shfl_xor_sync(0xffffffff, v, offset);
 // теперь сумма в каждой дорожке</pre></div>
 <div id="fC1" hidden><pre data-lang="cuda" data-label="сдвиг вниз">float v = data[i];
 // берём значение дорожки lane + offset
 for (int offset = 16; offset &gt; 0; offset /= 2)
-    v += __shfl_down_sync(0xffffffff, v, offset);
+  v += __shfl_down_sync(0xffffffff, v, offset);
 // правильная сумма только в дорожке 0</pre></div>
     <p class="cap">В WGSL это одна функция, <code>subgroupAdd(v)</code>; внутри браузер и драйвер делают те же шаги. Глава 5 использует этот обмен как последний шаг редукции.</p>
   </div>
@@ -199,13 +199,13 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3u,
         @builtin(local_invocation_index) li: u32) {
-    var x = buf[gid.x];
-    if (((li / p.g) &amp; 1u) == 0u) {          // ветка A
-        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, 1.0001, 0.5); }
-    } else {                                 // ветка B
-        for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, -0.9999, 1.25); }
-    }
-    buf[gid.x] = x;
+  var x = buf[gid.x];
+  if (((li / p.g) &amp; 1u) == 0u) {          // ветка A
+    for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, 1.0001, 0.5); }
+  } else {                                 // ветка B
+    for (var k = 0u; k &lt; p.iters; k++) { x = fma(x, -0.9999, 1.25); }
+  }
+  buf[gid.x] = x;
 }</pre>
   </div>
   <div class="panel">
@@ -232,9 +232,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u,
   <div>
     <div class="g3">
 <pre data-lang="cuda" data-label="CUDA: ветвление">if (lane &lt; 16)
-    y = x * x;
+  y = x * x;
 else
-    y = x * 0.5f;</pre>
+  y = x * 0.5f;</pre>
 <pre data-lang="ptx" data-label="PTX: предикаты">setp.lt.u32 %p, %lane, 16;
 @%p  mul.f32 %y, %x, %x;
 @!%p mul.f32 %y, %x, 0.5;</pre>

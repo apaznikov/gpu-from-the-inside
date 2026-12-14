@@ -217,14 +217,14 @@ sm__sass_thread_inst_executed_op_fmul_pred_on.sum ./matmul</pre>
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    var a = vec4f(f32(g.x) * 1e-7);
-    var b = a + 0.5; var c = a + 0.25; var d = a + 0.125;
-    let m = vec4f(0.9999); let k = vec4f(0.0001);
-    for (var i = 0u; i &lt; ITERS; i++) {      // 4 chains x 4 lanes x 2 FLOP
-        a = fma(a, m, k); b = fma(b, m, k);
-        c = fma(c, m, k); d = fma(d, m, k);
-    }
-    o[g.x] = a + b + c + d;
+  var a = vec4f(f32(g.x) * 1e-7);
+  var b = a + 0.5; var c = a + 0.25; var d = a + 0.125;
+  let m = vec4f(0.9999); let k = vec4f(0.0001);
+  for (var i = 0u; i &lt; ITERS; i++) {      // 4 chains x 4 lanes x 2 FLOP
+    a = fma(a, m, k); b = fma(b, m, k);
+    c = fma(c, m, k); d = fma(d, m, k);
+  }
+  o[g.x] = a + b + c + d;
 }</pre>
   </div>
   <div class="panel">

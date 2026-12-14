@@ -137,7 +137,7 @@
 <div>
   <p>Это шаг дерева в блочной редукции с последовательной адресацией (шаг 3 главы 5), но барьер из него потерян. Теперь каждый блок из 256 потоков иногда возвращает неверную сумму, а иногда верную.</p>
 <pre data-lang="cuda" data-label="сломано">for (unsigned k = B / 2; k &gt; 0; k &gt;&gt;= 1) {
-    if (t &lt; k) s[t] += s[t + k];
+  if (t &lt; k) s[t] += s[t + k];
 }</pre>
   <div class="co check mc" data-right="c" data-ex="fix">
     <div class="h"><span>Какое тело цикла верно?</span></div>

@@ -269,10 +269,10 @@ var&lt;workgroup&gt; s: array&lt;u32, 256&gt;;
 @compute @workgroup_size(256)
 fn reverse(@builtin(workgroup_id) wg: vec3u,
            @builtin(local_invocation_index) t: u32) {
-    let base = wg.x * 256u;
-    s[t] = d[base + t];
-    workgroupBarrier();                         // removed in the racy version
-    d[base + t] = s[255u - t];
+  let base = wg.x * 256u;
+  s[t] = d[base + t];
+  workgroupBarrier();                         // removed in the racy version
+  d[base + t] = s[255u - t];
 }</pre>
   </div>
   <div class="panel">

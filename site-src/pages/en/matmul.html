@@ -196,9 +196,9 @@ def matmul(a_ptr, b_ptr, c_ptr, M, N, K,
         acc += tl.dot(a, b)       # the compiler picks warp and thread tiles
     tl.store(c_ptr + rm[:, None] * N + rn[None, :], acc)</pre>
 <pre data-lang="mlir" data-label="MLIR: the same tiling as transforms">%blk, %f0 = transform.structured.tile_using_forall %mm
-    tile_sizes [64, 64] (mapping = [#gpu.block&lt;y&gt;, #gpu.block&lt;x&gt;])
+  tile_sizes [64, 64] (mapping = [#gpu.block&lt;y&gt;, #gpu.block&lt;x&gt;])
 %thr, %f1 = transform.structured.tile_using_forall %blk
-    tile_sizes [4, 4] (mapping = [#gpu.thread&lt;y&gt;, #gpu.thread&lt;x&gt;])</pre>
+  tile_sizes [4, 4] (mapping = [#gpu.thread&lt;y&gt;, #gpu.thread&lt;x&gt;])</pre>
     <p class="cap">Sketches, not complete programs: the Triton kernel omits strides and edge masks, and the MLIR fragment omits the k loop and the promotion to shared memory.</p>
   </div>
 </div>

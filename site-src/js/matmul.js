@@ -258,13 +258,13 @@ const HDR = `struct P { n: u32, p1: u32, p2: u32, p3: u32 }
 const naive = rows => `${HDR}
 @compute @workgroup_size(16, 16)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    let r = ${rows ? 'g.x;   // neighbouring threads: neighbouring rows' : 'g.y;'}
-    let c = ${rows ? 'g.y;' : 'g.x;   // neighbouring threads: neighbouring columns'}
-    var acc = 0.0;
-    for (var k = 0u; k < p.n; k++) {
-        acc = fma(A[r * p.n + k], B[k * p.n + c], acc);
-    }
-    C[r * p.n + c] = acc;
+  let r = ${rows ? 'g.x;   // neighbouring threads: neighbouring rows' : 'g.y;'}
+  let c = ${rows ? 'g.y;' : 'g.x;   // neighbouring threads: neighbouring columns'}
+  var acc = 0.0;
+  for (var k = 0u; k < p.n; k++) {
+    acc = fma(A[r * p.n + k], B[k * p.n + c], acc);
+  }
+  C[r * p.n + c] = acc;
 }`;
 function tmpl(BM, BN, BK, TM, TN) {
   const WX = BN / TN, WY = BM / TM;
@@ -275,37 +275,37 @@ var<workgroup> Bs: array<f32, ${BK * BN}>;      // Bs[k * ${BN} + c]
 
 @compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
-    let tc = t % ${WX}u;
-    let tr = t / ${WX}u;
-    let bm = wg.y * ${BM}u;
-    let bn = wg.x * ${BN}u;
-    var acc: array<f32, ${TM * TN}>;             // this thread's results, in registers
-    var ra: array<f32, ${TM}>;
-    var rb: array<f32, ${TN}>;
-    for (var k0 = 0u; k0 < p.n; k0 += ${BK}u) {
-        for (var i = t; i < ${BM * BK}u; i += 256u) {     // tile of A -> shared
-            As[i] = A[(bm + i / ${BK}u) * p.n + k0 + i % ${BK}u];
-        }
-        for (var i = t; i < ${BK * BN}u; i += 256u) {     // tile of B -> shared
-            Bs[i] = B[(k0 + i / ${BN}u) * p.n + bn + i % ${BN}u];
-        }
-        workgroupBarrier();
-        for (var k = 0u; k < ${BK}u; k++) {
-            for (var m = 0u; m < ${TM}u; m++) { ra[m] = As[(tr + m * ${WY}u) * ${BK}u + k]; }
-            for (var c = 0u; c < ${TN}u; c++) { rb[c] = Bs[k * ${BN}u + tc + c * ${WX}u]; }
-            for (var m = 0u; m < ${TM}u; m++) {
-                for (var c = 0u; c < ${TN}u; c++) {
-                    acc[m * ${TN}u + c] = fma(ra[m], rb[c], acc[m * ${TN}u + c]);
-                }
-            }
-        }
-        workgroupBarrier();
+  let tc = t % ${WX}u;
+  let tr = t / ${WX}u;
+  let bm = wg.y * ${BM}u;
+  let bn = wg.x * ${BN}u;
+  var acc: array<f32, ${TM * TN}>;             // this thread's results, in registers
+  var ra: array<f32, ${TM}>;
+  var rb: array<f32, ${TN}>;
+  for (var k0 = 0u; k0 < p.n; k0 += ${BK}u) {
+    for (var i = t; i < ${BM * BK}u; i += 256u) {     // tile of A -> shared
+      As[i] = A[(bm + i / ${BK}u) * p.n + k0 + i % ${BK}u];
     }
-    for (var m = 0u; m < ${TM}u; m++) {
+    for (var i = t; i < ${BK * BN}u; i += 256u) {     // tile of B -> shared
+      Bs[i] = B[(k0 + i / ${BN}u) * p.n + bn + i % ${BN}u];
+    }
+    workgroupBarrier();
+    for (var k = 0u; k < ${BK}u; k++) {
+      for (var m = 0u; m < ${TM}u; m++) { ra[m] = As[(tr + m * ${WY}u) * ${BK}u + k]; }
+      for (var c = 0u; c < ${TN}u; c++) { rb[c] = Bs[k * ${BN}u + tc + c * ${WX}u]; }
+      for (var m = 0u; m < ${TM}u; m++) {
         for (var c = 0u; c < ${TN}u; c++) {
-            C[(bm + tr + m * ${WY}u) * p.n + bn + tc + c * ${WX}u] = acc[m * ${TN}u + c];
+          acc[m * ${TN}u + c] = fma(ra[m], rb[c], acc[m * ${TN}u + c]);
         }
+      }
     }
+    workgroupBarrier();
+  }
+  for (var m = 0u; m < ${TM}u; m++) {
+    for (var c = 0u; c < ${TN}u; c++) {
+      C[(bm + tr + m * ${WY}u) * p.n + bn + tc + c * ${WX}u] = acc[m * ${TN}u + c];
+    }
+  }
 }`;
 }
 const V = [

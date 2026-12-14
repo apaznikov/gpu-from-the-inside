@@ -202,19 +202,19 @@ fn h(x: f32) -&gt; f32 { return unpack2x16float(pack2x16float(vec2f(x, 0.0))).x;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-    let o = g.x * 4096u;
-    var s32 = 0.0;  var s16 = 0.0;  var s8 = 0.0;
-    for (var k = 0u; k &lt; 4096u; k++) {
-        let p = a[o + k] * b[o + k];      // exact: 11 bits x 11 bits
-        s32 = s32 + p;                     // FP32 sum
-        s16 = h(s16 + p);                  // FP16 sum, one product at a time
-    }
-    for (var k = 0u; k &lt; 4096u; k += 8u) {
-        var q = 0.0;                       // 8 products, as in one m16n8k8 step
-        for (var j = 0u; j &lt; 8u; j++) { q = q + a[o + k + j] * b[o + k + j]; }
-        s8 = h(s8 + q);                    // then one FP16 rounding
-    }
-    out[g.x * 3u] = s32;  out[g.x * 3u + 1u] = s16;  out[g.x * 3u + 2u] = s8;
+  let o = g.x * 4096u;
+  var s32 = 0.0;  var s16 = 0.0;  var s8 = 0.0;
+  for (var k = 0u; k &lt; 4096u; k++) {
+    let p = a[o + k] * b[o + k];      // exact: 11 bits x 11 bits
+    s32 = s32 + p;                     // FP32 sum
+    s16 = h(s16 + p);                  // FP16 sum, one product at a time
+  }
+  for (var k = 0u; k &lt; 4096u; k += 8u) {
+    var q = 0.0;                       // 8 products, as in one m16n8k8 step
+    for (var j = 0u; j &lt; 8u; j++) { q = q + a[o + k + j] * b[o + k + j]; }
+    s8 = h(s8 + q);                    // then one FP16 rounding
+  }
+  out[g.x * 3u] = s32;  out[g.x * 3u + 1u] = s16;  out[g.x * 3u + 2u] = s8;
 }</pre>
   </div>
   <div class="panel">

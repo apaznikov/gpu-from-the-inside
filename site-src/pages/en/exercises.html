@@ -137,7 +137,7 @@
 <div>
   <p>This is the tree step of a block reduction with sequential addressing (step 3 of chapter 5), but its barrier was lost. Every block of 256 threads now returns a wrong sum on some runs and a right one on others.</p>
 <pre data-lang="cuda" data-label="broken">for (unsigned k = B / 2; k &gt; 0; k &gt;&gt;= 1) {
-    if (t &lt; k) s[t] += s[t + k];
+  if (t &lt; k) s[t] += s[t + k];
 }</pre>
   <div class="co check mc" data-right="c" data-ex="fix">
     <div class="h"><span>Which body is correct?</span></div>

@@ -211,105 +211,105 @@ const HDR = `struct P { r: u32, c: u32 }
 var<workgroup> red: array<f32, 256>;
 
 fn rmax(t: u32, v: f32) -> f32 {                 // max over the workgroup
-    red[t] = v;
+  red[t] = v;
+  workgroupBarrier();
+  for (var k = 128u; k > 0u; k >>= 1u) {
+    if (t < k) { red[t] = max(red[t], red[t + k]); }
     workgroupBarrier();
-    for (var k = 128u; k > 0u; k >>= 1u) {
-        if (t < k) { red[t] = max(red[t], red[t + k]); }
-        workgroupBarrier();
-    }
-    let r = red[0];
-    workgroupBarrier();
-    return r;
+  }
+  let r = red[0];
+  workgroupBarrier();
+  return r;
 }
 fn rsum(t: u32, v: f32) -> f32 {                 // sum over the workgroup
-    red[t] = v;
+  red[t] = v;
+  workgroupBarrier();
+  for (var k = 128u; k > 0u; k >>= 1u) {
+    if (t < k) { red[t] = red[t] + red[t + k]; }
     workgroupBarrier();
-    for (var k = 128u; k > 0u; k >>= 1u) {
-        if (t < k) { red[t] = red[t] + red[t + k]; }
-        workgroupBarrier();
-    }
-    let r = red[0];
-    workgroupBarrier();
-    return r;
+  }
+  let r = red[0];
+  workgroupBarrier();
+  return r;
 }
 `;
 const ROW = `@compute @workgroup_size(256)
 fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3u) {
-    let row = wg.x;
-    let base = row * p.c;`;
+  let row = wg.x;
+  let base = row * p.c;`;
 const EW = body => `${HDR}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
-    let i = g.x + g.y * nw.x * 256u;
-    if (i >= p.r * p.c) { return; }
+  let i = g.x + g.y * nw.x * 256u;
+  if (i >= p.r * p.c) { return; }
     ${body}
 }`;
 const K_MAX = `${HDR}
 // row max -> aux[row]
 ${ROW}
-    var m = -3.4e38;
-    for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
-    let r = rmax(t, m);
-    if (t == 0u) { aux[row] = r; }
+  var m = -3.4e38;
+  for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
+  let r = rmax(t, m);
+  if (t == 0u) { aux[row] = r; }
 }`;
 const K_SUM = `${HDR}
 // row sum of y -> aux[r + row]
 ${ROW}
-    var s = 0.0;
-    for (var j = t; j < p.c; j += 256u) { s += y[base + j]; }
-    let r = rsum(t, s);
-    if (t == 0u) { aux[p.r + row] = r; }
+  var s = 0.0;
+  for (var j = t; j < p.c; j += 256u) { s += y[base + j]; }
+  let r = rsum(t, s);
+  if (t == 0u) { aux[p.r + row] = r; }
 }`;
 const K_EXPSUM = `${HDR}
 // y = exp(x - max), row sum -> aux[r + row]
 ${ROW}
-    let m = aux[row];
-    var s = 0.0;
-    for (var j = t; j < p.c; j += 256u) {
-        let e = exp(x[base + j] - m);
-        y[base + j] = e;
-        s += e;
-    }
-    let r = rsum(t, s);
-    if (t == 0u) { aux[p.r + row] = r; }
+  let m = aux[row];
+  var s = 0.0;
+  for (var j = t; j < p.c; j += 256u) {
+    let e = exp(x[base + j] - m);
+    y[base + j] = e;
+    s += e;
+  }
+  let r = rsum(t, s);
+  if (t == 0u) { aux[p.r + row] = r; }
 }`;
 const K_DIV = EW('y[i] = y[i] / aux[p.r + i / p.c];');
 const K_F3 = `${HDR}
 // one kernel, three passes over the row
 ${ROW}
-    var m = -3.4e38;
-    for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
-    let M = rmax(t, m);
-    var s = 0.0;
-    for (var j = t; j < p.c; j += 256u) { s += exp(x[base + j] - M); }
-    let S = rsum(t, s);
-    for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / S; }
+  var m = -3.4e38;
+  for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
+  let M = rmax(t, m);
+  var s = 0.0;
+  for (var j = t; j < p.c; j += 256u) { s += exp(x[base + j] - M); }
+  let S = rsum(t, s);
+  for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / S; }
 }`;
 const K_ON = `${HDR}
 // one kernel, online softmax: two passes over the row
 ${ROW}
-    var m = -3.4e38;
-    var l = 0.0;
-    for (var j = t; j < p.c; j += 256u) {
-        let v = x[base + j];
-        if (v > m) { l = l * exp(m - v) + 1.0; m = v; }
-        else { l += exp(v - m); }
-    }
-    let M = rmax(t, m);
-    let L = rsum(t, l * exp(m - M));
-    for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / L; }
+  var m = -3.4e38;
+  var l = 0.0;
+  for (var j = t; j < p.c; j += 256u) {
+    let v = x[base + j];
+    if (v > m) { l = l * exp(m - v) + 1.0; m = v; }
+    else { l += exp(v - m); }
+  }
+  let M = rmax(t, m);
+  let L = rsum(t, l * exp(m - M));
+  for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / L; }
 }`;
 const K_REG = E => `${HDR}
 // one kernel, the row in registers: ${E} values per thread
 ${ROW}
-    var v: array<f32, ${E}>;
-    var m = -3.4e38;
-    for (var q = 0u; q < ${E}u; q++) { v[q] = x[base + t + q * 256u]; m = max(m, v[q]); }
-    let M = rmax(t, m);
-    var s = 0.0;
-    for (var q = 0u; q < ${E}u; q++) { v[q] = exp(v[q] - M); s += v[q]; }
-    let S = rsum(t, s);
-    for (var q = 0u; q < ${E}u; q++) { y[base + t + q * 256u] = v[q] / S; }
+  var v: array<f32, ${E}>;
+  var m = -3.4e38;
+  for (var q = 0u; q < ${E}u; q++) { v[q] = x[base + t + q * 256u]; m = max(m, v[q]); }
+  let M = rmax(t, m);
+  var s = 0.0;
+  for (var q = 0u; q < ${E}u; q++) { v[q] = exp(v[q] - M); s += v[q]; }
+  let S = rsum(t, s);
+  for (var q = 0u; q < ${E}u; q++) { y[base + t + q * 256u] = v[q] / S; }
 }`;
 const VER = [
   {tr: 8, ln: 5, trips: 'k r k r w k r w k r k r w', ks: () => [['row', K_MAX], ['ew', EW('y[i] = x[i] - aux[i / p.c];')], ['ew', EW('y[i] = exp(y[i]);')], ['row', K_SUM], ['ew', K_DIV]]},

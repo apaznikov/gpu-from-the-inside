@@ -296,21 +296,21 @@ function drawCode() {
   const [bx, by] = BL[GP.b], gx = Math.ceil(GW / bx), gy = Math.ceil(GH / by);
   const L = [
 `__global__ void add(const float* a, const float* b, float* c, int W, int H) {
-    int x = blockIdx.x * blockDim.x + threadIdx.x;
-    int y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x < W && y < H) {
-        int k = y * W + x;
-        c[k] = a[k] + b[k];
-    }
+  int x = blockIdx.x * blockDim.x + threadIdx.x;
+  int y = blockIdx.y * blockDim.y + threadIdx.y;
+  if (x < W && y < H) {
+    int k = y * W + x;
+    c[k] = a[k] + b[k];
+  }
 }
 // launch: a grid of ${gx}×${gy} blocks of ${bx}×${by} threads
 add<<<dim3(${gx}, ${gy}), dim3(${bx}, ${by})>>>(a, b, c, 20, 12);`,
 `@compute @workgroup_size(${bx}, ${by})
 fn add(@builtin(global_invocation_id) g: vec3u) {
-    if (g.x < 20u && g.y < 12u) {
-        let k = g.y * 20u + g.x;
-        c[k] = a[k] + b[k];
-    }
+  if (g.x < 20u && g.y < 12u) {
+    let k = g.y * 20u + g.x;
+    c[k] = a[k] + b[k];
+  }
 }
 // launch: pass.dispatchWorkgroups(${gx}, ${gy});`,
 `@triton.jit
