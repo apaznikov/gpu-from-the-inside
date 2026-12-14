@@ -55,18 +55,18 @@
 <div>
 <h2 id="swap">Before reading on: two indices swapped</h2>
 <p>The first two kernels of the recorded program are the same three lines. The only difference is which of the two thread coordinates walks the rows of C and which walks the columns. Both do 2n³ operations and read the same numbers.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L6">programs/06-matmul/matmul.cu · 6-17</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">naive</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks rows: uncoalesced</span>
-    <span class="t">int</span> r = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, c = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
-    C[r * n + c] = acc;
-}
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">coalesced</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks columns</span>
-    <span class="t">int</span> c = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
-    C[r * n + c] = acc;
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L6">programs/06-matmul/matmul.cu · 6-17</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">naive</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks rows: uncoalesced</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> r = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, c = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
+</span><span class="ln" style="--i:2"><span class="in">  </span>C[r * n + c] = acc;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">coalesced</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks columns</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> c = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k++) acc += A[r * n + k] * B[k * n + c];
+</span><span class="ln" style="--i:2"><span class="in">  </span>C[r * n + c] = acc;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-swap" data-right="a">
   <div class="h">Predict</div>
@@ -105,21 +105,21 @@
     <h2 id="tiles">Shared-memory tiles: load once, use T times</h2>
     <p>A block computes a T × T tile of C. All its threads need the same T rows of A and the same T columns of B. So the block walks k in steps of T: every thread copies one number of A and one of B into shared memory (chapter 4), the block waits at <code>__syncthreads()</code>, and every thread does T multiply-adds from shared memory. A second barrier keeps the next copy from overwriting numbers still in use.</p>
     <p>Each number now comes from global memory once per block instead of once per thread: global loads per FMA fall from 2 to 2/T. The limit is the block itself. With one thread per element of C, T × T threads must fit in a block (1024 at most), and two T × T tiles must fit in shared memory. Move the slider.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-32</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
-    <span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
-    <span class="t">int</span> c = <span class="v">blockIdx</span>.x * TS + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * TS + <span class="v">threadIdx</span>.y;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += TS) {
-        a[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = A[r * n + t + <span class="v">threadIdx</span>.x];
-        b[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = B[(t + <span class="v">threadIdx</span>.y) * n + c];
-        <span class="f">__syncthreads</span>();
-<span class="p">#pragma unroll</span>
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; TS; k++) acc += a[<span class="v">threadIdx</span>.y][k] * b[k][<span class="v">threadIdx</span>.x];
-        <span class="f">__syncthreads</span>();
-    }
-    C[r * n + c] = acc;
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-32</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> c = <span class="v">blockIdx</span>.x * TS + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * TS + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += TS) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>a[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = A[r * n + t + <span class="v">threadIdx</span>.x];
+</span><span class="ln" style="--i:4"><span class="in">    </span>b[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = B[(t + <span class="v">threadIdx</span>.y) * n + c];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; TS; k++) acc += a[<span class="v">threadIdx</span>.y][k] * b[k][<span class="v">threadIdx</span>.x];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>C[r * n + c] = acc;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="sl"><label class="lbl" for="tT"><span>Tile size T</span><b id="tTv"></b></label><input type="range" id="tT" min="0" max="4" step="1" value="3"></div>
@@ -151,36 +151,36 @@
 <div class="g2">
   <div>
     <p>The program multiplies two 2048 × 2048 matrices with the four kernels above and with cuBLAS SGEMM, takes the median of 9 launches, and compares every element of each result with the cuBLAS result. The register-tile kernel:</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L33">programs/06-matmul/matmul.cu · 33-62</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="c">// Register tiles: a 64x64 block tile, each thread computes a 4x4 patch of C.</span>
-<span class="k">constexpr</span> <span class="t">int</span> BM = <span class="n">64</span>, BK = <span class="n">16</span>, TM = <span class="n">4</span>;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">regtile</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {
-    <span class="k">__shared__</span> <span class="t">float</span> a[BK][BM], b[BK][BM];
-    <span class="t">int</span> tx = <span class="v">threadIdx</span>.x % <span class="n">16</span>, ty = <span class="v">threadIdx</span>.x / <span class="n">16</span>;
-    <span class="t">int</span> r0 = <span class="v">blockIdx</span>.y * BM, c0 = <span class="v">blockIdx</span>.x * BM;
-    <span class="t">float</span> acc[TM][TM] = {};
-    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += BK) {
-        <span class="k">for</span> (<span class="t">int</span> i = <span class="v">threadIdx</span>.x; i &lt; BM * BK; i += <span class="n">256</span>) {
-            <span class="t">int</span> rr = i / BK, kk = i % BK;
-            a[kk][rr] = A[(r0 + rr) * n + t + kk];
-            <span class="t">int</span> k2 = i / BM, cc = i % BM;
-            b[k2][cc] = B[(t + k2) * n + c0 + cc];
-        }
-        <span class="f">__syncthreads</span>();
-<span class="p">#pragma unroll</span>
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; BK; k++) {
-            <span class="t">float</span> ra[TM], rb[TM];
-<span class="p">#pragma unroll</span>
-            <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++) { ra[i] = a[k][ty * TM + i]; rb[i] = b[k][tx * TM + i]; }
-<span class="p">#pragma unroll</span>
-            <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
-<span class="p">#pragma unroll</span>
-                <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) acc[i][j] += ra[i] * rb[j];
-        }
-        <span class="f">__syncthreads</span>();
-    }
-    <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
-        <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) C[(r0 + ty * TM + i) * n + c0 + tx * TM + j] = acc[i][j];
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L33">programs/06-matmul/matmul.cu · 33-62</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="c">// Register tiles: a 64x64 block tile, each thread computes a 4x4 patch of C.</span>
+</span><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> BM = <span class="n">64</span>, BK = <span class="n">16</span>, TM = <span class="n">4</span>;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">regtile</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> a[BK][BM], b[BK][BM];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> tx = <span class="v">threadIdx</span>.x % <span class="n">16</span>, ty = <span class="v">threadIdx</span>.x / <span class="n">16</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> r0 = <span class="v">blockIdx</span>.y * BM, c0 = <span class="v">blockIdx</span>.x * BM;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc[TM][TM] = {};
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += BK) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> i = <span class="v">threadIdx</span>.x; i &lt; BM * BK; i += <span class="n">256</span>) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">int</span> rr = i / BK, kk = i % BK;
+</span><span class="ln" style="--i:6"><span class="in">      </span>a[kk][rr] = A[(r0 + rr) * n + t + kk];
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">int</span> k2 = i / BM, cc = i % BM;
+</span><span class="ln" style="--i:6"><span class="in">      </span>b[k2][cc] = B[(t + k2) * n + c0 + cc];
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; BK; k++) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">float</span> ra[TM], rb[TM];
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++) { ra[i] = a[k][ty * TM + i]; rb[i] = b[k][tx * TM + i]; }
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) acc[i][j] += ra[i] * rb[j];
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; TM; i++)
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; TM; j++) C[(r0 + ty * TM + i) * n + c0 + tx * TM + j] = acc[i][j];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="co predict" id="p-err" data-right="b">
       <div class="h">Predict</div>
       <p>The kernels sum 2048 products per element in float. Compared element by element with cuBLAS, the largest difference is:</p>
@@ -238,7 +238,7 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
     <div class="prog"><i id="bPr"></i></div>
     <div class="lbl" style="margin-top:16px">Kernel text</div>
     <div id="bV" style="margin-bottom:8px"></div>
-    <div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK"><code class="lang-wgsl">…</code></pre></div>
+    <div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0">…</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -267,26 +267,26 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>Triton: one program per block tile</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-python"><span class="v">@triton.autotune</span>(configs=[
-    triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BN&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BK&#x27;</span>: <span class="n">16</span>}, num_warps=<span class="n">4</span>),
-    triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BN&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BK&#x27;</span>: <span class="n">8</span>},  num_warps=<span class="n">8</span>),
-], key=[<span class="s">&#x27;M&#x27;</span>, <span class="s">&#x27;N&#x27;</span>, <span class="s">&#x27;K&#x27;</span>])
-<span class="v">@triton.jit</span>
-<span class="k">def</span> <span class="f">matmul</span>(a_ptr, b_ptr, c_ptr, M, N, K,
-           BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
-    rm = tl.<span class="f">program_id</span>(<span class="n">0</span>) * BM + tl.<span class="f">arange</span>(<span class="n">0</span>, BM)
-    rn = tl.<span class="f">program_id</span>(<span class="n">1</span>) * BN + tl.<span class="f">arange</span>(<span class="n">0</span>, BN)
-    rk = tl.<span class="f">arange</span>(<span class="n">0</span>, BK)
-    acc = tl.<span class="f">zeros</span>((BM, BN), dtype=tl.float32)
-    <span class="k">for</span> k <span class="k">in</span> <span class="f">range</span>(<span class="n">0</span>, K, BK):
-        a = tl.<span class="f">load</span>(a_ptr + rm[:, <span class="k">None</span>] * K + (k + rk)[<span class="k">None</span>, :])
-        b = tl.<span class="f">load</span>(b_ptr + (k + rk)[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :])
-        acc += tl.<span class="f">dot</span>(a, b)       <span class="c"># the compiler picks warp and thread tiles</span>
-    tl.<span class="f">store</span>(c_ptr + rm[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :], acc)</code></pre></div>
-<div class="codebox"><div class="bar"><span>MLIR: the same tiling as transforms</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-mlir"><span class="v">%blk</span>, <span class="v">%f0</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%mm</span>
-    tile_sizes [<span class="n">64</span>, <span class="n">64</span>] (mapping = [<span class="v">#gpu.block</span>&lt;y&gt;, <span class="v">#gpu.block</span>&lt;x&gt;])
-<span class="v">%thr</span>, <span class="v">%f1</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%blk</span>
-    tile_sizes [<span class="n">4</span>, <span class="n">4</span>] (mapping = [<span class="v">#gpu.thread</span>&lt;y&gt;, <span class="v">#gpu.thread</span>&lt;x&gt;])</code></pre></div>
+<div class="codebox"><div class="bar"><span>Triton: one program per block tile</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0"><span class="v">@triton.autotune</span>(configs=[
+</span><span class="ln" style="--i:4"><span class="in">    </span>triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BN&#x27;</span>: <span class="n">64</span>,  <span class="s">&#x27;BK&#x27;</span>: <span class="n">16</span>}, num_warps=<span class="n">4</span>),
+</span><span class="ln" style="--i:4"><span class="in">    </span>triton.<span class="f">Config</span>({<span class="s">&#x27;BM&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BN&#x27;</span>: <span class="n">128</span>, <span class="s">&#x27;BK&#x27;</span>: <span class="n">8</span>},  num_warps=<span class="n">8</span>),
+</span><span class="ln" style="--i:0">], key=[<span class="s">&#x27;M&#x27;</span>, <span class="s">&#x27;N&#x27;</span>, <span class="s">&#x27;K&#x27;</span>])
+</span><span class="ln" style="--i:0"><span class="v">@triton.jit</span>
+</span><span class="ln" style="--i:0"><span class="k">def</span> <span class="f">matmul</span>(a_ptr, b_ptr, c_ptr, M, N, K,
+</span><span class="ln" style="--i:11"><span class="in">           </span>BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+</span><span class="ln" style="--i:4"><span class="in">    </span>rm = tl.<span class="f">program_id</span>(<span class="n">0</span>) * BM + tl.<span class="f">arange</span>(<span class="n">0</span>, BM)
+</span><span class="ln" style="--i:4"><span class="in">    </span>rn = tl.<span class="f">program_id</span>(<span class="n">1</span>) * BN + tl.<span class="f">arange</span>(<span class="n">0</span>, BN)
+</span><span class="ln" style="--i:4"><span class="in">    </span>rk = tl.<span class="f">arange</span>(<span class="n">0</span>, BK)
+</span><span class="ln" style="--i:4"><span class="in">    </span>acc = tl.<span class="f">zeros</span>((BM, BN), dtype=tl.float32)
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> k <span class="k">in</span> <span class="f">range</span>(<span class="n">0</span>, K, BK):
+</span><span class="ln" style="--i:8"><span class="in">        </span>a = tl.<span class="f">load</span>(a_ptr + rm[:, <span class="k">None</span>] * K + (k + rk)[<span class="k">None</span>, :])
+</span><span class="ln" style="--i:8"><span class="in">        </span>b = tl.<span class="f">load</span>(b_ptr + (k + rk)[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :])
+</span><span class="ln" style="--i:8"><span class="in">        </span>acc += tl.<span class="f">dot</span>(a, b)       <span class="c"># the compiler picks warp and thread tiles</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>tl.<span class="f">store</span>(c_ptr + rm[:, <span class="k">None</span>] * N + rn[<span class="k">None</span>, :], acc)</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>MLIR: the same tiling as transforms</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-mlir"><span class="ln" style="--i:0"><span class="v">%blk</span>, <span class="v">%f0</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%mm</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>tile_sizes [<span class="n">64</span>, <span class="n">64</span>] (mapping = [<span class="v">#gpu.block</span>&lt;y&gt;, <span class="v">#gpu.block</span>&lt;x&gt;])
+</span><span class="ln" style="--i:0"><span class="v">%thr</span>, <span class="v">%f1</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%blk</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>tile_sizes [<span class="n">4</span>, <span class="n">4</span>] (mapping = [<span class="v">#gpu.thread</span>&lt;y&gt;, <span class="v">#gpu.thread</span>&lt;x&gt;])</span></code></pre></div>
     <p class="cap">Sketches, not complete programs: the Triton kernel omits strides and edge masks, and the MLIR fragment omits the k loop and the promotion to shared memory.</p>
   </div>
 </div>

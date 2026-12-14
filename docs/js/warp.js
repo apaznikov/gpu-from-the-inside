@@ -65,18 +65,18 @@ const roll = () => { seed = (Date.now() % 100000) + 11; D.data = L32.map(() => r
 const xv = l => D.data[l] < D.p / 100 ? -(1 + Math.round(D.data[l] * 9)) : 1 + Math.round((1 - D.data[l]) * 9);
 const nOf = l => D.nmode === 0 ? 8 : D.nmode === 1 ? D.steps[l] : (l === 13 ? 16 : 1);
 const ifelse = (r, cond, a, b) => { const ma = L32.map(cond), mb = ma.map(v => !v); a.forEach(k => r(k, ma)); b.forEach(k => r(k, mb)); };
-const BR3 = [['float x = in[i];', 'c'], ['if (COND) {', 'c'], ['    x = x * x;', 'a'], ['    x = x + 1.0f;', 'a'], ['    x = sqrtf(x);', 'a'], ['} else {', ''], ['    x = x * 0.5f;', 'b'], ['    x = x - 1.0f;', 'b'], ['    x = expf(x);', 'b'], ['}', ''], ['out[i] = x;', 'c']];
+const BR3 = [['float x = in[i];', 'c'], ['if (COND) {', 'c'], ['  x = x * x;', 'a'], ['  x = x + 1.0f;', 'a'], ['  x = sqrtf(x);', 'a'], ['} else {', ''], ['  x = x * 0.5f;', 'b'], ['  x = x - 1.0f;', 'b'], ['  x = expf(x);', 'b'], ['}', ''], ['out[i] = x;', 'c']];
 const br = c => BR3.map(([s, k]) => [s.replace('COND', c), k]);
 const SC = [
   {code: [['float x = in[i];', 'c'], ['float y = x * 2.0f;', 'c'], ['y = y + 1.0f;', 'c'], ['out[i] = y;', 'c']], run: r => [0, 1, 2, 3].forEach(k => r(k, ALL))},
   {code: br('lane < 16'), run: r => { r(0, ALL); r(1, ALL); ifelse(r, l => l < 16, [2, 3, 4], [6, 7, 8]); r(10, ALL); }},
   {code: br('lane % 2 == 0'), run: r => { r(0, ALL); r(1, ALL); ifelse(r, l => l % 2 === 0, [2, 3, 4], [6, 7, 8]); r(10, ALL); }},
   {code: br('warp % 2 == 0'), run: r => { r(0, ALL); r(1, ALL); ifelse(r, () => D.warp % 2 === 0, [2, 3, 4], [6, 7, 8]); r(10, ALL); }},
-  {code: [['float x = in[i];', 'c'], ['if (x > 0.0f) {', 'c'], ['    x = sqrtf(x);', 'a'], ['    x = x * 2.0f;', 'a'], ['} else {', ''], ['    x = -x;', 'b'], ['    x = logf(x + 1.0f);', 'b'], ['}', ''], ['out[i] = x;', 'c']],
+  {code: [['float x = in[i];', 'c'], ['if (x > 0.0f) {', 'c'], ['  x = sqrtf(x);', 'a'], ['  x = x * 2.0f;', 'a'], ['} else {', ''], ['  x = -x;', 'b'], ['  x = logf(x + 1.0f);', 'b'], ['}', ''], ['out[i] = x;', 'c']],
    run: r => { r(0, ALL); r(1, ALL); ifelse(r, l => xv(l) > 0, [2, 3], [5, 6]); r(8, ALL); }},
-  {code: [['int n = steps[i];', 'c'], ['float x = in[i];', 'c'], ['while (n > 0) {', 'c'], ['    x = x * a + b;', 'a'], ['    n = n - 1;', 'a'], ['}', ''], ['out[i] = x;', 'c']],
+  {code: [['int n = steps[i];', 'c'], ['float x = in[i];', 'c'], ['while (n > 0) {', 'c'], ['  x = x * a + b;', 'a'], ['  n = n - 1;', 'a'], ['}', ''], ['out[i] = x;', 'c']],
    run: r => { r(0, ALL); r(1, ALL); const N = L32.map(nOf), M = Math.max(...N); for (let k = 1; k <= M + 1; k++) { r(2, L32.map(l => N[l] >= k - 1)); if (k <= M) { const m = L32.map(l => N[l] >= k); r(3, m); r(4, m); } } r(6, ALL); }},
-  {code: [['float x = in[i];', 'c'], ['if (lane < 16) {', 'c'], ['    if (lane < 8) {', 'a'], ['        x = x * x;', 'd'], ['    } else {', ''], ['        x = x + 1.0f;', 'a'], ['    }', ''], ['} else {', ''], ['    x = sqrtf(x);', 'b'], ['}', ''], ['out[i] = x;', 'c']],
+  {code: [['float x = in[i];', 'c'], ['if (lane < 16) {', 'c'], ['  if (lane < 8) {', 'a'], ['    x = x * x;', 'd'], ['  } else {', ''], ['    x = x + 1.0f;', 'a'], ['  }', ''], ['} else {', ''], ['  x = sqrtf(x);', 'b'], ['}', ''], ['out[i] = x;', 'c']],
    run: r => { r(0, ALL); r(1, ALL); r(2, L32.map(l => l < 16)); r(3, L32.map(l => l < 8)); r(5, L32.map(l => l >= 8 && l < 16)); r(8, L32.map(l => l >= 16)); r(10, ALL); }},
 ];
 const S = {i: 1, hl: -1};

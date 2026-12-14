@@ -70,10 +70,10 @@ textarea.prg{width:100%;min-height:190px;resize:vertical;font:14px/1.65 "IBM Ple
 <div>
 <h2 id="branch">Before reading on: what becomes of the <code>if</code>?</h2>
 <p>Threads past the end of the array must do nothing, so the kernel guards its body with <code>if (i &lt; n)</code>. In the PTX this is a comparison and a conditional branch over the body to a label before <code>ret</code>. The PTX is not what runs, though: another compiler, <code>ptxas</code>, turns it into SASS and is free to change the control flow.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu#L3">programs/12-backend/axpy_relu.cu · 3-6</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu#L3">programs/12-backend/axpy_relu.cu · 3-6</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-exit" data-right="c">
   <div class="h">Predict</div>
@@ -124,12 +124,12 @@ textarea.prg{width:100%;min-height:190px;resize:vertical;font:14px/1.65 "IBM Ple
     <p class="cap" id="xT"></p>
   </div>
   <div>
-    <div id="cuRec"><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu">programs/12-backend/axpy_relu.cu</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="c">// Chapter 12: what a backend emits. A fused y = relu(a * x + y) kernel; the run</span>
-<span class="c">// records its PTX (the virtual ISA) and its SASS (the machine code for sm_75).</span>
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
-}</code></pre></div></div>
+    <div id="cuRec"><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/12-backend/axpy_relu.cu">programs/12-backend/axpy_relu.cu</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="c">// Chapter 12: what a backend emits. A fused y = relu(a * x + y) kernel; the run</span>
+</span><span class="ln" style="--i:0"><span class="c">// records its PTX (the virtual ISA) and its SASS (the machine code for sm_75).</span>
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">axpy_relu</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* <span class="k">__restrict__</span> x, <span class="t">float</span>* <span class="k">__restrict__</span> y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) y[i] = <span class="f">fmaxf</span>(a * x[i] + y[i], <span class="n">0.0f</span>);
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
     <div id="ptxRec"><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/12-backend_axpy_relu.ptx">raw record: 12-backend_axpy_relu.ptx</a></div><pre><code><span class="c">//</span>
 <span class="c">// Generated by NVIDIA NVVM Compiler</span>
 <span class="c">//</span>

@@ -61,10 +61,10 @@
 <div>
 <h2 id="scaling">Прежде чем читать дальше: чего стоит удвоить L?</h2>
 <p>Записанная программа запускает обе версии для длин последовательности L от 512 до 8192, с d = 64 в FP32. Каждая строка запросов сравнивается с каждым ключом, поэтому работа растёт как L × L у обеих. Тайловая версия лишь не хранит оценки.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L72">programs/11-attention/attention.cu · 72-75</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">    <span class="k">for</span> (<span class="t">int</span> L = <span class="n">512</span>; L &lt;= LM; L *= <span class="n">2</span>) {
-        <span class="t">float</span> sc = <span class="n">1.f</span> / std::<span class="f">sqrt</span>((<span class="t">float</span>)D);
-        <span class="t">float</span> mn = <span class="f">time_ms</span>([&amp;] { scores&lt;&lt;&lt;<span class="t">dim3</span>((L + <span class="n">255</span>) / <span class="n">256</span>, L), <span class="n">256</span>&gt;&gt;&gt;(Q, K, S, L, sc); softmax_rows&lt;&lt;&lt;L, <span class="n">256</span>&gt;&gt;&gt;(S, L); pv&lt;&lt;&lt;L, D&gt;&gt;&gt;(S, V, O1, L); }, <span class="n">7</span>, <span class="n">1</span>);
-        <span class="t">float</span> mf = <span class="f">time_ms</span>([&amp;] { flash&lt;&lt;&lt;L / BR, BR&gt;&gt;&gt;(Q, K, V, O2, L, sc); }, <span class="n">7</span>, <span class="n">1</span>);</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L72">programs/11-attention/attention.cu · 72-75</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> L = <span class="n">512</span>; L &lt;= LM; L *= <span class="n">2</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> sc = <span class="n">1.f</span> / std::<span class="f">sqrt</span>((<span class="t">float</span>)D);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> mn = <span class="f">time_ms</span>([&amp;] { scores&lt;&lt;&lt;<span class="t">dim3</span>((L + <span class="n">255</span>) / <span class="n">256</span>, L), <span class="n">256</span>&gt;&gt;&gt;(Q, K, S, L, sc); softmax_rows&lt;&lt;&lt;L, <span class="n">256</span>&gt;&gt;&gt;(S, L); pv&lt;&lt;&lt;L, D&gt;&gt;&gt;(S, V, O1, L); }, <span class="n">7</span>, <span class="n">1</span>);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> mf = <span class="f">time_ms</span>([&amp;] { flash&lt;&lt;&lt;L / BR, BR&gt;&gt;&gt;(Q, K, V, O2, L, sc); }, <span class="n">7</span>, <span class="n">1</span>);</span></code></pre></div>
 </div>
 <div class="co predict" id="p-attn" data-right="b">
   <div class="h">Предскажите</div>
@@ -139,29 +139,29 @@
     <p class="cap" id="sT"></p>
   </div>
   <div>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L37">programs/11-attention/attention.cu · 37-59</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> BR = <span class="n">64</span>, BC = <span class="n">64</span>;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">flash</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L, <span class="t">float</span> sc) {
-    <span class="k">__shared__</span> <span class="t">float</span> k[BC][D + <span class="n">1</span>], v[BC][D];
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * BR + <span class="v">threadIdx</span>.x;  <span class="c">// one thread per query row</span>
-    <span class="t">float</span> q[D], o[D], m = -INFINITY, l = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) { q[c] = Q[i * D + c] * sc; o[c] = <span class="n">0</span>; }
-    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; L; t += BC) {
-        <span class="k">for</span> (<span class="t">int</span> x = <span class="v">threadIdx</span>.x; x &lt; BC * D; x += BR) { k[x / D][x % D] = K[(t + x / D) * D + x % D]; v[x / D][x % D] = V[(t + x / D) * D + x % D]; }
-        <span class="f">__syncthreads</span>();
-        <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; BC; j++) {
-            <span class="t">float</span> s = <span class="n">0</span>;
-<span class="p">#pragma unroll</span>
-            <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) s += q[c] * k[j][c];
-            <span class="t">float</span> mn = <span class="f">fmaxf</span>(m, s), corr = <span class="f">__expf</span>(m - mn), p = <span class="f">__expf</span>(s - mn);
-            l = l * corr + p;
-<span class="p">#pragma unroll</span>
-            <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) o[c] = o[c] * corr + p * v[j][c];
-            m = mn;
-        }
-        <span class="f">__syncthreads</span>();
-    }
-    <span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) O[i * D + c] = o[c] / l;
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L37">programs/11-attention/attention.cu · 37-59</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> BR = <span class="n">64</span>, BC = <span class="n">64</span>;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">flash</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L, <span class="t">float</span> sc) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> k[BC][D + <span class="n">1</span>], v[BC][D];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * BR + <span class="v">threadIdx</span>.x;  <span class="c">// one thread per query row</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> q[D], o[D], m = -INFINITY, l = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) { q[c] = Q[i * D + c] * sc; o[c] = <span class="n">0</span>; }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; L; t += BC) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> x = <span class="v">threadIdx</span>.x; x &lt; BC * D; x += BR) { k[x / D][x % D] = K[(t + x / D) * D + x % D]; v[x / D][x % D] = V[(t + x / D) * D + x % D]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; BC; j++) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">float</span> s = <span class="n">0</span>;
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) s += q[c] * k[j][c];
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">float</span> mn = <span class="f">fmaxf</span>(m, s), corr = <span class="f">__expf</span>(m - mn), p = <span class="f">__expf</span>(s - mn);
+</span><span class="ln" style="--i:6"><span class="in">      </span>l = l * corr + p;
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) o[c] = o[c] * corr + p * v[j][c];
+</span><span class="ln" style="--i:6"><span class="in">      </span>m = mn;
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> c = <span class="n">0</span>; c &lt; D; c++) O[i * D + c] = o[c] / l;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
 </div>
 </section>
@@ -171,34 +171,34 @@
   <div>
     <h2 id="recorded">Записано: три ядра против одного</h2>
     <p>Три наивных ядра и тайловое ядро из предыдущего раздела, замеренные для L от 512 до 8192. Программа также копирует оба выхода обратно и записывает наибольшую разницу между ними.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L9">programs/11-attention/attention.cu · 9-36</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">scores</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="t">float</span>* S, <span class="t">int</span> L, <span class="t">float</span> sc) {
-    <span class="t">int</span> j = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.y;
-    <span class="k">if</span> (j &gt;= L) <span class="k">return</span>;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; D; k++) acc += Q[i * D + k] * K[j * D + k];
-    S[(<span class="t">size_t</span>)i * L + j] = acc * sc;
-}
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">softmax_rows</span>(<span class="t">float</span>* S, <span class="t">int</span> L) {  <span class="c">// one block per row</span>
-    <span class="k">__shared__</span> <span class="t">float</span> red[<span class="n">256</span>];
-    <span class="t">float</span>* r = S + (<span class="t">size_t</span>)<span class="v">blockIdx</span>.x * L;
-    <span class="t">float</span> m = -INFINITY;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) m = <span class="f">fmaxf</span>(m, r[j]);
-    red[<span class="v">threadIdx</span>.x] = m; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] = <span class="f">fmaxf</span>(red[<span class="v">threadIdx</span>.x], red[<span class="v">threadIdx</span>.x + s]); <span class="f">__syncthreads</span>(); }
-    m = red[<span class="n">0</span>]; <span class="f">__syncthreads</span>();
-    <span class="t">float</span> sum = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) { <span class="t">float</span> e = <span class="f">__expf</span>(r[j] - m); r[j] = e; sum += e; }
-    red[<span class="v">threadIdx</span>.x] = sum; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] += red[<span class="v">threadIdx</span>.x + s]; <span class="f">__syncthreads</span>(); }
-    sum = red[<span class="n">0</span>];
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) r[j] /= sum;
-}
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">pv</span>(<span class="k">const</span> <span class="t">float</span>* S, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L) {  <span class="c">// one block per row, one thread per output column</span>
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x, c = <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; L; j++) acc += S[(<span class="t">size_t</span>)i * L + j] * V[j * D + c];
-    O[i * D + c] = acc;
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/11-attention/attention.cu#L9">programs/11-attention/attention.cu · 9-36</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">scores</span>(<span class="k">const</span> <span class="t">float</span>* Q, <span class="k">const</span> <span class="t">float</span>* K, <span class="t">float</span>* S, <span class="t">int</span> L, <span class="t">float</span> sc) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> j = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (j &gt;= L) <span class="k">return</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; D; k++) acc += Q[i * D + k] * K[j * D + k];
+</span><span class="ln" style="--i:2"><span class="in">  </span>S[(<span class="t">size_t</span>)i * L + j] = acc * sc;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">softmax_rows</span>(<span class="t">float</span>* S, <span class="t">int</span> L) {  <span class="c">// one block per row</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> red[<span class="n">256</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span>* r = S + (<span class="t">size_t</span>)<span class="v">blockIdx</span>.x * L;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> m = -INFINITY;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) m = <span class="f">fmaxf</span>(m, r[j]);
+</span><span class="ln" style="--i:2"><span class="in">  </span>red[<span class="v">threadIdx</span>.x] = m; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] = <span class="f">fmaxf</span>(red[<span class="v">threadIdx</span>.x], red[<span class="v">threadIdx</span>.x + s]); <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span>m = red[<span class="n">0</span>]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> sum = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) { <span class="t">float</span> e = <span class="f">__expf</span>(r[j] - m); r[j] = e; sum += e; }
+</span><span class="ln" style="--i:2"><span class="in">  </span>red[<span class="v">threadIdx</span>.x] = sum; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> s = <span class="n">128</span>; s &gt; <span class="n">0</span>; s &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (<span class="v">threadIdx</span>.x &lt; s) red[<span class="v">threadIdx</span>.x] += red[<span class="v">threadIdx</span>.x + s]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span>sum = red[<span class="n">0</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="v">threadIdx</span>.x; j &lt; L; j += <span class="n">256</span>) r[j] /= sum;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">pv</span>(<span class="k">const</span> <span class="t">float</span>* S, <span class="k">const</span> <span class="t">float</span>* V, <span class="t">float</span>* O, <span class="t">int</span> L) {  <span class="c">// one block per row, one thread per output column</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x, c = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; L; j++) acc += S[(<span class="t">size_t</span>)i * L + j] * V[j * D + c];
+</span><span class="ln" style="--i:2"><span class="in">  </span>O[i * D + c] = acc;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/11-attention_attention.tsv">сырая запись: 11-attention_attention.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -234,54 +234,54 @@ L	naive_ms	flash_ms	score_bytes	max_diff
     <p>Только шаг softmax, на строках из 32 768 чисел, одна рабочая группа на строку. Классический безопасный softmax читает каждую строку трижды: для максимума, для суммы и чтобы записать результат. Онлайн-версия находит максимум и сумму за одно чтение, затем пишет: два чтения вместо трёх ценой второй экспоненты на элемент. Если строки помещаются в кэш вашей видеокарты, лишнее чтение почти бесплатно, и обе версии сближаются.</p>
     <div class="row"><button class="btn pri" id="lRun" disabled></button></div>
     <div class="prog"><i id="lPr"></i></div>
-<div class="codebox"><div class="bar"><span>softmax.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="lW"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; x: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; y: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; n: <span class="t">vec4u</span>;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sm: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sl: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="k">fn</span> <span class="f">reduce</span>(t: <span class="t">u32</span>, op: <span class="t">u32</span>) {             <span class="c">// op 0: max, 1: sum, 2: (m, l) pairs</span>
-    <span class="k">for</span> (<span class="k">var</span> s = <span class="n">128u</span>; s &gt; <span class="n">0u</span>; s &gt;&gt;= <span class="n">1u</span>) {
-        <span class="k">if</span> (t &lt; s) {
-            <span class="k">if</span> (op == <span class="n">0u</span>) { sm[t] = <span class="f">max</span>(sm[t], sm[t + s]); }
-            <span class="k">else</span> <span class="k">if</span> (op == <span class="n">1u</span>) { sl[t] = sl[t] + sl[t + s]; }
-            <span class="k">else</span> {
-                <span class="k">let</span> m = <span class="f">max</span>(sm[t], sm[t + s]);
-                sl[t] = sl[t] * <span class="f">exp</span>(sm[t] - m) + sl[t + s] * <span class="f">exp</span>(sm[t + s] - m);
-                sm[t] = m;
-            }
-        }
-        <span class="f">workgroupBarrier</span>();
-    }
-}
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">safe3</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
-    <span class="k">let</span> b = g.x * n.x;
-    <span class="k">var</span> m = -<span class="n">3.0e38</span>;
-    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { m = <span class="f">max</span>(m, x[b + j]); }       <span class="c">// read 1</span>
-    sm[t] = m; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">0u</span>); m = sm[<span class="n">0</span>];
-    <span class="k">var</span> l = <span class="n">0.0</span>;
-    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { l += <span class="f">exp</span>(x[b + j] - m); }     <span class="c">// read 2</span>
-    sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">1u</span>); l = sl[<span class="n">0</span>];
-    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 3</span>
-}
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">online</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
-    <span class="k">let</span> b = g.x * n.x;
-    <span class="k">var</span> m = -<span class="n">3.0e38</span>;
-    <span class="k">var</span> l = <span class="n">0.0</span>;
-    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) {                                <span class="c">// read 1</span>
-        <span class="k">let</span> v = x[b + j];
-        <span class="k">let</span> m2 = <span class="f">max</span>(m, v);
-        l = l * <span class="f">exp</span>(m - m2) + <span class="f">exp</span>(v - m2);
-        m = m2;
-    }
-    sm[t] = m; sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">2u</span>);
-    m = sm[<span class="n">0</span>]; l = sl[<span class="n">0</span>];
-    <span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 2</span>
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>softmax.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="lW" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; x: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; y: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; n: <span class="t">vec4u</span>;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sm: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; sl: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">reduce</span>(t: <span class="t">u32</span>, op: <span class="t">u32</span>) {             <span class="c">// op 0: max, 1: sum, 2: (m, l) pairs</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> s = <span class="n">128u</span>; s &gt; <span class="n">0u</span>; s &gt;&gt;= <span class="n">1u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t &lt; s) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">if</span> (op == <span class="n">0u</span>) { sm[t] = <span class="f">max</span>(sm[t], sm[t + s]); }
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">else</span> <span class="k">if</span> (op == <span class="n">1u</span>) { sl[t] = sl[t] + sl[t + s]; }
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">else</span> {
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="k">let</span> m = <span class="f">max</span>(sm[t], sm[t + s]);
+</span><span class="ln" style="--i:8"><span class="in">        </span>sl[t] = sl[t] * <span class="f">exp</span>(sm[t] - m) + sl[t + s] * <span class="f">exp</span>(sm[t + s] - m);
+</span><span class="ln" style="--i:8"><span class="in">        </span>sm[t] = m;
+</span><span class="ln" style="--i:6"><span class="in">      </span>}
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">safe3</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = g.x * n.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> m = -<span class="n">3.0e38</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { m = <span class="f">max</span>(m, x[b + j]); }       <span class="c">// read 1</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>sm[t] = m; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">0u</span>); m = sm[<span class="n">0</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> l = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { l += <span class="f">exp</span>(x[b + j] - m); }     <span class="c">// read 2</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">1u</span>); l = sl[<span class="n">0</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 3</span>
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">online</span>(<span class="v">@builtin</span>(workgroup_id) g: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = g.x * n.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> m = -<span class="n">3.0e38</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> l = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) {                                <span class="c">// read 1</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> v = x[b + j];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> m2 = <span class="f">max</span>(m, v);
+</span><span class="ln" style="--i:4"><span class="in">    </span>l = l * <span class="f">exp</span>(m - m2) + <span class="f">exp</span>(v - m2);
+</span><span class="ln" style="--i:4"><span class="in">    </span>m = m2;
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>sm[t] = m; sl[t] = l; <span class="f">workgroupBarrier</span>(); <span class="f">reduce</span>(t, <span class="n">2u</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>m = sm[<span class="n">0</span>]; l = sl[<span class="n">0</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = t; j &lt; n.x; j += <span class="n">256u</span>) { y[b + j] = <span class="f">exp</span>(x[b + j] - m) / l; }  <span class="c">// read 2</span>
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="lL"></div>

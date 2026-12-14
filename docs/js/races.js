@@ -65,7 +65,7 @@ const Z = [
   fx: 'cudaEventRecord(done, s1);\ncudaStreamWaitEvent(s2, done);\ncudaMemcpyAsync(h, d_buf, n, cudaMemcpyDeviceToHost, s2);',
   who: [[L('kernel race detectors', 'детекторы гонок в ядрах'), 0], [L('an Nsight Systems timeline shows the overlap', 'трасса Nsight Systems покажет перекрытие'), 1], [L('CUDA Graphs: dependencies are explicit', 'CUDA Graphs: зависимости явные'), 1]]},
  {n: L('Barrier in a branch', 'Барьер в ветке'), w: L('synchronisation · not a race, but next to one', 'синхронизация · не гонка, но рядом'),
-  code: [['if (t < 128) {', ''], ['    s[t] = f(t);', ''], [L('    __syncthreads();      // only half the block gets here', '    __syncthreads();      // сюда доходит полблока'), 'a'], ['}', ''], ['use(s[255 - t]);', '']],
+  code: [['if (t < 128) {', ''], ['  s[t] = f(t);', ''], [L('  __syncthreads();      // only half the block gets here', '  __syncthreads();      // сюда доходит полблока'), 'a'], ['}', ''], ['use(s[255 - t]);', '']],
   act: [L('thread 3', 'поток 3'), L('thread 200', 'поток 200')],
   ev: [{a: 0, t: .14, k: 'w', l: 's[3] = …'}, {a: 0, t: .45, k: 'bar', l: L('waits at the barrier', 'ждёт на барьере'), c: 1}, {a: 1, t: .45, k: 'r', l: L('skips the barrier', 'минует барьер'), c: 1}], cf: [[1, 2]],
   e: L('A barrier in a branch that only part of the block enters. The behaviour is undefined: a hang, or a barrier that fires in the wrong place, and then a real race appears next to it.',
@@ -376,7 +376,7 @@ function rRO(el) {
   el.innerHTML = `<div class="aw"><div>
     <p>${L('A buffer the kernel never writes cannot take part in a race, so every check on reads from it can go. The proof has two halves. One is in the code: find all writes and make sure none goes through w. The other is about the arguments: no other pointer may point into the same memory. The code alone cannot show that, so an analysis takes it as an assumption, the one <code>__restrict__</code> states.',
       'Буфер, в который ядро не пишет, не может участвовать в гонке, поэтому все проверки чтений из него можно снять. У доказательства две половины. Одна в коде: найти все записи и убедиться, что ни одна не идёт через w. Другая касается аргументов: никакой другой указатель не должен указывать в ту же память. Из одного кода этого не видно, поэтому анализ берёт это как допущение — то самое, которое выражает <code>__restrict__</code>.')}</p>
-    ${codeHTML([['__global__ void k(const float *w, float *out, int n) {', ''], ['    int i = blockIdx.x * blockDim.x + threadIdx.x;', ''], ['    if (i < n) out[i] = w[i] + w[i + 1];', 'a'], ['}', '']])}
+    ${codeHTML([['__global__ void k(const float *w, float *out, int n) {', ''], ['  int i = blockIdx.x * blockDim.x + threadIdx.x;', ''], ['  if (i < n) out[i] = w[i] + w[i + 1];', 'a'], ['}', '']])}
     <div class="lbl">${L('Launch', 'Запуск')}</div><div class="mono" id="rL"></div>
     <p class="cap">${L('<code>const</code> and <code>__restrict__</code> do not settle it: the first does not stop a write through another pointer, the second is a promise to the compiler and is not checked.', '<code>const</code> и <code>__restrict__</code> вопрос не решают: первый не запрещает запись через другой указатель, второй — обещание компилятору, и его никто не проверяет.')}</p>
   </div><div>

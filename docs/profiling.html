@@ -70,20 +70,20 @@
 <div>
 <h2 id="predict">Before reading on: ten times the arithmetic</h2>
 <p>The last steps of the reduction in chapter 5 read 2<sup>25</sup> floats and add them: one floating-point operation for every 4 bytes read. Suppose each element needed ten operations instead of one, for example a polynomial evaluated before the sum, while the bytes read stay the same.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L66">programs/05-reduction/reduce.cu · 66-79</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r8</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// shuffles instead of shared memory</span>
-    <span class="k">__shared__</span> <span class="t">float</span> w[B / <span class="n">32</span>];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
-    <span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
-    <span class="k">if</span> ((t &amp; <span class="n">31</span>) == <span class="n">0</span>) w[t / <span class="n">32</span>] = acc;
-    <span class="f">__syncthreads</span>();
-    <span class="k">if</span> (t &lt; <span class="n">32</span>) {
-        acc = t &lt; B / <span class="n">32</span> ? w[t] : <span class="n">0</span>;
-        <span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
-        <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = acc;
-    }
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L66">programs/05-reduction/reduce.cu · 66-79</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r8</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// shuffles instead of shared memory</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> w[B / <span class="n">32</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> ((t &amp; <span class="n">31</span>) == <span class="n">0</span>) w[t / <span class="n">32</span>] = acc;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>acc = t &lt; B / <span class="n">32</span> ? w[t] : <span class="n">0</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = acc;
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-ai" data-right="a">
   <div class="h">Predict</div>
@@ -186,16 +186,16 @@
   <div>
     <p>Everything above uses times and counts from the code. A profiler measures the rest. Nsight Compute replays a kernel several times and reads the GPU's hardware counters: bytes that actually crossed each level of the memory hierarchy, instructions of each kind, how often warps were stalled and why. Its "GPU Speed Of Light" section answers this chapter's question in two numbers, and its roofline chart is the one above with measured bytes in place of the model.</p>
     <p><b>This course has no profiler numbers.</b> The machine that recorded the runs is a system container in which the GPU's performance counters cannot be read: Nsight Compute stops with <code>ERR_NVGPUCTRPERM</code>, even as root with <code>CAP_SYS_ADMIN</code>. The restriction sits outside the container, in the host's driver settings. So the chart places kernels by model counts and says so, and this section shows what you would run and what to look for, without numbers.</p>
-<div class="codebox"><div class="bar"><span>profile one launch of one kernel</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-shell">ncu <span class="v">--set</span> full <span class="v">--kernel-name</span> regtile <span class="v">--launch-skip</span> <span class="n">3</span> <span class="v">--launch-count</span> <span class="n">1</span> \
-    <span class="v">-o</span> matmul ./matmul
-ncu <span class="v">--import</span> matmul.ncu-rep <span class="v">--page</span> details
-
-<span class="c"># just the numbers for a roofline point:</span>
-ncu <span class="v">--kernel-name</span> regtile <span class="v">--launch-skip</span> <span class="n">3</span> <span class="v">--launch-count</span> <span class="n">1</span> <span class="v">--metrics</span> \
-gpu__time_duration.sum,dram__bytes_read.sum,dram__bytes_write.sum,\
-sm__sass_thread_inst_executed_op_ffma_pred_on.sum,\
-sm__sass_thread_inst_executed_op_fadd_pred_on.sum,\
-sm__sass_thread_inst_executed_op_fmul_pred_on.sum ./matmul</code></pre></div>
+<div class="codebox"><div class="bar"><span>profile one launch of one kernel</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0">ncu <span class="v">--set</span> full <span class="v">--kernel-name</span> regtile <span class="v">--launch-skip</span> <span class="n">3</span> <span class="v">--launch-count</span> <span class="n">1</span> \
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="v">-o</span> matmul ./matmul
+</span><span class="ln" style="--i:0">ncu <span class="v">--import</span> matmul.ncu-rep <span class="v">--page</span> details
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="c"># just the numbers for a roofline point:</span>
+</span><span class="ln" style="--i:0">ncu <span class="v">--kernel-name</span> regtile <span class="v">--launch-skip</span> <span class="n">3</span> <span class="v">--launch-count</span> <span class="n">1</span> <span class="v">--metrics</span> \
+</span><span class="ln" style="--i:0">gpu__time_duration.sum,dram__bytes_read.sum,dram__bytes_write.sum,\
+</span><span class="ln" style="--i:0">sm__sass_thread_inst_executed_op_ffma_pred_on.sum,\
+</span><span class="ln" style="--i:0">sm__sass_thread_inst_executed_op_fadd_pred_on.sum,\
+</span><span class="ln" style="--i:0">sm__sass_thread_inst_executed_op_fmul_pred_on.sum ./matmul</span></code></pre></div>
     <p class="cap">FLOP = 2 × FFMA + FADD + FMUL; intensity = FLOP / (DRAM bytes read + written). Without permission to read the counters, ncu prints:</p>
     <div class="err">==ERROR== ERR_NVGPUCTRPERM - The user does not have permission to access NVIDIA GPU Performance Counters on the target device 0.</div>
     <p class="cap">On a machine you administer, the driver option <code>NVreg_RestrictProfilingToAdminUsers=0</code> lifts the restriction for all users; otherwise run ncu with administrator rights.</p>
@@ -224,20 +224,20 @@ sm__sass_thread_inst_executed_op_fmul_pred_on.sum ./matmul</code></pre></div>
 <div class="g2">
   <div>
     <p>Every point on the chart comes from a record of an earlier chapter: its time in milliseconds, nothing else. The FLOP and bytes come from the code. For the matrix product they are 2n<sup>3</sup> operations and, compulsory, 3 · 4n<sup>2</sup> bytes; as issued, each thread of the tiled kernel loads one element of A and one of B per step, so every TS × TS tile reads 2 · TS · n floats and the whole product 8n<sup>3</sup>/TS bytes.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-31</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
-    <span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
-    <span class="t">int</span> c = <span class="v">blockIdx</span>.x * TS + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * TS + <span class="v">threadIdx</span>.y;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += TS) {
-        a[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = A[r * n + t + <span class="v">threadIdx</span>.x];
-        b[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = B[(t + <span class="v">threadIdx</span>.y) * n + c];
-        <span class="f">__syncthreads</span>();
-<span class="p">#pragma unroll</span>
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; TS; k++) acc += a[<span class="v">threadIdx</span>.y][k] * b[k][<span class="v">threadIdx</span>.x];
-        <span class="f">__syncthreads</span>();
-    }
-    C[r * n + c] = acc;</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-31</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> c = <span class="v">blockIdx</span>.x * TS + <span class="v">threadIdx</span>.x, r = <span class="v">blockIdx</span>.y * TS + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> t = <span class="n">0</span>; t &lt; n; t += TS) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>a[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = A[r * n + t + <span class="v">threadIdx</span>.x];
+</span><span class="ln" style="--i:4"><span class="in">    </span>b[<span class="v">threadIdx</span>.y][<span class="v">threadIdx</span>.x] = B[(t + <span class="v">threadIdx</span>.y) * n + c];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; TS; k++) acc += a[<span class="v">threadIdx</span>.y][k] * b[k][<span class="v">threadIdx</span>.x];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>C[r * n + c] = acc;</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/06-matmul_matmul.tsv">raw record: 06-matmul_matmul.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -273,19 +273,19 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
     <p>Two kernels measure the two ceilings. A copy of 64 MB with 16-byte loads measures bandwidth; a loop of fused multiply-adds on four independent chains of <code>vec4f</code>, with almost no memory traffic, measures FP32 peak. Browsers time coarsely and the driver adds overhead, so these are lower bounds of what native code reaches.</p>
     <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
     <div class="prog"><i id="vPr"></i></div>
-<div class="codebox"><div class="bar"><span>fma.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="vK"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; o: <span class="t">array</span>&lt;<span class="t">vec4f</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
-    <span class="k">var</span> a = <span class="t">vec4f</span>(<span class="t">f32</span>(g.x) * <span class="n">1e-7</span>);
-    <span class="k">var</span> b = a + <span class="n">0.5</span>; <span class="k">var</span> c = a + <span class="n">0.25</span>; <span class="k">var</span> d = a + <span class="n">0.125</span>;
-    <span class="k">let</span> m = <span class="t">vec4f</span>(<span class="n">0.9999</span>); <span class="k">let</span> k = <span class="t">vec4f</span>(<span class="n">0.0001</span>);
-    <span class="k">for</span> (<span class="k">var</span> i = <span class="n">0u</span>; i &lt; ITERS; i++) {      <span class="c">// 4 chains x 4 lanes x 2 FLOP</span>
-        a = <span class="f">fma</span>(a, m, k); b = <span class="f">fma</span>(b, m, k);
-        c = <span class="f">fma</span>(c, m, k); d = <span class="f">fma</span>(d, m, k);
-    }
-    o[g.x] = a + b + c + d;
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>fma.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="vK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; o: <span class="t">array</span>&lt;<span class="t">vec4f</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> a = <span class="t">vec4f</span>(<span class="t">f32</span>(g.x) * <span class="n">1e-7</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> b = a + <span class="n">0.5</span>; <span class="k">var</span> c = a + <span class="n">0.25</span>; <span class="k">var</span> d = a + <span class="n">0.125</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> m = <span class="t">vec4f</span>(<span class="n">0.9999</span>); <span class="k">let</span> k = <span class="t">vec4f</span>(<span class="n">0.0001</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> i = <span class="n">0u</span>; i &lt; ITERS; i++) {      <span class="c">// 4 chains x 4 lanes x 2 FLOP</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>a = <span class="f">fma</span>(a, m, k); b = <span class="f">fma</span>(b, m, k);
+</span><span class="ln" style="--i:4"><span class="in">    </span>c = <span class="f">fma</span>(c, m, k); d = <span class="f">fma</span>(d, m, k);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>o[g.x] = a + b + c + d;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="yL"></div>

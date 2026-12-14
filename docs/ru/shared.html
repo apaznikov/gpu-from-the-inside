@@ -79,16 +79,16 @@
 <div>
 <h2 id="stride">Прежде чем читать дальше: какой шаг вредит?</h2>
 <p>Записанная программа читает общую память в цикле, каждый поток — слово <code>lane * stride</code>, для каждого шага от 1 до 33. Больше между запусками ничего не меняется: то же число чтений, те же инструкции.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/04-banks/banks.cu#L5">programs/04-banks/banks.cu · 5-14</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">bank_stride</span>(<span class="t">float</span>* out, <span class="t">int</span> stride, <span class="t">int</span> iters) {
-    <span class="k">__shared__</span> <span class="t">float</span> s[<span class="n">32</span> * <span class="n">33</span>];
-    <span class="k">for</span> (<span class="t">int</span> i = <span class="v">threadIdx</span>.x; i &lt; <span class="n">32</span> * <span class="n">33</span>; i += <span class="v">blockDim</span>.x) s[i] = i;
-    <span class="f">__syncthreads</span>();
-    <span class="t">int</span> lane = <span class="v">threadIdx</span>.x &amp; <span class="n">31</span>;
-    <span class="t">int</span> idx = (lane * stride) % (<span class="n">32</span> * <span class="n">33</span>);
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) { acc += s[idx]; idx = (idx + <span class="n">32</span> * stride) % (<span class="n">32</span> * <span class="n">33</span>); }
-    out[<span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x] = acc;
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/04-banks/banks.cu#L5">programs/04-banks/banks.cu · 5-14</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">bank_stride</span>(<span class="t">float</span>* out, <span class="t">int</span> stride, <span class="t">int</span> iters) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[<span class="n">32</span> * <span class="n">33</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> i = <span class="v">threadIdx</span>.x; i &lt; <span class="n">32</span> * <span class="n">33</span>; i += <span class="v">blockDim</span>.x) s[i] = i;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> lane = <span class="v">threadIdx</span>.x &amp; <span class="n">31</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> idx = (lane * stride) % (<span class="n">32</span> * <span class="n">33</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) { acc += s[idx]; idx = (idx + <span class="n">32</span> * stride) % (<span class="n">32</span> * <span class="n">33</span>); }
+</span><span class="ln" style="--i:2"><span class="in">  </span>out[<span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x] = acc;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-stride" data-right="b">
   <div class="h">Предскажите</div>
@@ -131,15 +131,15 @@
 <p>Транспонировать матрицу — значит читать её по строкам и писать по столбцам. Глава 3 показала, чего стоит одно из двух: доступ по столбцу прыгает на целую строку на каждый поток, и варп задевает 32 сектора памяти вместо 4. Выход — перекладывать данные через общую память, где порядок доступа почти бесплатен, а память видеокарты читать и писать по строкам с обеих сторон.</p>
 <div class="g3 v3" style="margin-top:16px">
   <div class="panel"><h3>1. Напрямую</h3>
-<div class="codebox"><div class="bar"><span>напрямую</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">out[x * n + y] = in[y * n + x];</code></pre></div>
+<div class="codebox"><div class="bar"><span>напрямую</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0">out[x * n + y] = in[y * n + x];</span></code></pre></div>
   <ul><li>чтение по строкам <span class="good">коалесцировано</span></li><li>запись по столбцам <span class="bad">32 сектора на варп</span></li></ul></div>
   <div class="panel"><h3>2. Через тайл 32 × 32</h3>
-<div class="codebox"><div class="bar"><span>тайл</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">t[ty][tx] = in[...];   <span class="c">// строка внутрь</span>
-<span class="f">__syncthreads</span>();
-out[...] = t[tx][ty];  <span class="c">// столбец наружу</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>тайл</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0">t[ty][tx] = in[...];   <span class="c">// строка внутрь</span>
+</span><span class="ln" style="--i:0"><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0">out[...] = t[tx][ty];  <span class="c">// столбец наружу</span></span></code></pre></div>
   <ul><li>память видеокарты по строкам с обеих сторон <span class="good">коалесцировано</span></li><li>тайл читается по столбцу <span class="bad">все 32 потока в одном банке</span></li></ul></div>
   <div class="panel"><h3>3. Тайл 32 × 33 или swizzle</h3>
-<div class="codebox"><div class="bar"><span>с отступом</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__shared__</span> <span class="t">float</span> t[<span class="n">32</span>][<span class="n">32</span> + <span class="n">1</span>];</code></pre></div>
+<div class="codebox"><div class="bar"><span>с отступом</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__shared__</span> <span class="t">float</span> t[<span class="n">32</span>][<span class="n">32</span> + <span class="n">1</span>];</span></code></pre></div>
   <ul><li>один лишний столбец сдвигает каждую строку на банк <span class="good">нет конфликтов</span></li><li>или XOR-перестановка столбца: тот же эффект без лишней памяти <span class="good">нет конфликтов</span></li></ul></div>
 </div>
 <div class="g2" style="margin-top:22px">
@@ -179,20 +179,20 @@ out[...] = t[tx][ty];  <span class="c">// столбец наружу</span></co
   <div>
     <h2 id="recorded">Записано: шаги и транспонирование на настоящей видеокарте</h2>
     <p>Ядро с шагом из предсказания запускалось на 1024 блоках по 256 потоков, по 4096 чтений на поток. Затем три транспонирования матрицы 4096 × 4096 из float блоками 32 × 8, каждый из которых переносит тайл 32 × 32:</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/04-banks/banks.cu#L16">programs/04-banks/banks.cu · 16-29</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">constexpr</span> <span class="t">int</span> T = <span class="n">32</span>;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">tr_naive</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n) {
-    <span class="t">int</span> x = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.x, y = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.y;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) out[x * n + y + j] = in[(y + j) * n + x];
-}
-<span class="k">template</span> &lt;<span class="t">int</span> PAD&gt;
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">tr_tile</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n) {
-    <span class="k">__shared__</span> <span class="t">float</span> t[T][T + PAD];
-    <span class="t">int</span> x = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.x, y = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.y;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) t[<span class="v">threadIdx</span>.y + j][<span class="v">threadIdx</span>.x] = in[(y + j) * n + x];
-    <span class="f">__syncthreads</span>();
-    x = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.x; y = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.y;
-    <span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) out[(y + j) * n + x] = t[<span class="v">threadIdx</span>.x][<span class="v">threadIdx</span>.y + j];
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/04-banks/banks.cu#L16">programs/04-banks/banks.cu · 16-29</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> T = <span class="n">32</span>;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tr_naive</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> x = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.x, y = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) out[x * n + y + j] = in[(y + j) * n + x];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">template</span> &lt;<span class="t">int</span> PAD&gt;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tr_tile</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> t[T][T + PAD];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> x = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.x, y = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) t[<span class="v">threadIdx</span>.y + j][<span class="v">threadIdx</span>.x] = in[(y + j) * n + x];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>x = <span class="v">blockIdx</span>.y * T + <span class="v">threadIdx</span>.x; y = <span class="v">blockIdx</span>.x * T + <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; T; j += <span class="n">8</span>) out[(y + j) * n + x] = t[<span class="v">threadIdx</span>.x][<span class="v">threadIdx</span>.y + j];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/04-banks_banks.tsv">сырая запись: 04-banks_banks.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -269,95 +269,95 @@ tile_padded	0.2848	471.2</code></pre></div>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
     <div id="bKs" style="margin-top:18px"></div>
-    <div data-k="0" hidden><div class="codebox"><div class="bar"><span>0. копирование (потолок)</span><button class="copy" type="button">Копировать</button></div><pre id="k0"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
-    <span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> y = wg.y * <span class="n">32u</span> + l.y + j;
-        dst[y * p.n + x] = src[y * p.n + x];
-    }
-}</code></pre></div></div>
-    <div data-k="1" hidden><div class="codebox"><div class="bar"><span>1. напрямую</span><button class="copy" type="button">Копировать</button></div><pre id="k1"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
-    <span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> y = wg.y * <span class="n">32u</span> + l.y + j;
-        dst[x * p.n + y] = src[y * p.n + x];   <span class="c">// запись по столбцам</span>
-    }
-}</code></pre></div></div>
-    <div data-k="2"><div class="codebox"><div class="bar"><span>2. тайл 32 × 32</span><button class="copy" type="button">Копировать</button></div><pre id="k2"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1024</span>&gt;;
-<span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">32u</span> + c; }
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
-    <span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {          <span class="c">// читаем строки входа</span>
-        <span class="k">let</span> r = l.y + j;
-        tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
-    }
-    <span class="f">workgroupBarrier</span>();                            <span class="c">// весь тайл записан</span>
-    <span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {          <span class="c">// пишем строки выхода</span>
-        <span class="k">let</span> r = l.y + j;
-        dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
-    }
-}</code></pre></div></div>
-    <div data-k="3" hidden><div class="codebox"><div class="bar"><span>3. тайл 32 × 33</span><button class="copy" type="button">Копировать</button></div><pre id="k3"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1056</span>&gt;;
-<span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">33u</span> + c; }   <span class="c">// один лишний столбец</span>
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
-    <span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> r = l.y + j;
-        tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
-    }
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> r = l.y + j;
-        dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
-    }
-}</code></pre></div></div>
-    <div data-k="4" hidden><div class="codebox"><div class="bar"><span>4. тайл со swizzle</span><button class="copy" type="button">Копировать</button></div><pre id="k4"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1024</span>&gt;;
-<span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">32u</span> + (c ^ r); }   <span class="c">// XOR-перестановка (swizzle)</span>
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
-    <span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> r = l.y + j;
-        tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
-    }
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
-    <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
-        <span class="k">let</span> r = l.y + j;
-        dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
-    }
-}</code></pre></div></div>
+    <div data-k="0" hidden><div class="codebox"><div class="bar"><span>0. копирование (потолок)</span><button class="copy" type="button">Копировать</button></div><pre id="k0" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> y = wg.y * <span class="n">32u</span> + l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>dst[y * p.n + x] = src[y * p.n + x];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="1" hidden><div class="codebox"><div class="bar"><span>1. напрямую</span><button class="copy" type="button">Копировать</button></div><pre id="k1" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> y = wg.y * <span class="n">32u</span> + l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>dst[x * p.n + y] = src[y * p.n + x];   <span class="c">// запись по столбцам</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="2"><div class="codebox"><div class="bar"><span>2. тайл 32 × 32</span><button class="copy" type="button">Копировать</button></div><pre id="k2" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1024</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">32u</span> + c; }
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {          <span class="c">// читаем строки входа</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();                            <span class="c">// весь тайл записан</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {          <span class="c">// пишем строки выхода</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="3" hidden><div class="codebox"><div class="bar"><span>3. тайл 32 × 33</span><button class="copy" type="button">Копировать</button></div><pre id="k3" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1056</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">33u</span> + c; }   <span class="c">// один лишний столбец</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="4" hidden><div class="codebox"><div class="bar"><span>4. тайл со swizzle</span><button class="copy" type="button">Копировать</button></div><pre id="k4" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; tile: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">1024</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">idx</span>(r: <span class="t">u32</span>, c: <span class="t">u32</span>) -&gt; <span class="t">u32</span> { <span class="k">return</span> r * <span class="n">32u</span> + (c ^ r); }   <span class="c">// XOR-перестановка (swizzle)</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">32</span>, <span class="n">8</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>, <span class="v">@builtin</span>(local_invocation_id) l: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x = wg.x * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>tile[<span class="f">idx</span>(r, l.x)] = src[(wg.y * <span class="n">32u</span> + r) * p.n + x];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> x2 = wg.y * <span class="n">32u</span> + l.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">32u</span>; j += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> r = l.y + j;
+</span><span class="ln" style="--i:4"><span class="in">    </span>dst[(wg.x * <span class="n">32u</span> + r) * p.n + x2] = tile[<span class="f">idx</span>(l.x, r)];
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -379,17 +379,17 @@ tile_padded	0.2848	471.2</code></pre></div>
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>TritonGPU IR (упрощённо) и диалект gpu в MLIR</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-mlir"><span class="c">// буфер в общей памяти в TritonGPU IR</span>
-<span class="v">#shared</span> = <span class="v">#ttg.swizzled_shared</span>&lt;{
-  vec = <span class="n">4</span>, perPhase = <span class="n">1</span>, maxPhase = <span class="n">8</span>, order = [<span class="n">1</span>, <span class="n">0</span>]
-}&gt;
-<span class="v">%t</span> = <span class="k">ttg.local_alloc</span> <span class="v">%x</span> : (<span class="k">tensor</span>&lt;64x64xf16, <span class="v">#blocked</span>&gt;)
-       -&gt; <span class="t">!ttg.memdesc</span>&lt;64x64xf16, <span class="v">#shared</span>&gt;
-
-<span class="c">// та же идея в диалекте gpu из MLIR</span>
-<span class="v">%tile</span> = <span class="k">memref.alloc</span>() : <span class="k">memref</span>&lt;32x33xf32,
-          <span class="v">#gpu.address_space</span>&lt;workgroup&gt;&gt;
-<span class="k">gpu.barrier</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>TritonGPU IR (упрощённо) и диалект gpu в MLIR</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-mlir"><span class="ln" style="--i:0"><span class="c">// буфер в общей памяти в TritonGPU IR</span>
+</span><span class="ln" style="--i:0"><span class="v">#shared</span> = <span class="v">#ttg.swizzled_shared</span>&lt;{
+</span><span class="ln" style="--i:1"><span class="in"> </span>vec = <span class="n">4</span>, perPhase = <span class="n">1</span>, maxPhase = <span class="n">8</span>, order = [<span class="n">1</span>, <span class="n">0</span>]
+</span><span class="ln" style="--i:0">}&gt;
+</span><span class="ln" style="--i:0"><span class="v">%t</span> = <span class="k">ttg.local_alloc</span> <span class="v">%x</span> : (<span class="k">tensor</span>&lt;64x64xf16, <span class="v">#blocked</span>&gt;)
+</span><span class="ln" style="--i:3"><span class="in">   </span>-&gt; <span class="t">!ttg.memdesc</span>&lt;64x64xf16, <span class="v">#shared</span>&gt;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="c">// та же идея в диалекте gpu из MLIR</span>
+</span><span class="ln" style="--i:0"><span class="v">%tile</span> = <span class="k">memref.alloc</span>() : <span class="k">memref</span>&lt;32x33xf32,
+</span><span class="ln" style="--i:5"><span class="in">     </span><span class="v">#gpu.address_space</span>&lt;workgroup&gt;&gt;
+</span><span class="ln" style="--i:0"><span class="k">gpu.barrier</span></span></code></pre></div>
     <p class="cap"><code>vec</code>, <code>perPhase</code> и <code>maxPhase</code> — параметры XOR-перестановки: переставляются группы по <code>vec</code> элементов, а фаза меняется каждые <code>perPhase</code> строк. В разных версиях Triton названия немного отличаются.</p>
   </div>
 </div>

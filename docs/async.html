@@ -58,17 +58,17 @@
 <div>
 <h2 id="guess">Before reading on: what do four streams buy?</h2>
 <p>The recorded program copies 64 MB to the GPU, runs a kernel over it and copies it back. It splits the buffer into 8 chunks. With one stream every chunk goes copy in, kernel, copy out, and only then does the next chunk start. With four streams chunk <i>k</i> goes into stream <i>k</i> mod 4. The kernel was made about as long as one copy.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/10-async/streams.cu#L36">programs/10-async/streams.cu · 36-46</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda">            <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
-                <span class="t">cudaStream_t</span> st = s[k % ns];
-                <span class="t">float</span> *dp = d + k * CN, *hk = hp + k * CN;
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">0</span>], st));
-                <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dp, hk, CN * <span class="n">4</span>, cudaMemcpyHostToDevice, st));
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">1</span>], st));
-                work&lt;&lt;&lt;CN / <span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(dp, CN, IT);
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">2</span>], st));
-                <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(hk, dp, CN * <span class="n">4</span>, cudaMemcpyDeviceToHost, st));
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">3</span>], st));
-            }</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/10-async/streams.cu#L36">programs/10-async/streams.cu · 36-46</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="t">cudaStream_t</span> st = s[k % ns];
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="t">float</span> *dp = d + k * CN, *hk = hp + k * CN;
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">0</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dp, hk, CN * <span class="n">4</span>, cudaMemcpyHostToDevice, st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">1</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span>work&lt;&lt;&lt;CN / <span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(dp, CN, IT);
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">2</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(hk, dp, CN * <span class="n">4</span>, cudaMemcpyDeviceToHost, st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">3</span>], st));
+</span><span class="ln" style="--i:6"><span class="in">      </span>}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-async" data-right="a">
   <div class="h">Predict</div>
@@ -111,18 +111,18 @@
     <p>Two copy engines, one per direction, make both orders work. The recorded GPU has at least two: in its timeline copies in both directions run at the same time.</p>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>issue by chunk (depth first)</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
-    <span class="t">cudaStream_t</span> st = s[k % NS];
-    <span class="f">cudaMemcpyAsync</span>(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
-    work&lt;&lt;&lt;CN/<span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(d + k*CN, CN);
-    <span class="f">cudaMemcpyAsync</span>(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
-}</code></pre></div>
-<div class="codebox"><div class="bar"><span>issue by stage (breadth first)</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
-    <span class="f">cudaMemcpyAsync</span>(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
-<span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
-    work&lt;&lt;&lt;CN/<span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
-<span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
-    <span class="f">cudaMemcpyAsync</span>(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</code></pre></div>
+<div class="codebox"><div class="bar"><span>issue by chunk (depth first)</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">cudaStream_t</span> st = s[k % NS];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpyAsync</span>(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, st);
+</span><span class="ln" style="--i:2"><span class="in">  </span>work&lt;&lt;&lt;CN/<span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(d + k*CN, CN);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpyAsync</span>(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, st);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>issue by stage (breadth first)</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpyAsync</span>(d + k*CN, h + k*CN, bytes, cudaMemcpyHostToDevice, s[k % NS]);
+</span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
+</span><span class="ln" style="--i:2"><span class="in">  </span>work&lt;&lt;&lt;CN/<span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, s[k % NS]&gt;&gt;&gt;(d + k*CN, CN);
+</span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++)
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpyAsync</span>(h + k*CN, d + k*CN, bytes, cudaMemcpyDeviceToHost, s[k % NS]);</span></code></pre></div>
     <p class="cap">Both loops give each chunk the same three steps in the same stream. Only the order in which the commands reach the hardware queues differs. The kernels here each fill the whole GPU, so they run one after another; small kernels from different streams can also run side by side on the SMs.</p>
   </div>
 </div>
@@ -157,20 +157,20 @@
     <p><b>Dependencies between streams.</b> <code>cudaStreamWaitEvent(s2, e)</code> makes stream <code>s2</code> wait until <code>e</code> is complete, without stopping the host. This is how a kernel in one stream waits for a copy in another while the rest keeps running. <code>cudaEventSynchronize(e)</code> makes the host wait for one event, rather than for the whole device.</p>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>timing and a cross-stream dependency</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="t">cudaEvent_t</span> copied, t0, t1;
-<span class="f">cudaEventCreate</span>(&amp;copied); <span class="f">cudaEventCreate</span>(&amp;t0); <span class="f">cudaEventCreate</span>(&amp;t1);
-
-<span class="f">cudaEventRecord</span>(t0, s1);
-<span class="f">cudaMemcpyAsync</span>(d_w, h_w, bytes, cudaMemcpyHostToDevice, s1);
-<span class="f">cudaEventRecord</span>(copied, s1);            <span class="c">// marker after the copy</span>
-
-<span class="f">cudaStreamWaitEvent</span>(s2, copied);        <span class="c">// s2 waits for it, the host does not</span>
-layer&lt;&lt;&lt;grid, block, <span class="n">0</span>, s2&gt;&gt;&gt;(d_w, d_x);
-<span class="f">cudaEventRecord</span>(t1, s2);
-
-<span class="f">cudaEventSynchronize</span>(t1);               <span class="c">// the host waits here only</span>
-<span class="t">float</span> ms;
-<span class="f">cudaEventElapsedTime</span>(&amp;ms, t0, t1);</code></pre></div>
+<div class="codebox"><div class="bar"><span>timing and a cross-stream dependency</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="t">cudaEvent_t</span> copied, t0, t1;
+</span><span class="ln" style="--i:0"><span class="f">cudaEventCreate</span>(&amp;copied); <span class="f">cudaEventCreate</span>(&amp;t0); <span class="f">cudaEventCreate</span>(&amp;t1);
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="f">cudaEventRecord</span>(t0, s1);
+</span><span class="ln" style="--i:0"><span class="f">cudaMemcpyAsync</span>(d_w, h_w, bytes, cudaMemcpyHostToDevice, s1);
+</span><span class="ln" style="--i:0"><span class="f">cudaEventRecord</span>(copied, s1);            <span class="c">// marker after the copy</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="f">cudaStreamWaitEvent</span>(s2, copied);        <span class="c">// s2 waits for it, the host does not</span>
+</span><span class="ln" style="--i:0">layer&lt;&lt;&lt;grid, block, <span class="n">0</span>, s2&gt;&gt;&gt;(d_w, d_x);
+</span><span class="ln" style="--i:0"><span class="f">cudaEventRecord</span>(t1, s2);
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="f">cudaEventSynchronize</span>(t1);               <span class="c">// the host waits here only</span>
+</span><span class="ln" style="--i:0"><span class="t">float</span> ms;
+</span><span class="ln" style="--i:0"><span class="f">cudaEventElapsedTime</span>(&amp;ms, t0, t1);</span></code></pre></div>
     <p class="cap">Events also connect streams to the host's own threads: a callback queued with <code>cudaLaunchHostFunc</code> runs on the host when the stream reaches it.</p>
   </div>
 </div>
@@ -181,42 +181,42 @@ layer&lt;&lt;&lt;grid, block, <span class="n">0</span>, s2&gt;&gt;&gt;(d_w, d_x)
   <div>
     <h2 id="recorded">Recorded: one stream against four</h2>
     <p>The whole loop from the prediction, with an event around each operation. The first pass warms up, the second is recorded. Before the timeline the program measures one 64 MB copy from pageable memory, from pinned memory, and back to pinned memory.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/10-async/streams.cu#L12">programs/10-async/streams.cu · 12-47</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="t">int</span> <span class="f">main</span>() {
-    <span class="f">device_header</span>();
-    <span class="k">const</span> <span class="t">int</span> N = <span class="n">1</span> &lt;&lt; <span class="n">24</span>, CH = <span class="n">8</span>, CN = N / CH, IT = <span class="n">2000</span>;  <span class="c">// IT: kernel about as long as one copy</span>
-    <span class="t">float</span> *h, *hp, *d;
-    h = (<span class="t">float</span>*)std::<span class="f">malloc</span>(N * <span class="n">4</span>);
-    <span class="f">CK</span>(<span class="f">cudaMallocHost</span>(&amp;hp, N * <span class="n">4</span>));
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;d, N * <span class="n">4</span>));
-    <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; N; i++) h[i] = hp[i] = <span class="n">1.f</span>;
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tcopy\nmemory\tdirection\tms\tgbps\n&quot;</span>);
-    <span class="t">float</span> a = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(d, h, N * <span class="n">4</span>, cudaMemcpyHostToDevice)); }, <span class="n">7</span>, <span class="n">1</span>);
-    <span class="t">float</span> b = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(d, hp, N * <span class="n">4</span>, cudaMemcpyHostToDevice)); }, <span class="n">7</span>, <span class="n">1</span>);
-    <span class="t">float</span> c = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(hp, d, N * <span class="n">4</span>, cudaMemcpyDeviceToHost)); }, <span class="n">7</span>, <span class="n">1</span>);
-    std::<span class="f">printf</span>(<span class="s">&quot;pageable\th2d\t%.3f\t%.2f\npinned\th2d\t%.3f\t%.2f\npinned\td2h\t%.3f\t%.2f\n&quot;</span>,
-                a, N * <span class="n">4.0</span> / a / <span class="n">1e6</span>, b, N * <span class="n">4.0</span> / b / <span class="n">1e6</span>, c, N * <span class="n">4.0</span> / c / <span class="n">1e6</span>);
-    std::<span class="f">printf</span>(<span class="s">&quot;table\ttimeline\nstreams\tchunk\top\tstart_ms\tend_ms\n&quot;</span>);
-    <span class="k">for</span> (<span class="t">int</span> ns : {<span class="n">1</span>, <span class="n">4</span>}) {
-        <span class="t">cudaStream_t</span> s[<span class="n">4</span>];
-        <span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; ns; i++) <span class="f">CK</span>(<span class="f">cudaStreamCreate</span>(&amp;s[i]));
-        <span class="t">cudaEvent_t</span> t0, ev[CH][<span class="n">4</span>];
-        <span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;t0));
-        <span class="k">for</span> (<span class="k">auto</span>&amp; r : ev) <span class="k">for</span> (<span class="k">auto</span>&amp; e : r) <span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;e));
-        <span class="k">for</span> (<span class="t">int</span> rep = <span class="n">0</span>; rep &lt; <span class="n">2</span>; rep++) {  <span class="c">// the first pass warms up, the second is recorded</span>
-            <span class="f">CK</span>(<span class="f">cudaDeviceSynchronize</span>());
-            <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(t0));
-            <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
-                <span class="t">cudaStream_t</span> st = s[k % ns];
-                <span class="t">float</span> *dp = d + k * CN, *hk = hp + k * CN;
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">0</span>], st));
-                <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dp, hk, CN * <span class="n">4</span>, cudaMemcpyHostToDevice, st));
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">1</span>], st));
-                work&lt;&lt;&lt;CN / <span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(dp, CN, IT);
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">2</span>], st));
-                <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(hk, dp, CN * <span class="n">4</span>, cudaMemcpyDeviceToHost, st));
-                <span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">3</span>], st));
-            }
-            <span class="f">CK</span>(<span class="f">cudaDeviceSynchronize</span>());</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/10-async/streams.cu#L12">programs/10-async/streams.cu · 12-47</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="t">int</span> <span class="f">main</span>() {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">device_header</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">const</span> <span class="t">int</span> N = <span class="n">1</span> &lt;&lt; <span class="n">24</span>, CH = <span class="n">8</span>, CN = N / CH, IT = <span class="n">2000</span>;  <span class="c">// IT: kernel about as long as one copy</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> *h, *hp, *d;
+</span><span class="ln" style="--i:2"><span class="in">  </span>h = (<span class="t">float</span>*)std::<span class="f">malloc</span>(N * <span class="n">4</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMallocHost</span>(&amp;hp, N * <span class="n">4</span>));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;d, N * <span class="n">4</span>));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; N; i++) h[i] = hp[i] = <span class="n">1.f</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tcopy\nmemory\tdirection\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> a = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(d, h, N * <span class="n">4</span>, cudaMemcpyHostToDevice)); }, <span class="n">7</span>, <span class="n">1</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> b = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(d, hp, N * <span class="n">4</span>, cudaMemcpyHostToDevice)); }, <span class="n">7</span>, <span class="n">1</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> c = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(hp, d, N * <span class="n">4</span>, cudaMemcpyDeviceToHost)); }, <span class="n">7</span>, <span class="n">1</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;pageable\th2d\t%.3f\t%.2f\npinned\th2d\t%.3f\t%.2f\npinned\td2h\t%.3f\t%.2f\n&quot;</span>,
+</span><span class="ln" style="--i:14"><span class="in">              </span>a, N * <span class="n">4.0</span> / a / <span class="n">1e6</span>, b, N * <span class="n">4.0</span> / b / <span class="n">1e6</span>, c, N * <span class="n">4.0</span> / c / <span class="n">1e6</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\ttimeline\nstreams\tchunk\top\tstart_ms\tend_ms\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> ns : {<span class="n">1</span>, <span class="n">4</span>}) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">cudaStream_t</span> s[<span class="n">4</span>];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> i = <span class="n">0</span>; i &lt; ns; i++) <span class="f">CK</span>(<span class="f">cudaStreamCreate</span>(&amp;s[i]));
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">cudaEvent_t</span> t0, ev[CH][<span class="n">4</span>];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;t0));
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">auto</span>&amp; r : ev) <span class="k">for</span> (<span class="k">auto</span>&amp; e : r) <span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;e));
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> rep = <span class="n">0</span>; rep &lt; <span class="n">2</span>; rep++) {  <span class="c">// the first pass warms up, the second is recorded</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaDeviceSynchronize</span>());
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(t0));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; CH; k++) {
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="t">cudaStream_t</span> st = s[k % ns];
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="t">float</span> *dp = d + k * CN, *hk = hp + k * CN;
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">0</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dp, hk, CN * <span class="n">4</span>, cudaMemcpyHostToDevice, st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">1</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span>work&lt;&lt;&lt;CN / <span class="n">256</span>, <span class="n">256</span>, <span class="n">0</span>, st&gt;&gt;&gt;(dp, CN, IT);
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">2</span>], st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(hk, dp, CN * <span class="n">4</span>, cudaMemcpyDeviceToHost, st));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(ev[k][<span class="n">3</span>], st));
+</span><span class="ln" style="--i:6"><span class="in">      </span>}
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaDeviceSynchronize</span>());</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/10-async_streams.tsv">raw record: 10-async_streams.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -306,18 +306,18 @@ streams	chunk	op	start_ms	end_ms
       <div class="tl" id="bF"><svg id="bG" role="img" aria-label="Single and double buffering of shared-memory tiles"></svg></div>
       <p class="cap" id="bT"></p>
     </div>
-<div class="codebox"><div class="bar"><span>double buffering with cp.async (sm_80+)</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="p">#include &lt;cuda_pipeline.h&gt;</span>
-<span class="k">__shared__</span> <span class="t">float</span> tile[<span class="n">2</span>][T];
-<span class="f">load_async</span>(tile[<span class="n">0</span>], src, <span class="n">0</span>);            <span class="c">// __pipeline_memcpy_async per element</span>
-<span class="f">__pipeline_commit</span>();
-<span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; nTiles; k++) {
-    <span class="k">if</span> (k + <span class="n">1</span> &lt; nTiles) <span class="f">load_async</span>(tile[(k + <span class="n">1</span>) % <span class="n">2</span>], src, k + <span class="n">1</span>);
-    <span class="f">__pipeline_commit</span>();
-    <span class="f">__pipeline_wait_prior</span>(<span class="n">1</span>);           <span class="c">// tile k has arrived</span>
-    <span class="f">__syncthreads</span>();
-    <span class="f">compute</span>(tile[k % <span class="n">2</span>]);
-    <span class="f">__syncthreads</span>();                    <span class="c">// before the buffer is overwritten</span>
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>double buffering with cp.async (sm_80+)</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="p">#include &lt;cuda_pipeline.h&gt;</span>
+</span><span class="ln" style="--i:0"><span class="k">__shared__</span> <span class="t">float</span> tile[<span class="n">2</span>][T];
+</span><span class="ln" style="--i:0"><span class="f">load_async</span>(tile[<span class="n">0</span>], src, <span class="n">0</span>);            <span class="c">// __pipeline_memcpy_async per element</span>
+</span><span class="ln" style="--i:0"><span class="f">__pipeline_commit</span>();
+</span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; nTiles; k++) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (k + <span class="n">1</span> &lt; nTiles) <span class="f">load_async</span>(tile[(k + <span class="n">1</span>) % <span class="n">2</span>], src, k + <span class="n">1</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__pipeline_commit</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__pipeline_wait_prior</span>(<span class="n">1</span>);           <span class="c">// tile k has arrived</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">compute</span>(tile[k % <span class="n">2</span>]);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();                    <span class="c">// before the buffer is overwritten</span>
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
 </div>
 </section>

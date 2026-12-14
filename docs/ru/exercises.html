@@ -154,9 +154,9 @@
 <div class="g2">
 <div>
   <p>Это шаг дерева в блочной редукции с последовательной адресацией (шаг 3 главы 5), но барьер из него потерян. Теперь каждый блок из 256 потоков иногда возвращает неверную сумму, а иногда верную.</p>
-<div class="codebox"><div class="bar"><span>сломано</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) {
-    <span class="k">if</span> (t &lt; k) s[t] += s[t + k];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>сломано</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; k) s[t] += s[t + k];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   <div class="co check mc" data-right="c" data-ex="fix">
     <div class="h"><span>Какое тело цикла верно?</span></div>
     <div class="opts">
@@ -259,9 +259,9 @@ __syncwarp();</code></button>
   <div class="chs">Глава 11</div>
   <h2 id="ex-attention">8. Онлайн-softmax вручную</h2>
   <p>FlashAttention никогда не хранит строку оценок целиком. Он читает её тайл за тайлом и держит для строки два числа: наибольшую оценку на данный момент, m, и сумму экспонент относительно неё, l. Когда приходит новая оценка x:</p>
-<div class="codebox"><div class="bar"><span>онлайн-softmax, по одной оценке</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-python">m_new = <span class="f">max</span>(m, x)
-l = l * <span class="f">exp</span>(m - m_new) + <span class="f">exp</span>(x - m_new)
-m = m_new</code></pre></div>
+<div class="codebox"><div class="bar"><span>онлайн-softmax, по одной оценке</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0">m_new = <span class="f">max</span>(m, x)
+</span><span class="ln" style="--i:0">l = l * <span class="f">exp</span>(m - m_new) + <span class="f">exp</span>(x - m_new)
+</span><span class="ln" style="--i:0">m = m_new</span></code></pre></div>
   <p>Начните с m = −∞ и l = 0. Результат равен Σ exp(xⱼ − max x), вычисленной при всей строке на руках.</p>
   <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
     <div class="h"><span>Зачем умножать старую сумму на exp(m − m_new)?</span></div>
@@ -321,13 +321,13 @@ m = m_new</code></pre></div>
 ========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
 =========     and Read access at reverse(int *, bool)+0xc0 in /w/programs/13-races/races.cu:12 [2097152 hazards]
 ========= </code></pre></div>
-  <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L7">programs/13-races/races.cu · 7-13</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
-    <span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
-    <span class="t">int</span> t = <span class="v">threadIdx</span>.x;
-    s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
-    <span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
-    d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
-}</code></pre></div>
+  <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L7">programs/13-races/races.cu · 7-13</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   <p class="cap">Листинг начинается со строки 7 файла <code>races.cu</code>: строка 10 пишет <code>s[t]</code>, строка 11 — условный барьер, строка 12 читает <code>s[255 - t]</code>.</p>
 </div>
 <div>

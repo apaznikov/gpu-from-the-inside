@@ -76,12 +76,12 @@
 <div>
 <h2 id="acc16">Прежде чем читать дальше: в чём копить сумму?</h2>
 <p>Тензорное ядро вычисляет <code>D = A·B + C</code> над небольшими плитками. На Turing A и B — FP16, а сумма C, D может быть FP32 или FP16. Записанная программа умножает две матрицы 4096 × 4096 из чисел в [0, 1) обоими способами через cuBLAS и измеряет ошибку 64 выбранных элементов относительно эталона в двойной точности, посчитанного из тех же входов FP16. Значит, ошибка возникает при накоплении (а для результата в FP16 ещё и при его последнем округлении), а не при округлении входов.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/07-tensor/tensor.cu#L71">programs/07-tensor/tensor.cu · 71-76</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">    <span class="f">run</span>(<span class="s">&quot;fp16_in_fp32_acc&quot;</span>, <span class="s">&quot;tensor_cores&quot;</span>, <span class="k">true</span>, <span class="k">false</span>, [&amp;] {
-        <span class="f">cublasGemmEx</span>(h, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &amp;one, Bh, CUDA_R_16F, n, Ah, CUDA_R_16F, n,
-                     &amp;zero, C, CUDA_R_32F, n, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP); });
-    <span class="f">run</span>(<span class="s">&quot;fp16_in_fp16_acc&quot;</span>, <span class="s">&quot;tensor_cores&quot;</span>, <span class="k">true</span>, <span class="k">true</span>, [&amp;] {
-        <span class="f">cublasGemmEx</span>(h, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &amp;hone, Bh, CUDA_R_16F, n, Ah, CUDA_R_16F, n,
-                     &amp;hzero, Ch, CUDA_R_16F, n, CUBLAS_COMPUTE_16F, CUBLAS_GEMM_DEFAULT_TENSOR_OP); });</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/07-tensor/tensor.cu#L71">programs/07-tensor/tensor.cu · 71-76</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="s">&quot;fp16_in_fp32_acc&quot;</span>, <span class="s">&quot;tensor_cores&quot;</span>, <span class="k">true</span>, <span class="k">false</span>, [&amp;] {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">cublasGemmEx</span>(h, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &amp;one, Bh, CUDA_R_16F, n, Ah, CUDA_R_16F, n,
+</span><span class="ln" style="--i:17"><span class="in">                 </span>&amp;zero, C, CUDA_R_32F, n, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="s">&quot;fp16_in_fp16_acc&quot;</span>, <span class="s">&quot;tensor_cores&quot;</span>, <span class="k">true</span>, <span class="k">true</span>, [&amp;] {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">cublasGemmEx</span>(h, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &amp;hone, Bh, CUDA_R_16F, n, Ah, CUDA_R_16F, n,
+</span><span class="ln" style="--i:17"><span class="in">                 </span>&amp;hzero, Ch, CUDA_R_16F, n, CUBLAS_COMPUTE_16F, CUBLAS_GEMM_DEFAULT_TENSOR_OP); });</span></code></pre></div>
 </div>
 <div class="co predict" id="p-acc" data-right="a">
   <div class="h">Предскажите</div>
@@ -160,20 +160,20 @@
 <div class="g2">
   <div>
     <p>Четыре способа посчитать одно и то же произведение 4096 × 4096: cuBLAS SGEMM в FP32 на CUDA-ядрах, cuBLAS на тензорных ядрах с суммой в FP32 и в FP16 и написанное вручную ядро WMMA, в котором один варп считает одну плитку C 16 × 16, загружая фрагменты прямо из глобальной памяти.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/07-tensor/tensor.cu#L11">programs/07-tensor/tensor.cu · 11-24</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">wmma_gemm</span>(<span class="k">const</span> <span class="t">half</span>* A, <span class="k">const</span> <span class="t">half</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// one warp per 16x16 tile of C</span>
-    <span class="t">int</span> warp = (<span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x) / <span class="n">32</span>;
-    <span class="t">int</span> tr = warp / (n / <span class="n">16</span>), tc = warp % (n / <span class="n">16</span>);
-    wmma::fragment&lt;wmma::matrix_a, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">half</span>, wmma::row_major&gt; a;
-    wmma::fragment&lt;wmma::matrix_b, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">half</span>, wmma::row_major&gt; b;
-    wmma::fragment&lt;wmma::accumulator, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">float</span>&gt; c;
-    wmma::<span class="f">fill_fragment</span>(c, <span class="n">0.f</span>);
-    <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k += <span class="n">16</span>) {
-        wmma::<span class="f">load_matrix_sync</span>(a, A + tr * <span class="n">16</span> * n + k, n);
-        wmma::<span class="f">load_matrix_sync</span>(b, B + k * n + tc * <span class="n">16</span>, n);
-        wmma::<span class="f">mma_sync</span>(c, a, b, c);
-    }
-    wmma::<span class="f">store_matrix_sync</span>(C + tr * <span class="n">16</span> * n + tc * <span class="n">16</span>, c, n, wmma::mem_row_major);
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/07-tensor/tensor.cu#L11">programs/07-tensor/tensor.cu · 11-24</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">wmma_gemm</span>(<span class="k">const</span> <span class="t">half</span>* A, <span class="k">const</span> <span class="t">half</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// one warp per 16x16 tile of C</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> warp = (<span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x) / <span class="n">32</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> tr = warp / (n / <span class="n">16</span>), tc = warp % (n / <span class="n">16</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>wmma::fragment&lt;wmma::matrix_a, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">half</span>, wmma::row_major&gt; a;
+</span><span class="ln" style="--i:2"><span class="in">  </span>wmma::fragment&lt;wmma::matrix_b, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">half</span>, wmma::row_major&gt; b;
+</span><span class="ln" style="--i:2"><span class="in">  </span>wmma::fragment&lt;wmma::accumulator, <span class="n">16</span>, <span class="n">16</span>, <span class="n">16</span>, <span class="t">float</span>&gt; c;
+</span><span class="ln" style="--i:2"><span class="in">  </span>wmma::<span class="f">fill_fragment</span>(c, <span class="n">0.f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; n; k += <span class="n">16</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>wmma::<span class="f">load_matrix_sync</span>(a, A + tr * <span class="n">16</span> * n + k, n);
+</span><span class="ln" style="--i:4"><span class="in">    </span>wmma::<span class="f">load_matrix_sync</span>(b, B + k * n + tc * <span class="n">16</span>, n);
+</span><span class="ln" style="--i:4"><span class="in">    </span>wmma::<span class="f">mma_sync</span>(c, a, b, c);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>wmma::<span class="f">store_matrix_sync</span>(C + tr * <span class="n">16</span> * n + tc * <span class="n">16</span>, c, n, wmma::mem_row_major);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="co predict" id="p-wmma" data-right="c">
       <div class="h">Предскажите</div>
       <p>Ядро WMMA использует тензорные ядра, пик которых в FP16 в несколько раз выше пика FP32. По сравнению с cuBLAS SGEMM на обычных дорожках FP32 оно:</p>
@@ -244,28 +244,28 @@ wmma_simple	tensor_cores	38.662	3.55	4.88e-05</code></pre></div>
     <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
     <p>WebGPU не даёт доступа к тензорным ядрам, поэтому этот замер не измеряет их скорость. Он проверяет арифметику: ваша видеокарта считает 64 скалярных произведения длины 4096 из входов того же вида, что и в записанной программе, тремя способами, а страница сравнивает каждое с эталоном в двойной точности. Округление до FP16 делает <code>pack2x16float</code>, который есть в любой реализации WebGPU.</p>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
-<div class="codebox"><div class="bar"><span>dot.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; a: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;   <span class="c">// FP16 values, stored as f32</span>
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; b: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; out: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-
-<span class="k">fn</span> <span class="f">h</span>(x: <span class="t">f32</span>) -&gt; <span class="t">f32</span> { <span class="k">return</span> <span class="f">unpack2x16float</span>(<span class="f">pack2x16float</span>(<span class="t">vec2f</span>(x, <span class="n">0.0</span>))).x; }
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">64</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
-    <span class="k">let</span> o = g.x * <span class="n">4096u</span>;
-    <span class="k">var</span> s32 = <span class="n">0.0</span>;  <span class="k">var</span> s16 = <span class="n">0.0</span>;  <span class="k">var</span> s8 = <span class="n">0.0</span>;
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4096u</span>; k++) {
-        <span class="k">let</span> p = a[o + k] * b[o + k];      <span class="c">// exact: 11 bits x 11 bits</span>
-        s32 = s32 + p;                     <span class="c">// FP32 sum</span>
-        s16 = <span class="f">h</span>(s16 + p);                  <span class="c">// FP16 sum, one product at a time</span>
-    }
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4096u</span>; k += <span class="n">8u</span>) {
-        <span class="k">var</span> q = <span class="n">0.0</span>;                       <span class="c">// 8 products, as in one m16n8k8 step</span>
-        <span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">8u</span>; j++) { q = q + a[o + k + j] * b[o + k + j]; }
-        s8 = <span class="f">h</span>(s8 + q);                    <span class="c">// then one FP16 rounding</span>
-    }
-    out[g.x * <span class="n">3u</span>] = s32;  out[g.x * <span class="n">3u</span> + <span class="n">1u</span>] = s16;  out[g.x * <span class="n">3u</span> + <span class="n">2u</span>] = s8;
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>dot.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; a: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;   <span class="c">// FP16 values, stored as f32</span>
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; b: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; out: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">h</span>(x: <span class="t">f32</span>) -&gt; <span class="t">f32</span> { <span class="k">return</span> <span class="f">unpack2x16float</span>(<span class="f">pack2x16float</span>(<span class="t">vec2f</span>(x, <span class="n">0.0</span>))).x; }
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">64</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> o = g.x * <span class="n">4096u</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> s32 = <span class="n">0.0</span>;  <span class="k">var</span> s16 = <span class="n">0.0</span>;  <span class="k">var</span> s8 = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4096u</span>; k++) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> p = a[o + k] * b[o + k];      <span class="c">// exact: 11 bits x 11 bits</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>s32 = s32 + p;                     <span class="c">// FP32 sum</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>s16 = <span class="f">h</span>(s16 + p);                  <span class="c">// FP16 sum, one product at a time</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4096u</span>; k += <span class="n">8u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">var</span> q = <span class="n">0.0</span>;                       <span class="c">// 8 products, as in one m16n8k8 step</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> j = <span class="n">0u</span>; j &lt; <span class="n">8u</span>; j++) { q = q + a[o + k + j] * b[o + k + j]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span>s8 = <span class="f">h</span>(s8 + q);                    <span class="c">// then one FP16 rounding</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>out[g.x * <span class="n">3u</span>] = s32;  out[g.x * <span class="n">3u</span> + <span class="n">1u</span>] = s16;  out[g.x * <span class="n">3u</span> + <span class="n">2u</span>] = s8;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -287,15 +287,15 @@ wmma_simple	tensor_cores	38.662	3.55	4.88e-05</code></pre></div>
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>Triton: точность задают две строки</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-python">acc = tl.<span class="f">zeros</span>((BM, BN), dtype=tl.float32)   <span class="c"># accumulator: FP32</span>
-<span class="k">for</span> k <span class="k">in</span> <span class="f">range</span>(<span class="n">0</span>, K, BK):
-    a = tl.<span class="f">load</span>(a_ptrs)                        <span class="c"># tiles: FP16</span>
-    b = tl.<span class="f">load</span>(b_ptrs)
-    acc += tl.<span class="f">dot</span>(a, b)                        <span class="c"># lowered to mma on sm_75</span>
-    a_ptrs += BK * stride_ak
-    b_ptrs += BK * stride_bk
-tl.<span class="f">store</span>(c_ptrs, acc.<span class="f">to</span>(tl.float16))           <span class="c"># round once, at the end</span>
-<span class="c"># matmul[grid](..., num_warps=4, num_stages=2)</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>Triton: точность задают две строки</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0">acc = tl.<span class="f">zeros</span>((BM, BN), dtype=tl.float32)   <span class="c"># accumulator: FP32</span>
+</span><span class="ln" style="--i:0"><span class="k">for</span> k <span class="k">in</span> <span class="f">range</span>(<span class="n">0</span>, K, BK):
+</span><span class="ln" style="--i:4"><span class="in">    </span>a = tl.<span class="f">load</span>(a_ptrs)                        <span class="c"># tiles: FP16</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>b = tl.<span class="f">load</span>(b_ptrs)
+</span><span class="ln" style="--i:4"><span class="in">    </span>acc += tl.<span class="f">dot</span>(a, b)                        <span class="c"># lowered to mma on sm_75</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>a_ptrs += BK * stride_ak
+</span><span class="ln" style="--i:4"><span class="in">    </span>b_ptrs += BK * stride_bk
+</span><span class="ln" style="--i:0">tl.<span class="f">store</span>(c_ptrs, acc.<span class="f">to</span>(tl.float16))           <span class="c"># round once, at the end</span>
+</span><span class="ln" style="--i:0"><span class="c"># matmul[grid](..., num_warps=4, num_stages=2)</span></span></code></pre></div>
 <div class="codebox"><div class="bar"><span>PTX: одна инструкция тензорного ядра Turing</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-ptx"><span class="k">mma.sync.aligned.m16n8k8.row.col.f32.f16.f16.f32</span>
     {<span class="v">%f0</span>, <span class="v">%f1</span>, <span class="v">%f2</span>, <span class="v">%f3</span>},     <span class="c">// D: 4 floats per thread</span>
     {<span class="v">%r0</span>, <span class="v">%r1</span>},               <span class="c">// A: 4 halves in 2 registers</span>

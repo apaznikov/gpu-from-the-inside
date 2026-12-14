@@ -75,10 +75,10 @@
 <div>
 <h2 id="align">Прежде чем читать дальше: важно ли выравнивание?</h2>
 <p>В анализаторе <code>x = a[i + 1]</code> сдвигает каждый варп на одно число, и его 128 байт ложатся уже на пять секторов вместо четырёх. Ядро ниже так копирует массив в 64 МБ, сдвинув начало на <code>o</code> чисел, для <code>o</code> от 0 до 32.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L11">programs/03-coalescing/stride.cu · 11-14</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">offset</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> o) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i + o &lt; n) out[i] = in[i + o];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L11">programs/03-coalescing/stride.cu · 11-14</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">offset</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> o) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i + o &lt; n) out[i] = in[i + o];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-offset" data-right="c">
   <div class="h">Предскажите</div>
@@ -138,7 +138,7 @@ P p[N];
     <div class="mem" id="aA"></div><p class="cap" style="margin:0">Варп читает 16 секторов ради 128 полезных байт: 25%.</p></div>
     <div class="panel"><b>Структура массивов</b>
 <pre data-hl="cuda">float x[N], y[N],
-      z[N], w[N];
+   z[N], w[N];
 … = x[i];</pre>
     <div class="mem" id="aB"></div><p class="cap" style="margin:0">Варп читает 4 сектора: 100%.</p></div>
   </div>
@@ -167,36 +167,36 @@ P p[N];
     <h2 id="recorded">Записано: шаг и сдвиг на RTX 2080 Ti</h2>
     <p>Программа дважды копирует 16 миллионов чисел float. В первой таблице поток <code>i</code> читает элемент <code>i·s</code> (по кругу через весь массив) для шагов от 1 до 32; во второй — <code>i + o</code> для сдвигов от 0 до 32. Полезных данных всегда одинаково, 4 байта на чтение и 4 на запись на поток, поэтому пропускная способность считается по 8 байт на поток: сколько нужно программе, а не сколько перекачало железо.</p>
     <p>Таблицу шагов предсказывают две модели. Обе считают байты, которых касается чтение варпа, плюс 128 байт, которые он пишет. Одна считает, что память отдаёт 32-байтные секторы, другая — куски по 64 байта. Переключите график на таблицу сдвигов, чтобы увидеть ответ на предсказание выше.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L5">programs/03-coalescing/stride.cu · 5-34</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">strided</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> s) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="t">long</span> j = (<span class="t">long</span>)i * s % n;
-    <span class="k">if</span> (i &lt; n) out[i] = in[j];
-}
-
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">offset</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> o) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i + o &lt; n) out[i] = in[i + o];
-}
-
-<span class="t">int</span> <span class="f">main</span>() {
-    <span class="f">device_header</span>();
-    <span class="k">const</span> <span class="t">int</span> N = <span class="n">1</span> &lt;&lt; <span class="n">24</span>;
-    <span class="t">float</span> *in, *out;
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;in, (N + <span class="n">64</span>) * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;out, N * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    <span class="f">CK</span>(<span class="f">cudaMemset</span>(in, <span class="n">0</span>, (N + <span class="n">64</span>) * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tstride\nstride\tms\tgbps\n&quot;</span>);
-    <span class="k">for</span> (<span class="t">int</span> s = <span class="n">1</span>; s &lt;= <span class="n">32</span>; s++) {
-        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { strided&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, s); });
-        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, s, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }
-    std::<span class="f">printf</span>(<span class="s">&quot;table\toffset\noffset\tms\tgbps\n&quot;</span>);
-    <span class="k">for</span> (<span class="t">int</span> o = <span class="n">0</span>; o &lt;= <span class="n">32</span>; o++) {
-        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { offset&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, o); });
-        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, o, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }
-    <span class="k">return</span> <span class="n">0</span>;
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/03-coalescing/stride.cu#L5">programs/03-coalescing/stride.cu · 5-34</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">strided</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> s) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">long</span> j = (<span class="t">long</span>)i * s % n;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) out[i] = in[j];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">offset</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="t">int</span> n, <span class="t">int</span> o) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i + o &lt; n) out[i] = in[i + o];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="t">int</span> <span class="f">main</span>() {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">device_header</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">const</span> <span class="t">int</span> N = <span class="n">1</span> &lt;&lt; <span class="n">24</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> *in, *out;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;in, (N + <span class="n">64</span>) * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;out, N * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMemset</span>(in, <span class="n">0</span>, (N + <span class="n">64</span>) * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tstride\nstride\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> s = <span class="n">1</span>; s &lt;= <span class="n">32</span>; s++) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { strided&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, s); });
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, s, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\toffset\noffset\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">0</span>; o &lt;= <span class="n">32</span>; o++) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { offset&lt;&lt;&lt;N / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(in, out, N, o); });
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, o, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">return</span> <span class="n">0</span>;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/03-coalescing_stride.tsv">сырая запись: 03-coalescing_stride.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -296,18 +296,18 @@ offset	ms	gbps
     <p>При шаге 1 соседние потоки читают соседние числа. При шаге 2 из каждого сектора нужна половина, при 4 — четверть, начиная с 8 — одно число на сектор. Чтобы данные не брались из кэша L2, массив занимает 128 МБ, и адреса по кругу проходят его целиком.</p>
     <div class="row" style="margin-top:12px"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
-<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK"><code class="lang-wgsl"><span class="k">struct</span> P { s: <span class="t">u32</span>, e: <span class="t">u32</span>, n: <span class="t">u32</span>, w: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
-    <span class="k">let</span> t = g.x + g.y * p.w;             <span class="c">// номер этого потока</span>
-    <span class="k">if</span> (t &gt;= p.n) { <span class="k">return</span>; }
-    <span class="k">let</span> k = t * p.s;                     <span class="c">// адрес с шагом s</span>
-    dst[t] = src[(k + k / p.e) % p.e];   <span class="c">// по кругу через весь массив</span>
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { s: <span class="t">u32</span>, e: <span class="t">u32</span>, n: <span class="t">u32</span>, w: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; dst: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> t = g.x + g.y * p.w;             <span class="c">// номер этого потока</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &gt;= p.n) { <span class="k">return</span>; }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> k = t * p.s;                     <span class="c">// адрес с шагом s</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>dst[t] = src[(k + k / p.e) % p.e];   <span class="c">// по кругу через весь массив</span>
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -331,15 +331,15 @@ offset	ms	gbps
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>Triton GPU IR: раскладка блока 16 × 32</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-mlir"><span class="c">// каждый поток: 4 числа подряд, одна 16-байтная загрузка</span>
-<span class="v">#blocked</span> = <span class="v">#ttg.blocked</span>&lt;{
-  sizePerThread  = [<span class="n">1</span>, <span class="n">4</span>],   <span class="c">// 4 числа на поток</span>
-  threadsPerWarp = [<span class="n">4</span>, <span class="n">8</span>],   <span class="c">// 8 потоков вдоль строки</span>
-  warpsPerCTA    = [<span class="n">4</span>, <span class="n">1</span>],   <span class="c">// 4 варпа вниз по строкам</span>
-  order          = [<span class="n">1</span>, <span class="n">0</span>]    <span class="c">// быстрое измерение — столбцы</span>
-}&gt;
-
-<span class="v">%x</span> = <span class="k">tt.load</span> <span class="v">%ptrs</span> : <span class="k">tensor</span>&lt;16x32x<span class="t">!tt.ptr</span>&lt;<span class="t">f32</span>&gt;, <span class="v">#blocked</span>&gt;</code></pre></div>
+<div class="codebox"><div class="bar"><span>Triton GPU IR: раскладка блока 16 × 32</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-mlir"><span class="ln" style="--i:0"><span class="c">// каждый поток: 4 числа подряд, одна 16-байтная загрузка</span>
+</span><span class="ln" style="--i:0"><span class="v">#blocked</span> = <span class="v">#ttg.blocked</span>&lt;{
+</span><span class="ln" style="--i:1"><span class="in"> </span>sizePerThread  = [<span class="n">1</span>, <span class="n">4</span>],   <span class="c">// 4 числа на поток</span>
+</span><span class="ln" style="--i:1"><span class="in"> </span>threadsPerWarp = [<span class="n">4</span>, <span class="n">8</span>],   <span class="c">// 8 потоков вдоль строки</span>
+</span><span class="ln" style="--i:1"><span class="in"> </span>warpsPerCTA    = [<span class="n">4</span>, <span class="n">1</span>],   <span class="c">// 4 варпа вниз по строкам</span>
+</span><span class="ln" style="--i:1"><span class="in"> </span>order          = [<span class="n">1</span>, <span class="n">0</span>]    <span class="c">// быстрое измерение — столбцы</span>
+</span><span class="ln" style="--i:0">}&gt;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">%x</span> = <span class="k">tt.load</span> <span class="v">%ptrs</span> : <span class="k">tensor</span>&lt;16x32x<span class="t">!tt.ptr</span>&lt;<span class="t">f32</span>&gt;, <span class="v">#blocked</span>&gt;</span></code></pre></div>
     <p class="cap">Запись упрощена; в разных версиях Triton диалект называется <code>triton_gpu</code> или <code>ttg</code>. Глава 12 вернётся к раскладкам, когда будет строить бэкенд.</p>
   </div>
 </div>

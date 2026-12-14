@@ -162,41 +162,41 @@
 </div>
 <div>
 <div class="lbl">Программа целиком <span class="tag mod">набросок</span></div>
-<div class="codebox"><div class="bar"><span>saxpy_min.cu</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="p">#include &lt;vector&gt;</span>
-
-<span class="c">// y = a*x + y, по потоку на число</span>
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a,
-                      <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
-    <span class="c">// элемент этого потока</span>
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="c">// лишние потоки ничего не делают</span>
-    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
-}
-
-<span class="t">int</span> <span class="f">main</span>() {
-    <span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">20</span>;
-    <span class="t">size_t</span> bytes = n * <span class="k">sizeof</span>(<span class="t">float</span>);
-    <span class="c">// массивы в памяти CPU</span>
-    std::vector&lt;<span class="t">float</span>&gt; <span class="f">hx</span>(n, <span class="n">1.0f</span>), <span class="f">hy</span>(n, <span class="n">2.0f</span>);
-    <span class="c">// указатели в память GPU</span>
-    <span class="t">float</span> *x, *y;
-    <span class="f">cudaMalloc</span>(&amp;x, bytes);
-    <span class="f">cudaMalloc</span>(&amp;y, bytes);
-    <span class="c">// копируем вход на видеокарту</span>
-    <span class="f">cudaMemcpy</span>(x, hx.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
-    <span class="f">cudaMemcpy</span>(y, hy.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
-
-    <span class="t">int</span> threads = <span class="n">256</span>;
-    <span class="c">// n / 256 с округлением вверх</span>
-    <span class="t">int</span> blocks = (n + threads - <span class="n">1</span>) / threads;
-    <span class="c">// запуск: ставит ядро в очередь, сразу возвращается</span>
-    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, <span class="n">2.0f</span>, x, y);
-
-    <span class="c">// копируем обратно: ждёт окончания ядра</span>
-    <span class="f">cudaMemcpy</span>(hy.<span class="f">data</span>(), y, bytes, cudaMemcpyDeviceToHost);
-    <span class="f">cudaFree</span>(x);
-    <span class="f">cudaFree</span>(y);
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>saxpy_min.cu</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="p">#include &lt;vector&gt;</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="c">// y = a*x + y, по потоку на число</span>
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a,
+</span><span class="ln" style="--i:22"><span class="in">                      </span><span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// элемент этого потока</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// лишние потоки ничего не делают</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="t">int</span> <span class="f">main</span>() {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">20</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">size_t</span> bytes = n * <span class="k">sizeof</span>(<span class="t">float</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// массивы в памяти CPU</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::vector&lt;<span class="t">float</span>&gt; <span class="f">hx</span>(n, <span class="n">1.0f</span>), <span class="f">hy</span>(n, <span class="n">2.0f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// указатели в память GPU</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> *x, *y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMalloc</span>(&amp;x, bytes);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMalloc</span>(&amp;y, bytes);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// копируем вход на видеокарту</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpy</span>(x, hx.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpy</span>(y, hy.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> threads = <span class="n">256</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// n / 256 с округлением вверх</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> blocks = (n + threads - <span class="n">1</span>) / threads;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// запуск: ставит ядро в очередь, сразу возвращается</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, <span class="n">2.0f</span>, x, y);
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// копируем обратно: ждёт окончания ядра</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaMemcpy</span>(hy.<span class="f">data</span>(), y, bytes, cudaMemcpyDeviceToHost);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaFree</span>(x);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">cudaFree</span>(y);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 <p class="cap">Минимальная версия записанной программы, без проверок ошибок; сама она среди записанных программ не значится. Собирается командой <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. Записанная <code>saxpy.cu</code> вдобавок проверяет каждый вызов и замеряет каждый запуск событиями CUDA.</p>
 </div>
 </div>
@@ -207,10 +207,10 @@
 <div>
 <h2 id="first">Прежде чем читать дальше: сколько идёт крошечное ядро?</h2>
 <p>Возьмём ядро из предыдущего раздела: <code>y = a·x + y</code> по <code>n</code> элементам, один поток на элемент. Курс запускал его на RTX 2080 Ti для <code>n</code> от 1024 до 67 миллионов, по 256 потоков в блоке.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
 </div>
 <div class="co predict" id="p-launch" data-right="c">
   <div class="h">Предскажите</div>
@@ -353,32 +353,32 @@
     <h2 id="recorded">Записано: saxpy на RTX 2080 Ti</h2>
     <p>Ядро из предсказания, замеренное для <code>n</code> от 1024 до 67 миллионов элементов по 256 потоков в блоке, а затем на самом большом <code>n</code> с блоками от 32 до 1024 потоков. Пропускная способность считается по 12 байт на элемент: два чтения по 4 байта и одна запись.</p>
     <p>Запись показывает обе половины этой главы. До <span id="rFlat">—</span> элементов (<span id="rFlatB">—</span> блоков) время стоит на полу запуска, около <span id="rFloor">—</span> мкс: у видеокарты слишком мало потоков, чтобы заполнить трубу, и дополнительная работа бесплатна. Примерно с <span id="rKnee">—</span> элементов пропускная способность держится в пределах 80% от лучшей, а лучшая — это <span id="rPct">—</span>% от паспортного пика; дальше больший массив просто идёт дольше.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-30</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
-}
-
-<span class="t">int</span> <span class="f">main</span>() {
-    <span class="f">device_header</span>();
-    <span class="k">const</span> <span class="t">int</span> NMAX = <span class="n">1</span> &lt;&lt; <span class="n">26</span>;
-    <span class="t">float</span> *x, *y;
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;x, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;y, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    <span class="f">CK</span>(<span class="f">cudaMemset</span>(x, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    <span class="f">CK</span>(<span class="f">cudaMemset</span>(y, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tsize\nn\tms\tgbps\n&quot;</span>);
-    <span class="k">for</span> (<span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">10</span>; n &lt;= NMAX; n &lt;&lt;= <span class="n">2</span>) {
-        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + <span class="n">255</span>) / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
-        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.5f\t%.1f\n&quot;</span>, n, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tblock\nblock\tms\tgbps\n&quot;</span>);
-    <span class="k">for</span> (<span class="t">int</span> b = <span class="n">32</span>; b &lt;= <span class="n">1024</span>; b &lt;&lt;= <span class="n">1</span>) {
-        <span class="t">int</span> n = NMAX;
-        <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + b - <span class="n">1</span>) / b, b&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
-        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, b, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }
-    <span class="k">return</span> <span class="n">0</span>;
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-30</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="t">int</span> <span class="f">main</span>() {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">device_header</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">const</span> <span class="t">int</span> NMAX = <span class="n">1</span> &lt;&lt; <span class="n">26</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> *x, *y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;x, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;y, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMemset</span>(x, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMemset</span>(y, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tsize\nn\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">10</span>; n &lt;= NMAX; n &lt;&lt;= <span class="n">2</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + <span class="n">255</span>) / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.5f\t%.1f\n&quot;</span>, n, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tblock\nblock\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> b = <span class="n">32</span>; b &lt;= <span class="n">1024</span>; b &lt;&lt;= <span class="n">1</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">int</span> n = NMAX;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + b - <span class="n">1</span>) / b, b&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, b, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">return</span> <span class="n">0</span>;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/01-workers_saxpy.tsv">сырая запись: 01-workers_saxpy.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -434,21 +434,21 @@ block	ms	gbps
     <div id="bE" style="margin-top:14px"></div>
     <div class="row" style="margin-top:10px"><div id="bZ"></div><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
-<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span>, stride: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; a: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; b: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">3</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
-    <span class="k">var</span> i = g.x;                  <span class="c">// номер этого потока</span>
-    <span class="k">loop</span> {
-        <span class="k">if</span> (i &gt;= p.n) { <span class="k">break</span>; }
-        c[i] = a[i] + b[i];       <span class="c">// прочесть 8 байт, записать 4</span>
-        i += p.stride;            <span class="c">// шаг = число потоков в сетке</span>
-    }
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span>, stride: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; a: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; b: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">3</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> i = g.x;                  <span class="c">// номер этого потока</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">loop</span> {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (i &gt;= p.n) { <span class="k">break</span>; }
+</span><span class="ln" style="--i:4"><span class="in">    </span>c[i] = a[i] + b[i];         <span class="c">// прочесть 8 байт, записать 4</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>i += p.stride;              <span class="c">// шаг = число потоков в сетке</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>

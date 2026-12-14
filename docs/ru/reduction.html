@@ -62,80 +62,80 @@
       <div class="kv" id="hK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
       <p class="cap" id="hT" style="color:var(--ink)"></p>
       <div class="cfw">
-        <div data-v="0"><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L6">programs/05-reduction/reduce.cu · 6-12</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r1</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// interleaved, divergent branch</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
-    s[t] = in[i]; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="k">unsigned</span> k = <span class="n">1</span>; k &lt; B; k *= <span class="n">2</span>) { <span class="k">if</span> (t % (<span class="n">2</span> * k) == <span class="n">0</span>) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="1" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L13">programs/05-reduction/reduce.cu · 13-19</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r2</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// interleaved, strided index: bank conflicts</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
-    s[t] = in[i]; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="k">unsigned</span> k = <span class="n">1</span>; k &lt; B; k *= <span class="n">2</span>) { <span class="k">unsigned</span> j = <span class="n">2</span> * k * t; <span class="k">if</span> (j &lt; B) s[j] += s[j + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="2" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L20">programs/05-reduction/reduce.cu · 20-26</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r3</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// sequential addressing</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
-    s[t] = in[i]; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="3" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L27">programs/05-reduction/reduce.cu · 27-33</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r4</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// first add during the load</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
-    s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="4" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L34">programs/05-reduction/reduce.cu · 34-45</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__device__</span> <span class="t">void</span> <span class="f">warp_tail</span>(<span class="k">volatile</span> <span class="t">float</span>* s, <span class="k">unsigned</span> t) {
-    s[t] += s[t + <span class="n">32</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">16</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">8</span>]; <span class="f">__syncwarp</span>();
-    s[t] += s[t + <span class="n">4</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">2</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">1</span>];
-}
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">r5</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// last warp without barriers</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
-    s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
-    <span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="5" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L46">programs/05-reduction/reduce.cu · 46-54</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r6</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// loop fully unrolled (B known at compile time)</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
-    s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
-<span class="p">#pragma unroll</span>
-    <span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="6" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L55">programs/05-reduction/reduce.cu · 55-65</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r7</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// many elements per thread</span>
-    <span class="k">__shared__</span> <span class="t">float</span> s[B];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
-    s[t] = acc; <span class="f">__syncthreads</span>();
-<span class="p">#pragma unroll</span>
-    <span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
-    <span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
-    <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
-}</code></pre></div></div>
-        <div data-v="7" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L66">programs/05-reduction/reduce.cu · 66-79</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r8</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// shuffles instead of shared memory</span>
-    <span class="k">__shared__</span> <span class="t">float</span> w[B / <span class="n">32</span>];
-    <span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> acc = <span class="n">0</span>;
-    <span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
-    <span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
-    <span class="k">if</span> ((t &amp; <span class="n">31</span>) == <span class="n">0</span>) w[t / <span class="n">32</span>] = acc;
-    <span class="f">__syncthreads</span>();
-    <span class="k">if</span> (t &lt; <span class="n">32</span>) {
-        acc = t &lt; B / <span class="n">32</span> ? w[t] : <span class="n">0</span>;
-        <span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
-        <span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = acc;
-    }
-}</code></pre></div></div>
+        <div data-v="0"><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L6">programs/05-reduction/reduce.cu · 6-12</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r1</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// interleaved, divergent branch</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = <span class="n">1</span>; k &lt; B; k *= <span class="n">2</span>) { <span class="k">if</span> (t % (<span class="n">2</span> * k) == <span class="n">0</span>) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="1" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L13">programs/05-reduction/reduce.cu · 13-19</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r2</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// interleaved, strided index: bank conflicts</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = <span class="n">1</span>; k &lt; B; k *= <span class="n">2</span>) { <span class="k">unsigned</span> j = <span class="n">2</span> * k * t; <span class="k">if</span> (j &lt; B) s[j] += s[j + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="2" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L20">programs/05-reduction/reduce.cu · 20-26</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r3</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// sequential addressing</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="3" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L27">programs/05-reduction/reduce.cu · 27-33</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r4</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// first add during the load</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">0</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="4" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L34">programs/05-reduction/reduce.cu · 34-45</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__device__</span> <span class="t">void</span> <span class="f">warp_tail</span>(<span class="k">volatile</span> <span class="t">float</span>* s, <span class="k">unsigned</span> t) {
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] += s[t + <span class="n">32</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">16</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">8</span>]; <span class="f">__syncwarp</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] += s[t + <span class="n">4</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">2</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">1</span>];
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r5</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// last warp without barriers</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="5" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L46">programs/05-reduction/reduce.cu · 46-54</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r6</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {  <span class="c">// loop fully unrolled (B known at compile time)</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x, i = <span class="v">blockIdx</span>.x * <span class="n">2</span> * B + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = in[i] + in[i + B]; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="6" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L55">programs/05-reduction/reduce.cu · 55-65</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r7</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// many elements per thread</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[B];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = acc; <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:0"><span class="p">#pragma unroll</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> k = B / <span class="n">2</span>; k &gt; <span class="n">32</span>; k &gt;&gt;= <span class="n">1</span>) { <span class="k">if</span> (t &lt; k) s[t] += s[t + k]; <span class="f">__syncthreads</span>(); }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) <span class="f">warp_tail</span>(s, t);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = s[<span class="n">0</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+        <div data-v="7" hidden><div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L66">programs/05-reduction/reduce.cu · 66-79</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">r8</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out, <span class="k">unsigned</span> n) {  <span class="c">// shuffles instead of shared memory</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> w[B / <span class="n">32</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">unsigned</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">unsigned</span> i = <span class="v">blockIdx</span>.x * B + t; i &lt; n; i += <span class="v">gridDim</span>.x * B) acc += in[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> ((t &amp; <span class="n">31</span>) == <span class="n">0</span>) w[t / <span class="n">32</span>] = acc;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>acc = t &lt; B / <span class="n">32</span> ? w[t] : <span class="n">0</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t == <span class="n">0</span>) out[<span class="v">blockIdx</span>.x] = acc;
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
       </div>
     </div>
   </div>
@@ -194,10 +194,10 @@
     <p><b>Шаг 7</b> перестаёт привязывать сетку к данным. Он запускает фиксированную сетку, подобранную под видеокарту, а не под данные, — <span id="g7"></span>, — и каждый поток идёт по массиву с шагом во всю сетку, накапливая сумму в регистре. Это цикл с шагом сетки из главы 1, и он даёт каждому потоку много независимых загрузок, которые могут быть в полёте одновременно. <b>Шаг 8</b> сохраняет этот цикл, а дерево в общей памяти заменяет пятью shuffle на варп (глава 2) и ещё одним раундом shuffle в варпе 0.</p>
   </div>
   <div>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L34">programs/05-reduction/reduce.cu · 34-37</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__device__</span> <span class="t">void</span> <span class="f">warp_tail</span>(<span class="k">volatile</span> <span class="t">float</span>* s, <span class="k">unsigned</span> t) {
-    s[t] += s[t + <span class="n">32</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">16</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">8</span>]; <span class="f">__syncwarp</span>();
-    s[t] += s[t + <span class="n">4</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">2</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">1</span>];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L34">programs/05-reduction/reduce.cu · 34-37</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__device__</span> <span class="t">void</span> <span class="f">warp_tail</span>(<span class="k">volatile</span> <span class="t">float</span>* s, <span class="k">unsigned</span> t) {
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] += s[t + <span class="n">32</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">16</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">8</span>]; <span class="f">__syncwarp</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] += s[t + <span class="n">4</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">2</span>]; <span class="f">__syncwarp</span>(); s[t] += s[t + <span class="n">1</span>];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <p class="cap"><code>volatile</code> делает каждое <code>s[t]</code> настоящим обращением к общей памяти, а не копией в регистре. До Volta такой код полагался на то, что 32 дорожки идут строго в ногу; с тех пор вызовы <code>__syncwarp()</code> обязательны, как объяснено в главе 2.</p>
   </div>
 </div>
@@ -234,33 +234,33 @@
     <h2 id="recorded">Записано: восемь ядер против потолка копирования</h2>
     <p>Каждое ядро считает одну частичную сумму на блок; страница показывает этот первый проход, на который уходит почти всё время. Программа проверяет каждый результат, складывая частичные суммы на хосте: все входные числа равны 1.0, поэтому сумма должна равняться числу элементов, и столбец <code>sum</code> показывает, что так и есть.</p>
     <p>Потолок — копирование того же массива внутри видеокарты. Его скорость учитывает байты прочитанные <i>и</i> записанные, а редукция только читает. Обе упираются в то, как быстро память двигает байты, поэтому хорошая редукция должна оказаться рядом с копированием и может немного его обогнать: при одном только чтении не приходится переключать шину между чтением и записью.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L89">programs/05-reduction/reduce.cu · 89-115</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda">    <span class="t">int</span> sms = <span class="n">0</span>;
-    <span class="f">CK</span>(<span class="f">cudaDeviceGetAttribute</span>(&amp;sms, cudaDevAttrMultiProcessorCount, <span class="n">0</span>));
-    <span class="k">const</span> <span class="k">unsigned</span> G7 = sms * <span class="n">8</span>;
-    <span class="k">auto</span> check = [&amp;](<span class="k">unsigned</span> blocks) {
-        std::vector&lt;<span class="t">float</span>&gt; <span class="f">o</span>(blocks);
-        <span class="f">CK</span>(<span class="f">cudaMemcpy</span>(o.<span class="f">data</span>(), out, blocks * <span class="n">4</span>, cudaMemcpyDeviceToHost));
-        <span class="t">double</span> s = <span class="n">0</span>; <span class="k">for</span> (<span class="t">float</span> v : o) s += v; <span class="k">return</span> s;
-    };
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tsteps\nstep\tkernel\tms\tgbps\tsum\n&quot;</span>);
-    <span class="k">struct</span> K { <span class="k">const</span> <span class="t">char</span>* n; <span class="k">unsigned</span> blocks; };
-    <span class="k">auto</span> run = [&amp;](<span class="t">int</span> step, <span class="k">const</span> <span class="t">char</span>* name, <span class="k">unsigned</span> blocks, <span class="k">auto</span> launch) {
-        <span class="t">float</span> ms = <span class="f">time_ms</span>(launch);
-        std::<span class="f">printf</span>(<span class="s">&quot;%d\t%s\t%.4f\t%.1f\t%.0f\n&quot;</span>, step, name, ms, N * <span class="n">4.0</span> / ms / <span class="n">1e6</span>, <span class="f">check</span>(blocks));
-    };
-    <span class="f">run</span>(<span class="n">1</span>, <span class="s">&quot;interleaved_divergent&quot;</span>, N / B, [&amp;] { r1&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">2</span>, <span class="s">&quot;interleaved_bank_conflicts&quot;</span>, N / B, [&amp;] { r2&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">3</span>, <span class="s">&quot;sequential_addressing&quot;</span>, N / B, [&amp;] { r3&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">4</span>, <span class="s">&quot;add_during_load&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r4&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">5</span>, <span class="s">&quot;unrolled_last_warp&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r5&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">6</span>, <span class="s">&quot;fully_unrolled&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r6&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
-    <span class="f">run</span>(<span class="n">7</span>, <span class="s">&quot;many_per_thread&quot;</span>, G7, [&amp;] { r7&lt;&lt;&lt;G7, B&gt;&gt;&gt;(in, out, N); });
-    <span class="f">run</span>(<span class="n">8</span>, <span class="s">&quot;warp_shuffle&quot;</span>, G7, [&amp;] { r8&lt;&lt;&lt;G7, B&gt;&gt;&gt;(in, out, N); });
-    std::<span class="f">printf</span>(<span class="s">&quot;table\tcopy\nkernel\tms\tgbps\n&quot;</span>);
-    <span class="t">float</span>* dst;
-    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;dst, N * <span class="n">4</span>));
-    <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dst, in, N * <span class="n">4</span>, cudaMemcpyDeviceToDevice)); });
-    std::<span class="f">printf</span>(<span class="s">&quot;device_to_device_copy\t%.4f\t%.1f\n&quot;</span>, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/05-reduction/reduce.cu#L89">programs/05-reduction/reduce.cu · 89-115</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> sms = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaDeviceGetAttribute</span>(&amp;sms, cudaDevAttrMultiProcessorCount, <span class="n">0</span>));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">const</span> <span class="k">unsigned</span> G7 = sms * <span class="n">8</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">auto</span> check = [&amp;](<span class="k">unsigned</span> blocks) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::vector&lt;<span class="t">float</span>&gt; <span class="f">o</span>(blocks);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">CK</span>(<span class="f">cudaMemcpy</span>(o.<span class="f">data</span>(), out, blocks * <span class="n">4</span>, cudaMemcpyDeviceToHost));
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">double</span> s = <span class="n">0</span>; <span class="k">for</span> (<span class="t">float</span> v : o) s += v; <span class="k">return</span> s;
+</span><span class="ln" style="--i:2"><span class="in">  </span>};
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tsteps\nstep\tkernel\tms\tgbps\tsum\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">struct</span> K { <span class="k">const</span> <span class="t">char</span>* n; <span class="k">unsigned</span> blocks; };
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">auto</span> run = [&amp;](<span class="t">int</span> step, <span class="k">const</span> <span class="t">char</span>* name, <span class="k">unsigned</span> blocks, <span class="k">auto</span> launch) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">float</span> ms = <span class="f">time_ms</span>(launch);
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%d\t%s\t%.4f\t%.1f\t%.0f\n&quot;</span>, step, name, ms, N * <span class="n">4.0</span> / ms / <span class="n">1e6</span>, <span class="f">check</span>(blocks));
+</span><span class="ln" style="--i:2"><span class="in">  </span>};
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">1</span>, <span class="s">&quot;interleaved_divergent&quot;</span>, N / B, [&amp;] { r1&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">2</span>, <span class="s">&quot;interleaved_bank_conflicts&quot;</span>, N / B, [&amp;] { r2&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">3</span>, <span class="s">&quot;sequential_addressing&quot;</span>, N / B, [&amp;] { r3&lt;&lt;&lt;N / B, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">4</span>, <span class="s">&quot;add_during_load&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r4&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">5</span>, <span class="s">&quot;unrolled_last_warp&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r5&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">6</span>, <span class="s">&quot;fully_unrolled&quot;</span>, N / B / <span class="n">2</span>, [&amp;] { r6&lt;&lt;&lt;N / B / <span class="n">2</span>, B&gt;&gt;&gt;(in, out); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">7</span>, <span class="s">&quot;many_per_thread&quot;</span>, G7, [&amp;] { r7&lt;&lt;&lt;G7, B&gt;&gt;&gt;(in, out, N); });
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">run</span>(<span class="n">8</span>, <span class="s">&quot;warp_shuffle&quot;</span>, G7, [&amp;] { r8&lt;&lt;&lt;G7, B&gt;&gt;&gt;(in, out, N); });
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tcopy\nkernel\tms\tgbps\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span>* dst;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;dst, N * <span class="n">4</span>));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { <span class="f">CK</span>(<span class="f">cudaMemcpyAsync</span>(dst, in, N * <span class="n">4</span>, cudaMemcpyDeviceToDevice)); });
+</span><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;device_to_device_copy\t%.4f\t%.1f\n&quot;</span>, ms, <span class="n">2.0</span> * N * <span class="n">4</span> / ms / <span class="n">1e6</span>);</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/05-reduction_reduce.tsv">сырая запись: 05-reduction_reduce.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -303,125 +303,125 @@ device_to_device_copy	0.5100	526.4</code></pre></div>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
     <div id="bKs" style="margin-top:18px"></div>
-    <div data-k="0" hidden><div class="codebox"><div class="bar"><span>шаг 1: чередование</span><button class="copy" type="button">Копировать</button></div><pre id="k0"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">1u</span>; k &lt; <span class="n">256u</span>; k *= <span class="n">2u</span>) {
-        <span class="k">if</span> (t % (<span class="n">2u</span> * k) == <span class="n">0u</span>) { s[t] += s[t + k]; }
-        <span class="f">workgroupBarrier</span>();
-    }
-    <span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
-}</code></pre></div></div>
-    <div data-k="1" hidden><div class="codebox"><div class="bar"><span>шаг 2: индекс с шагом</span><button class="copy" type="button">Копировать</button></div><pre id="k1"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">1u</span>; k &lt; <span class="n">256u</span>; k *= <span class="n">2u</span>) {
-        <span class="k">let</span> j = <span class="n">2u</span> * k * t;
-        <span class="k">if</span> (j &lt; <span class="n">256u</span>) { s[j] += s[j + k]; }
-        <span class="f">workgroupBarrier</span>();
-    }
-    <span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
-}</code></pre></div></div>
-    <div data-k="2"><div class="codebox"><div class="bar"><span>шаг 3: последовательные адреса</span><button class="copy" type="button">Копировать</button></div><pre id="k2"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
-        <span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
-        <span class="f">workgroupBarrier</span>();
-    }
-    <span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
-}</code></pre></div></div>
-    <div data-k="3" hidden><div class="codebox"><div class="bar"><span>шаг 4: сложение при загрузке</span><button class="copy" type="button">Копировать</button></div><pre id="k3"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    <span class="k">let</span> i = b * <span class="n">512u</span> + t;
-    s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[i] + src[i + <span class="n">256u</span>], i + <span class="n">256u</span> &lt; p.n);
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
-        <span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
-        <span class="f">workgroupBarrier</span>();
-    }
-    <span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
-}</code></pre></div></div>
-    <div data-k="4" hidden><div class="codebox"><div class="bar"><span>шаг 7: много элементов на поток</span><button class="copy" type="button">Копировать</button></div><pre id="k4"><code class="lang-wgsl"><span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    <span class="k">let</span> total = nw.x * nw.y * <span class="n">256u</span>;
-    <span class="k">var</span> acc = <span class="n">0.0</span>;
-    <span class="k">for</span> (<span class="k">var</span> i = b * <span class="n">256u</span> + t; i &lt; p.n; i += total) { acc += src[i]; }   <span class="c">// цикл с шагом сетки</span>
-    s[t] = acc;
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
-        <span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
-        <span class="f">workgroupBarrier</span>();
-    }
-    <span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
-}</code></pre></div></div>
-    <div data-k="5" hidden><div class="codebox"><div class="bar"><span>шаг 8: subgroups</span><button class="copy" type="button">Копировать</button></div><pre id="k5"><code class="lang-wgsl">enable subgroups;
-<span class="k">struct</span> P { n: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(subgroup_invocation_id) lane: <span class="t">u32</span>, <span class="v">@builtin</span>(subgroup_size) sg: <span class="t">u32</span>) {
-    <span class="k">let</span> b = wg.x + wg.y * nw.x;
-    <span class="k">let</span> total = nw.x * nw.y * <span class="n">256u</span>;
-    <span class="k">var</span> acc = <span class="n">0.0</span>;
-    <span class="k">for</span> (<span class="k">var</span> i = b * <span class="n">256u</span> + t; i &lt; p.n; i += total) { acc += src[i]; }
-    <span class="k">let</span> r = <span class="f">subgroupAdd</span>(acc);                  <span class="c">// сумма по варпу</span>
-    <span class="k">if</span> (lane == <span class="n">0u</span>) { s[t / sg] = r; }
-    <span class="f">workgroupBarrier</span>();
-    <span class="k">if</span> (t == <span class="n">0u</span>) {
-        <span class="k">var</span> a = <span class="n">0.0</span>;
-        <span class="k">for</span> (<span class="k">var</span> w = <span class="n">0u</span>; w &lt; <span class="n">256u</span> / sg; w++) { a += s[w]; }
-        part[b] = a;
-    }
-}</code></pre></div></div>
+    <div data-k="0" hidden><div class="codebox"><div class="bar"><span>шаг 1: чередование</span><button class="copy" type="button">Копировать</button></div><pre id="k0" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">1u</span>; k &lt; <span class="n">256u</span>; k *= <span class="n">2u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t % (<span class="n">2u</span> * k) == <span class="n">0u</span>) { s[t] += s[t + k]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="1" hidden><div class="codebox"><div class="bar"><span>шаг 2: индекс с шагом</span><button class="copy" type="button">Копировать</button></div><pre id="k1" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">1u</span>; k &lt; <span class="n">256u</span>; k *= <span class="n">2u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> j = <span class="n">2u</span> * k * t;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (j &lt; <span class="n">256u</span>) { s[j] += s[j + k]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="2"><div class="codebox"><div class="bar"><span>шаг 3: последовательные адреса</span><button class="copy" type="button">Копировать</button></div><pre id="k2" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[b * <span class="n">256u</span> + t], b * <span class="n">256u</span> + t &lt; p.n);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="3" hidden><div class="codebox"><div class="bar"><span>шаг 4: сложение при загрузке</span><button class="copy" type="button">Копировать</button></div><pre id="k3" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> i = b * <span class="n">512u</span> + t;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = <span class="f">select</span>(<span class="n">0.0</span>, src[i] + src[i + <span class="n">256u</span>], i + <span class="n">256u</span> &lt; p.n);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="4" hidden><div class="codebox"><div class="bar"><span>шаг 7: много элементов на поток</span><button class="copy" type="button">Копировать</button></div><pre id="k4" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> total = nw.x * nw.y * <span class="n">256u</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> acc = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> i = b * <span class="n">256u</span> + t; i &lt; p.n; i += total) { acc += src[i]; }   <span class="c">// цикл с шагом сетки</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = acc;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">128u</span>; k &gt; <span class="n">0u</span>; k &gt;&gt;= <span class="n">1u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t &lt; k) { s[t] += s[t + k]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) { part[b] = s[<span class="n">0</span>]; }
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
+    <div data-k="5" hidden><div class="codebox"><div class="bar"><span>шаг 8: subgroups</span><button class="copy" type="button">Копировать</button></div><pre id="k5" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0">enable subgroups;
+</span><span class="ln" style="--i:0"><span class="k">struct</span> P { n: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; src: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; part: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">2</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">f32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>, <span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(subgroup_invocation_id) lane: <span class="t">u32</span>, <span class="v">@builtin</span>(subgroup_size) sg: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> b = wg.x + wg.y * nw.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> total = nw.x * nw.y * <span class="n">256u</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> acc = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> i = b * <span class="n">256u</span> + t; i &lt; p.n; i += total) { acc += src[i]; }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> r = <span class="f">subgroupAdd</span>(acc);                  <span class="c">// сумма по варпу</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (lane == <span class="n">0u</span>) { s[t / sg] = r; }
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == <span class="n">0u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">var</span> a = <span class="n">0.0</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> w = <span class="n">0u</span>; w &lt; <span class="n">256u</span> / sg; w++) { a += s[w]; }
+</span><span class="ln" style="--i:4"><span class="in">    </span>part[b] = a;
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -444,16 +444,16 @@ device_to_device_copy	0.5100	526.4</code></pre></div>
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>Triton: сумма строки</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-python"><span class="v">@triton.jit</span>
-<span class="k">def</span> <span class="f">row_sum</span>(x_ptr, out_ptr, n_cols, BLOCK: tl.constexpr):
-    row = tl.<span class="f">program_id</span>(<span class="n">0</span>)
-    cols = tl.<span class="f">arange</span>(<span class="n">0</span>, BLOCK)
-    x = tl.<span class="f">load</span>(x_ptr + row * n_cols + cols,
-                mask=cols &lt; n_cols, other=<span class="n">0.0</span>)
-    tl.<span class="f">store</span>(out_ptr + row, tl.<span class="f">sum</span>(x, axis=<span class="n">0</span>))
-    <span class="c"># tl.sum: регистры, затем shuffle внутри варпа,</span>
-    <span class="c">#         затем общая память между варпами</span></code></pre></div>
-<div class="codebox"><div class="bar"><span>диалект gpu в MLIR</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-mlir"><span class="v">%sum</span> = <span class="k">gpu.subgroup_reduce</span> add <span class="v">%v</span> : (<span class="t">f32</span>) -&gt; <span class="t">f32</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>Triton: сумма строки</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0"><span class="v">@triton.jit</span>
+</span><span class="ln" style="--i:0"><span class="k">def</span> <span class="f">row_sum</span>(x_ptr, out_ptr, n_cols, BLOCK: tl.constexpr):
+</span><span class="ln" style="--i:4"><span class="in">    </span>row = tl.<span class="f">program_id</span>(<span class="n">0</span>)
+</span><span class="ln" style="--i:4"><span class="in">    </span>cols = tl.<span class="f">arange</span>(<span class="n">0</span>, BLOCK)
+</span><span class="ln" style="--i:4"><span class="in">    </span>x = tl.<span class="f">load</span>(x_ptr + row * n_cols + cols,
+</span><span class="ln" style="--i:16"><span class="in">                </span>mask=cols &lt; n_cols, other=<span class="n">0.0</span>)
+</span><span class="ln" style="--i:4"><span class="in">    </span>tl.<span class="f">store</span>(out_ptr + row, tl.<span class="f">sum</span>(x, axis=<span class="n">0</span>))
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="c"># tl.sum: регистры, затем shuffle внутри варпа,</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="c">#         затем общая память между варпами</span></span></code></pre></div>
+<div class="codebox"><div class="bar"><span>диалект gpu в MLIR</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-mlir"><span class="ln" style="--i:0"><span class="v">%sum</span> = <span class="k">gpu.subgroup_reduce</span> add <span class="v">%v</span> : (<span class="t">f32</span>) -&gt; <span class="t">f32</span></span></code></pre></div>
   </div>
 </div>
 </section>

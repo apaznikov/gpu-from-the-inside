@@ -75,17 +75,17 @@
 <div>
 <h2 id="split">Before reading on: does the split matter?</h2>
 <p>In the simulator, <code>if (lane &lt; 16)</code> sends 16 threads each way. Suppose instead that one thread in every warp goes into <code>else</code> and 31 go into <code>then</code>. The kernel below does exactly that, with 4096 multiply-adds in each branch.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L17">programs/02-warp/divergence.cu · 17-27</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">one_out</span>(<span class="t">float</span>* buf, <span class="t">int</span> iters) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> x = buf[i];
-    <span class="k">if</span> ((<span class="v">threadIdx</span>.x &amp; <span class="n">31</span>) != <span class="n">0</span>) {
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, <span class="n">1.0001f</span>, <span class="n">0.5f</span>);
-    } <span class="k">else</span> {
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, -<span class="n">0.9999f</span>, <span class="n">1.25f</span>);
-    }
-    buf[i] = x;
-}
-</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L17">programs/02-warp/divergence.cu · 17-27</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">one_out</span>(<span class="t">float</span>* buf, <span class="t">int</span> iters) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> x = buf[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> ((<span class="v">threadIdx</span>.x &amp; <span class="n">31</span>) != <span class="n">0</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, <span class="n">1.0001f</span>, <span class="n">0.5f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>} <span class="k">else</span> {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, -<span class="n">0.9999f</span>, <span class="n">1.25f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>buf[i] = x;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"></span></code></pre></div>
 </div>
 <div class="co predict" id="p-split" data-right="b">
   <div class="h">Predict</div>
@@ -136,25 +136,25 @@
     <p>The price: threads of a warp are no longer guaranteed to run in lockstep. Code that relied on it to exchange data through shared memory without a barrier is now wrong. It needs an explicit <code>__syncwarp()</code>, and the warp operations take a mask of participants, as <code>__shfl_xor_sync(0xffffffff, …)</code> does in the next section.</p>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>hangs before Volta, works since</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__device__</span> <span class="t">int</span> lock = <span class="n">0</span>;
-
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">k</span>(<span class="t">int</span>* counter) {
-    <span class="t">bool</span> done = <span class="k">false</span>;
-    <span class="k">while</span> (!done) {
-        <span class="k">if</span> (<span class="f">atomicCAS</span>(&amp;lock, <span class="n">0</span>, <span class="n">1</span>) == <span class="n">0</span>) {   <span class="c">// took the lock</span>
-            *counter += <span class="n">1</span>;
-            <span class="f">__threadfence</span>();
-            <span class="f">atomicExch</span>(&amp;lock, <span class="n">0</span>);            <span class="c">// released it</span>
-            done = <span class="k">true</span>;
-        }
-    }
-}</code></pre></div>
-<div class="codebox"><div class="bar"><span>was common, now a bug</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda">smem[lane] = v;          <span class="c">// all 32 threads write...</span>
-v += smem[lane ^ <span class="n">1</span>];     <span class="c">// ...and read a neighbour at once</span>
-<span class="c">// correct:</span>
-smem[lane] = v;
-<span class="f">__syncwarp</span>();
-v += smem[lane ^ <span class="n">1</span>];</code></pre></div>
+<div class="codebox"><div class="bar"><span>hangs before Volta, works since</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__device__</span> <span class="t">int</span> lock = <span class="n">0</span>;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">k</span>(<span class="t">int</span>* counter) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">bool</span> done = <span class="k">false</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">while</span> (!done) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (<span class="f">atomicCAS</span>(&amp;lock, <span class="n">0</span>, <span class="n">1</span>) == <span class="n">0</span>) {   <span class="c">// took the lock</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span>*counter += <span class="n">1</span>;
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">__threadfence</span>();
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">atomicExch</span>(&amp;lock, <span class="n">0</span>);              <span class="c">// released it</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span>done = <span class="k">true</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>was common, now a bug</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0">smem[lane] = v;          <span class="c">// all 32 threads write...</span>
+</span><span class="ln" style="--i:0">v += smem[lane ^ <span class="n">1</span>];     <span class="c">// ...and read a neighbour at once</span>
+</span><span class="ln" style="--i:0"><span class="c">// correct:</span>
+</span><span class="ln" style="--i:0">smem[lane] = v;
+</span><span class="ln" style="--i:0"><span class="f">__syncwarp</span>();
+</span><span class="ln" style="--i:0">v += smem[lane ^ <span class="n">1</span>];</span></code></pre></div>
     <p class="cap">The first example is still bad practice: 32 threads queue for one lock. It shows the difference between the two models well, though. Chapter 13 returns to the second one as a data race.</p>
   </div>
 </div>
@@ -168,16 +168,16 @@ v += smem[lane ^ <span class="n">1</span>];</code></pre></div>
     <p>Chapter 1 said that no one sees a thread's registers. There is one exception. Since the 32 threads of a warp execute one instruction anyway, the hardware can move a value from one thread's register into another's in a single instruction, without memory. This is a <b>shuffle</b>.</p>
     <p>The classic example is the sum of 32 numbers. Each thread adds the value of the thread whose number differs from its own in one bit: by 16, then 8, 4, 2, 1. After 5 steps (log₂ 32), every thread holds the sum. Through shared memory, every step would need a write, a barrier and a read.</p>
     <div id="fM" style="margin:14px 0 10px"></div>
-<div id="fC0"><div class="codebox"><div class="bar"><span>butterfly</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="t">float</span> v = data[i];
-<span class="c">// exchange with lane ^ offset</span>
-<span class="k">for</span> (<span class="t">int</span> offset = <span class="n">16</span>; offset &gt; <span class="n">0</span>; offset /= <span class="n">2</span>)
-    v += <span class="f">__shfl_xor_sync</span>(<span class="n">0xffffffff</span>, v, offset);
-<span class="c">// every lane now holds the sum</span></code></pre></div></div>
-<div id="fC1" hidden><div class="codebox"><div class="bar"><span>shift down</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="t">float</span> v = data[i];
-<span class="c">// take the value of lane + offset</span>
-<span class="k">for</span> (<span class="t">int</span> offset = <span class="n">16</span>; offset &gt; <span class="n">0</span>; offset /= <span class="n">2</span>)
-    v += <span class="f">__shfl_down_sync</span>(<span class="n">0xffffffff</span>, v, offset);
-<span class="c">// only lane 0 holds the correct sum</span></code></pre></div></div>
+<div id="fC0"><div class="codebox"><div class="bar"><span>butterfly</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="t">float</span> v = data[i];
+</span><span class="ln" style="--i:0"><span class="c">// exchange with lane ^ offset</span>
+</span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> offset = <span class="n">16</span>; offset &gt; <span class="n">0</span>; offset /= <span class="n">2</span>)
+</span><span class="ln" style="--i:2"><span class="in">  </span>v += <span class="f">__shfl_xor_sync</span>(<span class="n">0xffffffff</span>, v, offset);
+</span><span class="ln" style="--i:0"><span class="c">// every lane now holds the sum</span></span></code></pre></div></div>
+<div id="fC1" hidden><div class="codebox"><div class="bar"><span>shift down</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="t">float</span> v = data[i];
+</span><span class="ln" style="--i:0"><span class="c">// take the value of lane + offset</span>
+</span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> offset = <span class="n">16</span>; offset &gt; <span class="n">0</span>; offset /= <span class="n">2</span>)
+</span><span class="ln" style="--i:2"><span class="in">  </span>v += <span class="f">__shfl_down_sync</span>(<span class="n">0xffffffff</span>, v, offset);
+</span><span class="ln" style="--i:0"><span class="c">// only lane 0 holds the correct sum</span></span></code></pre></div></div>
     <p class="cap">In WGSL it is one function, <code>subgroupAdd(v)</code>; inside, the browser and the driver take the same steps. Chapter 5 uses this shuffle as the last step of a reduction.</p>
   </div>
   <div class="panel">
@@ -201,21 +201,21 @@ v += smem[lane ^ <span class="n">1</span>];</code></pre></div>
   <div>
     <h2 id="recorded">Recorded: divergence on a real GPU</h2>
     <p>The kernel from the prediction, run with the branch chosen by <code>(threadIdx.x / G) &amp; 1</code>. At <code>G = 1</code> neighbouring threads alternate A, B, A, B, so every warp contains both branches. At <code>G = 32</code> a warp is 32 threads of A, the next 32 threads of B. Once <code>G</code> reaches the warp width, each warp runs one branch, and the time should halve.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L1">programs/02-warp/divergence.cu · 1-15</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="c">// Chapter 2: branch divergence. Threads take branch A or B by (lane / G) &amp; 1.</span>
-<span class="c">// While G is below the warp width, every warp runs both branches.</span>
-<span class="p">#include &quot;../common/bench.cuh&quot;</span>
-
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">branchy</span>(<span class="t">float</span>* buf, <span class="t">int</span> g, <span class="t">int</span> iters) {
-    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
-    <span class="t">float</span> x = buf[i];
-    <span class="k">if</span> (((<span class="v">threadIdx</span>.x / g) &amp; <span class="n">1</span>) == <span class="n">0</span>) {
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, <span class="n">1.0001f</span>, <span class="n">0.5f</span>);
-    } <span class="k">else</span> {
-        <span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, -<span class="n">0.9999f</span>, <span class="n">1.25f</span>);
-    }
-    buf[i] = x;
-}
-</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L1">programs/02-warp/divergence.cu · 1-15</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="c">// Chapter 2: branch divergence. Threads take branch A or B by (lane / G) &amp; 1.</span>
+</span><span class="ln" style="--i:0"><span class="c">// While G is below the warp width, every warp runs both branches.</span>
+</span><span class="ln" style="--i:0"><span class="p">#include &quot;../common/bench.cuh&quot;</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">branchy</span>(<span class="t">float</span>* buf, <span class="t">int</span> g, <span class="t">int</span> iters) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> x = buf[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (((<span class="v">threadIdx</span>.x / g) &amp; <span class="n">1</span>) == <span class="n">0</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, <span class="n">1.0001f</span>, <span class="n">0.5f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>} <span class="k">else</span> {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; iters; k++) x = <span class="f">fmaf</span>(x, -<span class="n">0.9999f</span>, <span class="n">1.25f</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>buf[i] = x;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"></span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/02-warp_divergence.tsv">raw record: 02-warp_divergence.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -257,21 +257,21 @@ split	ms
     <p>The same experiment in WGSL, run by your browser on your GPU. On NVIDIA and Apple GPUs the step comes at 32; on AMD at 32 or 64; on Intel at 8, 16 or 32.</p>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
-<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK"><code class="lang-wgsl"><span class="k">struct</span> P { g: <span class="t">u32</span>, iters: <span class="t">u32</span> }
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; buf: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
-
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) gid: <span class="t">vec3u</span>,
-        <span class="v">@builtin</span>(local_invocation_index) li: <span class="t">u32</span>) {
-    <span class="k">var</span> x = buf[gid.x];
-    <span class="k">if</span> (((li / p.g) &amp; <span class="n">1u</span>) == <span class="n">0u</span>) {          <span class="c">// branch A</span>
-        <span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; p.iters; k++) { x = <span class="f">fma</span>(x, <span class="n">1.0001</span>, <span class="n">0.5</span>); }
-    } <span class="k">else</span> {                                 <span class="c">// branch B</span>
-        <span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; p.iters; k++) { x = <span class="f">fma</span>(x, -<span class="n">0.9999</span>, <span class="n">1.25</span>); }
-    }
-    buf[gid.x] = x;
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { g: <span class="t">u32</span>, iters: <span class="t">u32</span> }
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; buf: <span class="t">array</span>&lt;<span class="t">f32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">uniform</span>&gt; p: P;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">main</span>(<span class="v">@builtin</span>(global_invocation_id) gid: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="v">@builtin</span>(local_invocation_index) li: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">var</span> x = buf[gid.x];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (((li / p.g) &amp; <span class="n">1u</span>) == <span class="n">0u</span>) {          <span class="c">// branch A</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; p.iters; k++) { x = <span class="f">fma</span>(x, <span class="n">1.0001</span>, <span class="n">0.5</span>); }
+</span><span class="ln" style="--i:2"><span class="in">  </span>} <span class="k">else</span> {                                 <span class="c">// branch B</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; p.iters; k++) { x = <span class="f">fma</span>(x, -<span class="n">0.9999</span>, <span class="n">1.25</span>); }
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>buf[gid.x] = x;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="bL"></div>
@@ -296,16 +296,16 @@ split	ms
   </div>
   <div>
     <div class="g3">
-<div class="codebox"><div class="bar"><span>CUDA: branch</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">if</span> (lane &lt; <span class="n">16</span>)
-    y = x * x;
-<span class="k">else</span>
-    y = x * <span class="n">0.5f</span>;</code></pre></div>
+<div class="codebox"><div class="bar"><span>CUDA: branch</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">if</span> (lane &lt; <span class="n">16</span>)
+</span><span class="ln" style="--i:2"><span class="in">  </span>y = x * x;
+</span><span class="ln" style="--i:0"><span class="k">else</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>y = x * <span class="n">0.5f</span>;</span></code></pre></div>
 <div class="codebox"><div class="bar"><span>PTX: predicates</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-ptx"><span class="k">setp.lt.u32</span> <span class="v">%p</span>, <span class="v">%lane</span>, <span class="n">16</span>;
 <span class="v">@%p</span>  <span class="k">mul.f32</span> <span class="v">%y</span>, <span class="v">%x</span>, <span class="v">%x</span>;
 <span class="v">@!%p</span> <span class="k">mul.f32</span> <span class="v">%y</span>, <span class="v">%x</span>, <span class="n">0.5</span>;</code></pre></div>
-<div class="codebox"><div class="bar"><span>Triton: where</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-python">y = tl.<span class="f">where</span>(lane &lt; <span class="n">16</span>,
-             x * x,
-             x * <span class="n">0.5</span>)</code></pre></div>
+<div class="codebox"><div class="bar"><span>Triton: where</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0">y = tl.<span class="f">where</span>(lane &lt; <span class="n">16</span>,
+</span><span class="ln" style="--i:13"><span class="in">             </span>x * x,
+</span><span class="ln" style="--i:13"><span class="in">             </span>x * <span class="n">0.5</span>)</span></code></pre></div>
     </div>
     <p class="cap">PTX is NVIDIA's intermediate assembly. The prefix <code>@%p</code> means "execute only where the predicate is true": switched-off lanes simply do not write the result. Chapter 12 reads real PTX from the course's own kernel.</p>
   </div>

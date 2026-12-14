@@ -116,8 +116,8 @@
 <div>
 <h2 id="predict">Before reading on: a million threads add one</h2>
 <p>The smallest racy program there is. A grid of 4096 blocks of 256 threads, 1,048,576 threads in all, and every one of them adds 1 to the same integer in global memory with a plain <code>+=</code>. The counter starts at 0.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</span></code></pre></div>
 <p>The second kernel does the same with <code>atomicAdd</code>, which makes the read, the add and the write one indivisible operation in the memory system.</p>
 </div>
 <div class="co predict" id="p-count" data-right="c">
@@ -195,15 +195,15 @@
 <div class="g2">
   <div>
     <p>The program has two experiments. The first is the counter from the prediction, five times each way. The second reverses each block of 256 integers through shared memory: every thread writes its element to <code>s[t]</code> and then reads <code>s[255 - t]</code>, an element another thread wrote. Without the barrier on line 11, a thread may read its partner's slot before the partner has written it. Thread <code>t</code> and thread <code>255 - t</code> are always in different warps (warp <i>w</i> pairs with warp 7 − <i>w</i>), so nothing keeps them in step.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
-    <span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
-    <span class="t">int</span> t = <span class="v">threadIdx</span>.x;
-    s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
-    <span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
-    d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_races.tsv">raw record: 13-races_races.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -367,20 +367,20 @@ with_barrier	4	0
     <p>Both experiments in WGSL, run by your browser. The counter: 1,048,576 invocations do <code>c[0] = c[0] + 1u</code>, then the same with <code>atomicAdd</code>. The reverse: workgroups of 256 reverse their slice through <code>var&lt;workgroup&gt;</code> memory, with and without <code>workgroupBarrier()</code>. WGSL defines no result for a race, so what you see depends on your GPU and driver; a run with no wrong elements does not prove the code correct.</p>
     <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
     <div class="prog"><i id="vPr"></i></div>
-<div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="vK"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">plain</span>() { c[<span class="n">0</span>] = c[<span class="n">0</span>] + <span class="n">1u</span>; }              <span class="c">// load, add, store</span>
-
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; d: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">u32</span>, <span class="n">256</span>&gt;;
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">reverse</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-           <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
-    <span class="k">let</span> base = wg.x * <span class="n">256u</span>;
-    s[t] = d[base + t];
-    <span class="f">workgroupBarrier</span>();                         <span class="c">// removed in the racy version</span>
-    d[base + t] = s[<span class="n">255u</span> - t];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="vK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">plain</span>() { c[<span class="n">0</span>] = c[<span class="n">0</span>] + <span class="n">1u</span>; }              <span class="c">// load, add, store</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; d: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">u32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">reverse</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:11"><span class="in">           </span><span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> base = wg.x * <span class="n">256u</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = d[base + t];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();                         <span class="c">// removed in the racy version</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>d[base + t] = s[<span class="n">255u</span> - t];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="vL"></div>
@@ -404,10 +404,10 @@ with_barrier	4	0
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>compute-sanitizer, part of the CUDA Toolkit</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-shell">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># shared memory</span>
-compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># barriers and masks</span>
-compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># out-of-bounds</span>
-compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># uninitialised reads</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>compute-sanitizer, part of the CUDA Toolkit</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># shared memory</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># barriers and masks</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># out-of-bounds</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># uninitialised reads</span></span></code></pre></div>
     <p class="cap">An out-of-bounds access is not a race, but it often hides one: a store past a thread's own index lands in another thread's cell.</p>
   </div>
 </div>

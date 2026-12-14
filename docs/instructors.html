@@ -193,34 +193,34 @@
 <li>Run all programs into a new dated directory. <code>run.sh</code> must be started from <code>programs/</code>; choose the GPU with <code>CUDA_VISIBLE_DEVICES</code>.</li>
 <li>Rebuild the site. It reads the newest directory under <code>runs/</code>, so every chart and every recorded value on the site now shows your run.</li>
 </ol>
-<div class="codebox"><div class="bar"><span>from the repository root</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-shell"><span class="k">cd</span> programs
-make ARCH=sm_86 <span class="v">-j</span> <span class="n">8</span>
-RUN_DATE=<span class="v">$(</span>date +%F) CUDA_VISIBLE_DEVICES=<span class="n">0</span> sh run.sh
-<span class="k">cd</span> ..
-python3 site-src/build.py</code></pre></div>
+<div class="codebox"><div class="bar"><span>from the repository root</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0"><span class="k">cd</span> programs
+</span><span class="ln" style="--i:0">make ARCH=sm_86 <span class="v">-j</span> <span class="n">8</span>
+</span><span class="ln" style="--i:0">RUN_DATE=<span class="v">$(</span>date +%F) CUDA_VISIBLE_DEVICES=<span class="n">0</span> sh run.sh
+</span><span class="ln" style="--i:0"><span class="k">cd</span> ..
+</span><span class="ln" style="--i:0">python3 site-src/build.py</span></code></pre></div>
 <p>Two things stay tied to the recorded GPU: the datasheet values in the prose (68 SMs, 616 GB/s, about 13.4 TFLOP/s) and the roof in exercise 6. With another GPU, compare ratios with the record rather than absolute times.</p>
 </div>
 <div>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/run.sh">programs/run.sh</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-shell"><span class="c">#!/bin/sh</span>
-<span class="c"># Record one run of every benchmark into runs/&lt;date&gt;/. Run inside the CUDA container,</span>
-<span class="c"># from the programs/ directory, with the GPU chosen by CUDA_VISIBLE_DEVICES.</span>
-<span class="k">set</span> <span class="v">-u</span>
-out=../runs/<span class="v">${RUN_DATE:?set RUN_DATE}</span>
-mkdir <span class="v">-p</span> <span class="s">&quot;$out&quot;</span>
-nvcc <span class="v">--version</span> &gt; <span class="s">&quot;$out/nvcc.txt&quot;</span>
-<span class="k">for</span> b <span class="k">in</span> 01-workers/saxpy 02-warp/divergence 03-coalescing/stride 04-banks/banks 05-reduction/reduce \
-         06-matmul/matmul 07-tensor/tensor 08-fusion/fusion 10-async/streams 11-attention/attention 13-races/races; <span class="k">do</span>
-  name=<span class="v">$(</span><span class="k">echo</span> <span class="s">&quot;$b&quot;</span> | tr / _)
-  <span class="k">echo</span> <span class="s">&quot;== $b&quot;</span>
-  ./<span class="s">&quot;$b&quot;</span> &gt; <span class="s">&quot;$out/$name.tsv&quot;</span> <span class="n">2</span>&gt; <span class="s">&quot;$out/$name.err&quot;</span>; <span class="k">echo</span> <span class="s">&quot;exit $?&quot;</span> &gt;&gt; <span class="s">&quot;$out/$name.err&quot;</span>
-<span class="k">done</span>
-cp 12-backend/axpy_relu.ptx <span class="s">&quot;$out/12-backend_axpy_relu.ptx&quot;</span>
-cuobjdump <span class="v">-sass</span> 12-backend/axpy_relu.cubin &gt; <span class="s">&quot;$out/12-backend_axpy_relu.sass&quot;</span>
-<span class="c"># The race detector on the shared-memory reverse without its barrier.</span>
-compute-sanitizer <span class="v">--tool</span> racecheck <span class="v">--print-limit</span> <span class="n">4</span> ./13-races/races &gt; <span class="s">&quot;$out/13-races_racecheck.txt&quot;</span> <span class="n">2</span>&gt;&amp;<span class="n">1</span> || <span class="k">true</span>
-<span class="c"># No Nsight Compute profiles: the recording host runs inside an LXD container, where GPU</span>
-<span class="c"># performance counters are not accessible (ERR_NVGPUCTRPERM even for root with CAP_SYS_ADMIN).</span>
-<span class="k">cd</span> <span class="s">&quot;$out&quot;</span> &amp;&amp; sha256sum *.tsv *.ptx *.sass *.txt <span class="n">2</span>&gt;/dev/null &gt; SHA256SUMS</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/run.sh">programs/run.sh</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0"><span class="c">#!/bin/sh</span>
+</span><span class="ln" style="--i:0"><span class="c"># Record one run of every benchmark into runs/&lt;date&gt;/. Run inside the CUDA container,</span>
+</span><span class="ln" style="--i:0"><span class="c"># from the programs/ directory, with the GPU chosen by CUDA_VISIBLE_DEVICES.</span>
+</span><span class="ln" style="--i:0"><span class="k">set</span> <span class="v">-u</span>
+</span><span class="ln" style="--i:0">out=../runs/<span class="v">${RUN_DATE:?set RUN_DATE}</span>
+</span><span class="ln" style="--i:0">mkdir <span class="v">-p</span> <span class="s">&quot;$out&quot;</span>
+</span><span class="ln" style="--i:0">nvcc <span class="v">--version</span> &gt; <span class="s">&quot;$out/nvcc.txt&quot;</span>
+</span><span class="ln" style="--i:0"><span class="k">for</span> b <span class="k">in</span> 01-workers/saxpy 02-warp/divergence 03-coalescing/stride 04-banks/banks 05-reduction/reduce \
+</span><span class="ln" style="--i:9"><span class="in">         </span>06-matmul/matmul 07-tensor/tensor 08-fusion/fusion 10-async/streams 11-attention/attention 13-races/races; <span class="k">do</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>name=<span class="v">$(</span><span class="k">echo</span> <span class="s">&quot;$b&quot;</span> | tr / _)
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">echo</span> <span class="s">&quot;== $b&quot;</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>./<span class="s">&quot;$b&quot;</span> &gt; <span class="s">&quot;$out/$name.tsv&quot;</span> <span class="n">2</span>&gt; <span class="s">&quot;$out/$name.err&quot;</span>; <span class="k">echo</span> <span class="s">&quot;exit $?&quot;</span> &gt;&gt; <span class="s">&quot;$out/$name.err&quot;</span>
+</span><span class="ln" style="--i:0"><span class="k">done</span>
+</span><span class="ln" style="--i:0">cp 12-backend/axpy_relu.ptx <span class="s">&quot;$out/12-backend_axpy_relu.ptx&quot;</span>
+</span><span class="ln" style="--i:0">cuobjdump <span class="v">-sass</span> 12-backend/axpy_relu.cubin &gt; <span class="s">&quot;$out/12-backend_axpy_relu.sass&quot;</span>
+</span><span class="ln" style="--i:0"><span class="c"># The race detector on the shared-memory reverse without its barrier.</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> racecheck <span class="v">--print-limit</span> <span class="n">4</span> ./13-races/races &gt; <span class="s">&quot;$out/13-races_racecheck.txt&quot;</span> <span class="n">2</span>&gt;&amp;<span class="n">1</span> || <span class="k">true</span>
+</span><span class="ln" style="--i:0"><span class="c"># No Nsight Compute profiles: the recording host runs inside an LXD container, where GPU</span>
+</span><span class="ln" style="--i:0"><span class="c"># performance counters are not accessible (ERR_NVGPUCTRPERM even for root with CAP_SYS_ADMIN).</span>
+</span><span class="ln" style="--i:0"><span class="k">cd</span> <span class="s">&quot;$out&quot;</span> &amp;&amp; sha256sum *.tsv *.ptx *.sass *.txt <span class="n">2</span>&gt;/dev/null &gt; SHA256SUMS</span></code></pre></div>
 <h3>Common questions</h3>
 <p><b>Our numbers differ from the record.</b> They should: another GPU, another clock, another driver. The shapes (where the step falls, which kernel wins) carry over; the absolute times do not. Times on a shared machine also vary by a few percent between runs.</p>
 <p><b>Nsight Compute reports <code>ERR_NVGPUCTRPERM</code>.</b> The host does not expose GPU performance counters to the user. The recorded run had the same limit, which is why chapter 9 derives bytes from the code. On a host you control, the driver option <code>NVreg_RestrictProfilingToAdminUsers=0</code> lifts it.</p>

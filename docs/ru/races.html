@@ -116,8 +116,8 @@
 <div>
 <h2 id="predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</h2>
 <p>Самая маленькая программа с гонкой. Сетка из 4096 блоков по 256 потоков, всего 1 048 576 потоков, и каждый прибавляет 1 к одному и тому же целому в глобальной памяти обычным <code>+=</code>. Счётчик начинается с 0.</p>
-<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</code></pre></div>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</span></code></pre></div>
 <p>Второе ядро делает то же через <code>atomicAdd</code>: чтение, сложение и запись становятся одной неделимой операцией в системе памяти.</p>
 </div>
 <div class="co predict" id="p-count" data-right="c">
@@ -195,15 +195,15 @@
 <div class="g2">
   <div>
     <p>В программе два опыта. Первый — счётчик из предсказания, по пять раз каждым способом. Второй разворачивает каждый блок из 256 целых через общую память: каждый поток пишет свой элемент в <code>s[t]</code>, а затем читает <code>s[255 - t]</code>, элемент, записанный другим потоком. Без барьера в строке 11 поток может прочитать ячейку партнёра раньше, чем партнёр её записал. Поток <code>t</code> и поток <code>255 - t</code> всегда в разных варпах (варп <i>w</i> в паре с варпом 7 − <i>w</i>), так что ничто не держит их в ногу.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
-<span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
-    <span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
-    <span class="t">int</span> t = <span class="v">threadIdx</span>.x;
-    s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
-    <span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
-    d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
-}</code></pre></div>
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">int</span> s[<span class="n">256</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_races.tsv">сырая запись: 13-races_races.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -367,20 +367,20 @@ with_barrier	4	0
     <p>Оба опыта на WGSL, их запускает ваш браузер. Счётчик: 1 048 576 вызовов делают <code>c[0] = c[0] + 1u</code>, затем то же через <code>atomicAdd</code>. Разворот: рабочие группы по 256 разворачивают свой кусок через память <code>var&lt;workgroup&gt;</code>, с <code>workgroupBarrier()</code> и без. WGSL не определяет результат гонки, так что увиденное зависит от видеокарты и драйвера; прогон без неверных элементов не доказывает, что код верен.</p>
     <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
     <div class="prog"><i id="vPr"></i></div>
-<div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="vK"><code class="lang-wgsl"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">plain</span>() { c[<span class="n">0</span>] = c[<span class="n">0</span>] + <span class="n">1u</span>; }              <span class="c">// чтение, сложение, запись</span>
-
-<span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; d: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
-<span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">u32</span>, <span class="n">256</span>&gt;;
-<span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
-<span class="k">fn</span> <span class="f">reverse</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
-           <span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
-    <span class="k">let</span> base = wg.x * <span class="n">256u</span>;
-    s[t] = d[base + t];
-    <span class="f">workgroupBarrier</span>();                         <span class="c">// в версии с гонкой убран</span>
-    d[base + t] = s[<span class="n">255u</span> - t];
-}</code></pre></div>
+<div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="vK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">plain</span>() { c[<span class="n">0</span>] = c[<span class="n">0</span>] + <span class="n">1u</span>; }              <span class="c">// чтение, сложение, запись</span>
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; d: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; s: <span class="t">array</span>&lt;<span class="t">u32</span>, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">reverse</span>(<span class="v">@builtin</span>(workgroup_id) wg: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:11"><span class="in">           </span><span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> base = wg.x * <span class="n">256u</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[t] = d[base + t];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();                         <span class="c">// в версии с гонкой убран</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>d[base + t] = s[<span class="n">255u</span> - t];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
   </div>
   <div class="panel">
     <div class="lbl" id="vL"></div>
@@ -404,10 +404,10 @@ with_barrier	4	0
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>compute-sanitizer, входит в CUDA Toolkit</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-shell">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># общая память</span>
-compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># барьеры и маски</span>
-compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># выход за границы</span>
-compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># чтение неинициализированной памяти</span></code></pre></div>
+<div class="codebox"><div class="bar"><span>compute-sanitizer, входит в CUDA Toolkit</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># общая память</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># барьеры и маски</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># выход за границы</span>
+</span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># чтение неинициализированной памяти</span></span></code></pre></div>
     <p class="cap">Выход за границы — не гонка, но часто прячет её: запись мимо своего индекса попадает в ячейку другого потока.</p>
   </div>
 </div>
