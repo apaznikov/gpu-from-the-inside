@@ -67,6 +67,12 @@ Records live in `runs/2026-12-12/`.
 with a link and a Copy button. Inline code: `<pre data-lang="cuda|wgsl|python|mlir|ptx|sass|shell"
 data-label="caption">` with `&lt;` `&gt;` `&amp;` escaped; add `id` if the script reads it.
 
+C, CUDA, WGSL and MLIR are indented by 2 spaces, in `programs/`, in pages and in the code widgets
+write; Python keeps 4 (PEP 8, as Triton and PyTorch write it). A continuation lines up with its open
+parenthesis. Listings in these languages and in shell wrap long lines with a hanging indent instead
+of scrolling (`WRAP` in `highlight.py`, `wrapLines` in `common.js`); records, PTX and SASS keep their
+columns and scroll. A script reads a listing with `textContent`, which wrapping leaves unchanged.
+
 ## Widgets (js/<slug>.js)
 
 Wrap the file in `{ … }`, take helpers from `window.G` (`$`, `esc`, `nf`, `seg`, `bars`, `rec`,

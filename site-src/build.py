@@ -20,7 +20,7 @@ import re
 import shutil
 import sys
 
-from highlight import highlight
+from highlight import WRAP, highlight, wrap_lines
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "site-src"
@@ -115,11 +115,18 @@ def slice_lines(text, spec, gap="…"):
     return "\n".join(out)
 
 
+def wrap_attrs(lang):
+    return f' class="wrap" style="--h:{WRAP[lang]}"' if lang in WRAP else ""
+
+
 def codebox(code, lang, label, href, T, pid=None):
     idattr = f' id="{pid}"' if pid else ""
     bar = f'<span>{label}</span>' if not href else f'<a href="{href}">{html.escape(label)}</a>'
+    body = highlight(code, lang)
+    if lang in WRAP:
+        body = wrap_lines(body)
     return (f'<div class="codebox"><div class="bar">{bar}<button class="copy" type="button">{T["copy"]}</button></div>'
-            f'<pre{idattr}><code class="lang-{lang}">{highlight(code, lang)}</code></pre></div>')
+            f'<pre{idattr}{wrap_attrs(lang)}><code class="lang-{lang}">{body}</code></pre></div>')
 
 
 def attrs(s):
