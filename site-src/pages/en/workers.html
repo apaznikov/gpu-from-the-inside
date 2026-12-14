@@ -78,12 +78,22 @@
 .prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.hsm,.an{grid-template-columns:minmax(0,1fr)}#tlF{min-height:240px}}
 @media(max-width:600px){.pg{--cs:12px;gap:3px}.pts{grid-template-columns:minmax(0,1fr)}.a2{grid-template-columns:minmax(0,1fr)}.wl{grid-template-columns:repeat(2,minmax(0,1fr))}.lg{grid-template-columns:repeat(4,minmax(0,1fr))}.ml div{grid-template-columns:minmax(0,1fr) max-content}.ml s{grid-column:1/-1;grid-row:2}.ins{grid-template-columns:minmax(0,1fr)}.smg{gap:2px}.bus span{font-size:13px}}
+.ix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.ixb{border:1px solid var(--cu);border-radius:4px;padding:6px;background:var(--s2)}
+.ixb>b{display:block;font:600 13px "IBM Plex Mono",monospace;color:var(--cu);margin-bottom:4px}
+.ixr{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
+.ixr i{font:12px/1.3 "IBM Plex Mono",monospace;font-style:normal;text-align:center;border-radius:2px;padding:2px 0;background:color-mix(in srgb,var(--cu) 14%,var(--s2))}
+.ixr i span{display:block;color:var(--mut)}.ixr i.hl{background:var(--cu);color:var(--on)}.ixr i.hl span{color:var(--on)}
+.ixk{font-size:13px;color:var(--mut)}
+.kpts{margin:0;padding-left:1.2em}.kpts li{margin-bottom:6px}
+@media(max-width:600px){.ix{grid-template-columns:minmax(0,1fr)}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Chapter 1</div>
 <h1>A thousand slow workers that do not wait for each other</h1>
+<p class="lead">First, three words. A GPU is built from <b>streaming multiprocessors</b>, SMs: 68 of them on the RTX 2080 Ti, each a little like a CPU core. A GPU program runs as thousands of <b>threads</b>, and the hardware runs them in groups of 32 called <b>warps</b>: one instruction is issued for all 32 threads of a warp at once. An SM holds dozens of warps, and every cycle its scheduler picks one that is ready. <a href="#anatomy">What a GPU is built from</a> takes the parts apart below.</p>
 <p class="lead">A GPU does not run one task faster than a CPU. It keeps tens of thousands of threads in flight, and while some wait for memory, others compute. Below is one multiprocessor's scheduler, cycle by cycle: each row is a warp of 32 threads, each column a clock cycle. Move the sliders and watch the top strip fill.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="hsm">
@@ -115,11 +125,70 @@
 </div>
 </header>
 
-<section class="band" id="predict">
+<section class="band" id="kernel-sec">
+<div class="w g2">
+<div>
+<h2 id="kernel">How a GPU program is written: a kernel and its launch</h2>
+<p>A CUDA program has two halves. The <b>host code</b> is ordinary C++ that runs on the CPU. A <b>kernel</b> is a function that runs on the GPU: it is marked <code>__global__</code>, returns nothing, and hands back its results by writing through pointers. The host launches it, and the same function body runs in every one of thousands of threads.</p>
+<p><b>Arguments.</b> A kernel gets its arguments by value at launch: numbers such as <code>n</code> and <code>a</code>, and pointers. The GPU has memory of its own, so the pointers must point into it. The host allocates it with <code>cudaMalloc</code>, copies the input there with <code>cudaMemcpy</code>, and copies the result back the same way. A GPU pointer is just a number on the CPU; reading through it there is an error.</p>
+<p><b>The launch.</b> <code>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y)</code> is a call with a launch configuration in triple angle brackets: how many <b>blocks</b> in the <b>grid</b> and how many <b>threads</b> in each block. Here that is 4096 blocks of 256 threads, about a million threads, one per element. The call only queues the kernel and returns at once; the CPU waits when it copies the result back (or calls <code>cudaDeviceSynchronize()</code>).</p>
+<p><b>Who am I?</b> Every thread runs the same code with the same arguments, so it finds its own element from built-in variables:</p>
+<ul class="kpts">
+<li><code>threadIdx.x</code>: the thread's number inside its block, 0 to <code>blockDim.x</code> − 1;</li>
+<li><code>blockIdx.x</code>: the block's number in the grid, 0 to <code>gridDim.x</code> − 1;</li>
+<li><code>blockDim.x</code>: threads per block (256 here); <code>gridDim.x</code>: blocks in the grid.</li>
+</ul>
+<p>The blocks before mine hold <code>blockIdx.x * blockDim.x</code> threads, and I am number <code>threadIdx.x</code> in mine, so <code>i = blockIdx.x * blockDim.x + threadIdx.x</code> numbers all threads of the grid 0, 1, 2, … in a row. Thread 5 of block 2 with 256-thread blocks gets i = 2 · 256 + 5 = 517.</p>
+<div class="ix" role="img" aria-label="Three blocks of eight threads and their global numbers"><div class="ixb"><b>blockIdx.x = 0</b><div class="ixr"><i>0<span>0</span></i><i>1<span>1</span></i><i>2<span>2</span></i><i>3<span>3</span></i><i>4<span>4</span></i><i>5<span>5</span></i><i>6<span>6</span></i><i>7<span>7</span></i></div></div><div class="ixb"><b>blockIdx.x = 1</b><div class="ixr"><i>0<span>8</span></i><i>1<span>9</span></i><i>2<span>10</span></i><i>3<span>11</span></i><i>4<span>12</span></i><i>5<span>13</span></i><i>6<span>14</span></i><i>7<span>15</span></i></div></div><div class="ixb"><b>blockIdx.x = 2</b><div class="ixr"><i>0<span>16</span></i><i>1<span>17</span></i><i>2<span>18</span></i><i>3<span>19</span></i><i>4<span>20</span></i><i class="hl">5<span>21</span></i><i>6<span>22</span></i><i>7<span>23</span></i></div></div></div><p class="ixk">Top: <code>threadIdx.x</code>; below: <code>i = blockIdx.x * blockDim.x + threadIdx.x</code>, here with blockDim.x = 8. The highlighted thread is number 5 of block 2: i = 2 · 8 + 5 = 21.</p>
+<p><b>The guard.</b> Blocks come whole, so the block count is <code>n / 256</code> rounded up, and the last block may have threads past the end of the array: for n = 1000 there are 4 blocks, 1024 threads, 24 too many. <code>if (i &lt; n)</code> switches them off; without it they would write past the array. The <code>.x</code> is there because blocks and grids can have two or three dimensions; <a href="#grid">the grid section below</a> uses two.</p>
+</div>
+<div>
+<div class="lbl">A whole program, written out <span class="tag mod">sketch</span></div>
+<pre data-lang="cuda" data-label="saxpy_min.cu">#include &lt;vector&gt;
+
+// y = a*x + y, one thread per number
+__global__ void saxpy(int n, float a,
+                      const float* x, float* y) {
+    // this thread's element
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // surplus threads do nothing
+    if (i &lt; n) y[i] = a * x[i] + y[i];
+}
+
+int main() {
+    int n = 1 &lt;&lt; 20;
+    size_t bytes = n * sizeof(float);
+    // arrays in CPU memory
+    std::vector&lt;float&gt; hx(n, 1.0f), hy(n, 2.0f);
+    // pointers into GPU memory
+    float *x, *y;
+    cudaMalloc(&amp;x, bytes);
+    cudaMalloc(&amp;y, bytes);
+    // copy the input to the GPU
+    cudaMemcpy(x, hx.data(), bytes, cudaMemcpyHostToDevice);
+    cudaMemcpy(y, hy.data(), bytes, cudaMemcpyHostToDevice);
+
+    int threads = 256;
+    // n / 256, rounded up
+    int blocks = (n + threads - 1) / threads;
+    // launch: queues the kernel, returns at once
+    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y);
+
+    // copy back: waits for the kernel
+    cudaMemcpy(hy.data(), y, bytes, cudaMemcpyDeviceToHost);
+    cudaFree(x);
+    cudaFree(y);
+}</pre>
+<p class="cap">A minimal version of the recorded program, without error checks; it is not itself one of the recorded programs. It builds with <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. The recorded <code>saxpy.cu</code> also checks every call and times each launch with CUDA events.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="predict">
 <div class="w g2">
 <div>
 <h2 id="first">Before reading on: how long does a tiny kernel take?</h2>
-<p>Here is the simplest useful kernel: <code>y = a·x + y</code> over <code>n</code> elements, one thread per element. The course ran it on an RTX 2080 Ti for <code>n</code> from 1024 up to 67 million, 256 threads per block.</p>
+<p>Take the kernel from the previous section: <code>y = a·x + y</code> over <code>n</code> elements, one thread per element. The course ran it on an RTX 2080 Ti for <code>n</code> from 1024 up to 67 million, 256 threads per block.</p>
 <codefile src="programs/01-workers/saxpy.cu" lang="cuda" lines="5-8"/>
 </div>
 <div class="co predict" id="p-launch" data-right="c">
@@ -136,7 +205,7 @@
 </div>
 </section>
 
-<section class="band alt" id="anatomy-sec">
+<section class="band" id="anatomy-sec">
 <div class="w">
 <h2 id="anatomy">What a GPU is built from</h2>
 <p>Zoom in from the whole card to one thread: click the parts of the picture or the steps above it. The numbers are for the RTX 2080 Ti (Turing), the GPU on which this course's programs were recorded, from the vendor's documentation.</p>
@@ -162,7 +231,7 @@
 </div>
 </section>
 
-<section class="band" id="two-sec">
+<section class="band alt" id="two-sec">
 <div class="w g2">
   <div>
     <h2 id="two">Two strategies against slow memory</h2>
@@ -188,7 +257,7 @@
 </div>
 </section>
 
-<section class="band alt" id="little-sec">
+<section class="band" id="little-sec">
 <div class="w g2">
   <div>
     <h2 id="little">Little's law: how much must be in flight</h2>
@@ -213,11 +282,11 @@
 </div>
 </section>
 
-<section class="band" id="grid-sec">
+<section class="band alt" id="grid-sec">
 <div class="w g2">
   <div>
     <h2 id="grid">Grid, blocks, threads: handing out the work</h2>
-    <p>A GPU program is a <b>kernel</b>: a function launched on thousands of threads at once. Each thread knows its number and uses it to decide which element to compute.</p>
+    <p>The first kernel numbered its threads along one line. Blocks and grids can also have two or three dimensions, which suits pictures and matrices: a thread then has <code>threadIdx.x</code> and <code>threadIdx.y</code>, and computes a column and a row.</p>
     <p>Threads are grouped into <b>blocks</b>, blocks into a <b>grid</b>. A block lives on one SM whole: its threads can exchange data through shared memory and wait for each other at a barrier. Different blocks are independent and may run in any order.</p>
     <p>The example adds two 20 × 12 matrices. Choose a block size and click any cell to see how its thread computes its coordinates. Hatched threads are surplus: 20 and 12 do not divide by the block size, and the check <code>if (x &lt; W &amp;&amp; y &lt; H)</code> switches them off.</p>
     <p>Inside a block, threads are cut into warps of 32 in order. A block of 16 threads leaves half a warp idle. Switch the colouring to warps and look at the 4 × 4 block.</p>
@@ -235,7 +304,7 @@
 </div>
 </section>
 
-<section class="band alt" id="waves-sec">
+<section class="band" id="waves-sec">
 <div class="w g2">
   <div>
     <h2 id="waves">Waves: how blocks are seated on SMs</h2>
@@ -257,13 +326,13 @@
 </div>
 </section>
 
-<section class="band" id="rec-sec">
+<section class="band alt" id="rec-sec">
 <div class="w g2">
   <div>
     <h2 id="recorded">Recorded: saxpy on an RTX 2080 Ti</h2>
     <p>The kernel from the prediction, timed for <code>n</code> from 1024 to 67 million elements with 256 threads per block, then at the largest <code>n</code> with blocks of 32 to 1024 threads. Bandwidth counts 12 bytes per element: two 4-byte reads and one write.</p>
     <p>The record shows the two halves of this chapter. Up to <span id="rFlat">—</span> elements (<span id="rFlatB">—</span> blocks) the time stays at the launch floor of about <span id="rFloor">—</span> µs: the GPU has too few threads to fill the pipe, and more work is free. From about <span id="rKnee">—</span> elements on, the bandwidth is within 80% of the best, which is <span id="rPct">—</span>% of the vendor peak; from there a larger array only takes longer.</p>
-    <codefile src="programs/01-workers/saxpy.cu" lang="cuda" lines="5-8,18-28"/>
+    <codefile src="programs/01-workers/saxpy.cu" lang="cuda" lines="5-30"/>
     <runlog src="runs/latest/01-workers_saxpy.tsv"/>
   </div>
   <div>
@@ -281,7 +350,7 @@
 </div>
 </section>
 
-<section class="band alt" id="bench-sec">
+<section class="band" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Live: how your GPU hides latency</h2>
@@ -317,7 +386,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band alt" id="comp-sec">
 <div class="w g2">
   <div>
     <h2 id="compiler">What a compiler decides here</h2>
