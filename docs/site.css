@@ -81,7 +81,8 @@ select,input[type=number],input[type=text]{font:inherit;font-size:16px;min-heigh
 /* key figures */
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:14px}
 .kv div{border-top:2px solid var(--cu);padding-top:8px;font-size:14px;color:var(--mut)}
-.kv b{display:block;font-size:clamp(26px,3vw,38px);line-height:1.1;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kv b{display:block;font-size:clamp(18px,17cqi,38px);line-height:1.1;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kv div{min-width:0;container-type:inline-size}
 
 /* figures */
 .fig{position:relative;min-height:300px}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}

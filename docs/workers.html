@@ -14,7 +14,7 @@
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 <header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. A thousand slow workers" class="on"></a><a href="warp.html" title="2. Inside a warp" class=""></a><a href="memory.html" title="3. How a warp reads memory" class=""></a><a href="shared.html" title="4. Shared memory and banks" class=""></a><a href="reduction.html" title="5. Reduction in seven steps" class=""></a><a href="matmul.html" title="6. Matrix multiply" class=""></a><a href="tensor.html" title="7. Tensor cores and precision" class=""></a><a href="fusion.html" title="8. Fusion" class=""></a><a href="profiling.html" title="9. Profiling and the roofline" class=""></a><a href="async.html" title="10. Asynchrony" class=""></a><a href="attention.html" title="11. Attention, tile by tile" class=""></a><a href="backend.html" title="12. A GPU backend for your compiler" class=""></a><a href="races.html" title="13. Data races on GPUs" class=""></a></nav><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><span class="lang">EN · <a href="ru/workers.html" hreflang="ru">RU</a></span></div></header>
-<nav class="toc" aria-label="On this page"><div class="w"><a href="#first">Before reading on: how long does a tiny kernel take?</a><a href="#anatomy">What a GPU is built from</a><a href="#two">Two strategies against slow memory</a><a href="#little">Little's law: how much must be in flight</a><a href="#grid">Grid, blocks, threads: handing out the work</a><a href="#waves">Waves: how blocks are seated on SMs</a><a href="#recorded">Recorded: saxpy on an RTX 2080 Ti</a><a href="#bench">Live: how your GPU hides latency</a><a href="#compiler">What a compiler decides here</a></div></nav>
+<nav class="toc" aria-label="On this page"><div class="w"><a href="#kernel">How a GPU program is written: a kernel and its launch</a><a href="#first">Before reading on: how long does a tiny kernel take?</a><a href="#anatomy">What a GPU is built from</a><a href="#two">Two strategies against slow memory</a><a href="#little">Little's law: how much must be in flight</a><a href="#grid">Grid, blocks, threads: handing out the work</a><a href="#waves">Waves: how blocks are seated on SMs</a><a href="#recorded">Recorded: saxpy on an RTX 2080 Ti</a><a href="#bench">Live: how your GPU hides latency</a><a href="#compiler">What a compiler decides here</a></div></nav>
 <main id="main">
 
 <style>
@@ -96,12 +96,22 @@
 .prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.hsm,.an{grid-template-columns:minmax(0,1fr)}#tlF{min-height:240px}}
 @media(max-width:600px){.pg{--cs:12px;gap:3px}.pts{grid-template-columns:minmax(0,1fr)}.a2{grid-template-columns:minmax(0,1fr)}.wl{grid-template-columns:repeat(2,minmax(0,1fr))}.lg{grid-template-columns:repeat(4,minmax(0,1fr))}.ml div{grid-template-columns:minmax(0,1fr) max-content}.ml s{grid-column:1/-1;grid-row:2}.ins{grid-template-columns:minmax(0,1fr)}.smg{gap:2px}.bus span{font-size:13px}}
+.ix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.ixb{border:1px solid var(--cu);border-radius:4px;padding:6px;background:var(--s2)}
+.ixb>b{display:block;font:600 13px "IBM Plex Mono",monospace;color:var(--cu);margin-bottom:4px}
+.ixr{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
+.ixr i{font:12px/1.3 "IBM Plex Mono",monospace;font-style:normal;text-align:center;border-radius:2px;padding:2px 0;background:color-mix(in srgb,var(--cu) 14%,var(--s2))}
+.ixr i span{display:block;color:var(--mut)}.ixr i.hl{background:var(--cu);color:var(--on)}.ixr i.hl span{color:var(--on)}
+.ixk{font-size:13px;color:var(--mut)}
+.kpts{margin:0;padding-left:1.2em}.kpts li{margin-bottom:6px}
+@media(max-width:600px){.ix{grid-template-columns:minmax(0,1fr)}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Chapter 1</div>
 <h1>A thousand slow workers that do not wait for each other</h1>
+<p class="lead">First, three words. A GPU is built from <b>streaming multiprocessors</b>, SMs: 68 of them on the RTX 2080 Ti, each a little like a CPU core. A GPU program runs as thousands of <b>threads</b>, and the hardware runs them in groups of 32 called <b>warps</b>: one instruction is issued for all 32 threads of a warp at once. An SM holds dozens of warps, and every cycle its scheduler picks one that is ready. <a href="#anatomy">What a GPU is built from</a> takes the parts apart below.</p>
 <p class="lead">A GPU does not run one task faster than a CPU. It keeps tens of thousands of threads in flight, and while some wait for memory, others compute. Below is one multiprocessor's scheduler, cycle by cycle: each row is a warp of 32 threads, each column a clock cycle. Move the sliders and watch the top strip fill.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="hsm">
@@ -133,11 +143,70 @@
 </div>
 </header>
 
-<section class="band" id="predict">
+<section class="band" id="kernel-sec">
+<div class="w g2">
+<div>
+<h2 id="kernel">How a GPU program is written: a kernel and its launch</h2>
+<p>A CUDA program has two halves. The <b>host code</b> is ordinary C++ that runs on the CPU. A <b>kernel</b> is a function that runs on the GPU: it is marked <code>__global__</code>, returns nothing, and hands back its results by writing through pointers. The host launches it, and the same function body runs in every one of thousands of threads.</p>
+<p><b>Arguments.</b> A kernel gets its arguments by value at launch: numbers such as <code>n</code> and <code>a</code>, and pointers. The GPU has memory of its own, so the pointers must point into it. The host allocates it with <code>cudaMalloc</code>, copies the input there with <code>cudaMemcpy</code>, and copies the result back the same way. A GPU pointer is just a number on the CPU; reading through it there is an error.</p>
+<p><b>The launch.</b> <code>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y)</code> is a call with a launch configuration in triple angle brackets: how many <b>blocks</b> in the <b>grid</b> and how many <b>threads</b> in each block. Here that is 4096 blocks of 256 threads, about a million threads, one per element. The call only queues the kernel and returns at once; the CPU waits when it copies the result back (or calls <code>cudaDeviceSynchronize()</code>).</p>
+<p><b>Who am I?</b> Every thread runs the same code with the same arguments, so it finds its own element from built-in variables:</p>
+<ul class="kpts">
+<li><code>threadIdx.x</code>: the thread's number inside its block, 0 to <code>blockDim.x</code> − 1;</li>
+<li><code>blockIdx.x</code>: the block's number in the grid, 0 to <code>gridDim.x</code> − 1;</li>
+<li><code>blockDim.x</code>: threads per block (256 here); <code>gridDim.x</code>: blocks in the grid.</li>
+</ul>
+<p>The blocks before mine hold <code>blockIdx.x * blockDim.x</code> threads, and I am number <code>threadIdx.x</code> in mine, so <code>i = blockIdx.x * blockDim.x + threadIdx.x</code> numbers all threads of the grid 0, 1, 2, … in a row. Thread 5 of block 2 with 256-thread blocks gets i = 2 · 256 + 5 = 517.</p>
+<div class="ix" role="img" aria-label="Three blocks of eight threads and their global numbers"><div class="ixb"><b>blockIdx.x = 0</b><div class="ixr"><i>0<span>0</span></i><i>1<span>1</span></i><i>2<span>2</span></i><i>3<span>3</span></i><i>4<span>4</span></i><i>5<span>5</span></i><i>6<span>6</span></i><i>7<span>7</span></i></div></div><div class="ixb"><b>blockIdx.x = 1</b><div class="ixr"><i>0<span>8</span></i><i>1<span>9</span></i><i>2<span>10</span></i><i>3<span>11</span></i><i>4<span>12</span></i><i>5<span>13</span></i><i>6<span>14</span></i><i>7<span>15</span></i></div></div><div class="ixb"><b>blockIdx.x = 2</b><div class="ixr"><i>0<span>16</span></i><i>1<span>17</span></i><i>2<span>18</span></i><i>3<span>19</span></i><i>4<span>20</span></i><i class="hl">5<span>21</span></i><i>6<span>22</span></i><i>7<span>23</span></i></div></div></div><p class="ixk">Top: <code>threadIdx.x</code>; below: <code>i = blockIdx.x * blockDim.x + threadIdx.x</code>, here with blockDim.x = 8. The highlighted thread is number 5 of block 2: i = 2 · 8 + 5 = 21.</p>
+<p><b>The guard.</b> Blocks come whole, so the block count is <code>n / 256</code> rounded up, and the last block may have threads past the end of the array: for n = 1000 there are 4 blocks, 1024 threads, 24 too many. <code>if (i &lt; n)</code> switches them off; without it they would write past the array. The <code>.x</code> is there because blocks and grids can have two or three dimensions; <a href="#grid">the grid section below</a> uses two.</p>
+</div>
+<div>
+<div class="lbl">A whole program, written out <span class="tag mod">sketch</span></div>
+<div class="codebox"><div class="bar"><span>saxpy_min.cu</span><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="p">#include &lt;vector&gt;</span>
+
+<span class="c">// y = a*x + y, one thread per number</span>
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a,
+                      <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <span class="c">// this thread&#x27;s element</span>
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="c">// surplus threads do nothing</span>
+    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+}
+
+<span class="t">int</span> <span class="f">main</span>() {
+    <span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">20</span>;
+    <span class="t">size_t</span> bytes = n * <span class="k">sizeof</span>(<span class="t">float</span>);
+    <span class="c">// arrays in CPU memory</span>
+    std::vector&lt;<span class="t">float</span>&gt; <span class="f">hx</span>(n, <span class="n">1.0f</span>), <span class="f">hy</span>(n, <span class="n">2.0f</span>);
+    <span class="c">// pointers into GPU memory</span>
+    <span class="t">float</span> *x, *y;
+    <span class="f">cudaMalloc</span>(&amp;x, bytes);
+    <span class="f">cudaMalloc</span>(&amp;y, bytes);
+    <span class="c">// copy the input to the GPU</span>
+    <span class="f">cudaMemcpy</span>(x, hx.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+    <span class="f">cudaMemcpy</span>(y, hy.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+
+    <span class="t">int</span> threads = <span class="n">256</span>;
+    <span class="c">// n / 256, rounded up</span>
+    <span class="t">int</span> blocks = (n + threads - <span class="n">1</span>) / threads;
+    <span class="c">// launch: queues the kernel, returns at once</span>
+    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, <span class="n">2.0f</span>, x, y);
+
+    <span class="c">// copy back: waits for the kernel</span>
+    <span class="f">cudaMemcpy</span>(hy.<span class="f">data</span>(), y, bytes, cudaMemcpyDeviceToHost);
+    <span class="f">cudaFree</span>(x);
+    <span class="f">cudaFree</span>(y);
+}</code></pre></div>
+<p class="cap">A minimal version of the recorded program, without error checks; it is not itself one of the recorded programs. It builds with <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. The recorded <code>saxpy.cu</code> also checks every call and times each launch with CUDA events.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="predict">
 <div class="w g2">
 <div>
 <h2 id="first">Before reading on: how long does a tiny kernel take?</h2>
-<p>Here is the simplest useful kernel: <code>y = a·x + y</code> over <code>n</code> elements, one thread per element. The course ran it on an RTX 2080 Ti for <code>n</code> from 1024 up to 67 million, 256 threads per block.</p>
+<p>Take the kernel from the previous section: <code>y = a·x + y</code> over <code>n</code> elements, one thread per element. The course ran it on an RTX 2080 Ti for <code>n</code> from 1024 up to 67 million, 256 threads per block.</p>
 <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
     <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
     <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
@@ -157,7 +226,7 @@
 </div>
 </section>
 
-<section class="band alt" id="anatomy-sec">
+<section class="band" id="anatomy-sec">
 <div class="w">
 <h2 id="anatomy">What a GPU is built from</h2>
 <p>Zoom in from the whole card to one thread: click the parts of the picture or the steps above it. The numbers are for the RTX 2080 Ti (Turing), the GPU on which this course's programs were recorded, from the vendor's documentation.</p>
@@ -183,7 +252,7 @@
 </div>
 </section>
 
-<section class="band" id="two-sec">
+<section class="band alt" id="two-sec">
 <div class="w g2">
   <div>
     <h2 id="two">Two strategies against slow memory</h2>
@@ -209,7 +278,7 @@
 </div>
 </section>
 
-<section class="band alt" id="little-sec">
+<section class="band" id="little-sec">
 <div class="w g2">
   <div>
     <h2 id="little">Little's law: how much must be in flight</h2>
@@ -234,11 +303,11 @@
 </div>
 </section>
 
-<section class="band" id="grid-sec">
+<section class="band alt" id="grid-sec">
 <div class="w g2">
   <div>
     <h2 id="grid">Grid, blocks, threads: handing out the work</h2>
-    <p>A GPU program is a <b>kernel</b>: a function launched on thousands of threads at once. Each thread knows its number and uses it to decide which element to compute.</p>
+    <p>The first kernel numbered its threads along one line. Blocks and grids can also have two or three dimensions, which suits pictures and matrices: a thread then has <code>threadIdx.x</code> and <code>threadIdx.y</code>, and computes a column and a row.</p>
     <p>Threads are grouped into <b>blocks</b>, blocks into a <b>grid</b>. A block lives on one SM whole: its threads can exchange data through shared memory and wait for each other at a barrier. Different blocks are independent and may run in any order.</p>
     <p>The example adds two 20 × 12 matrices. Choose a block size and click any cell to see how its thread computes its coordinates. Hatched threads are surplus: 20 and 12 do not divide by the block size, and the check <code>if (x &lt; W &amp;&amp; y &lt; H)</code> switches them off.</p>
     <p>Inside a block, threads are cut into warps of 32 in order. A block of 16 threads leaves half a warp idle. Switch the colouring to warps and look at the 4 × 4 block.</p>
@@ -256,7 +325,7 @@
 </div>
 </section>
 
-<section class="band alt" id="waves-sec">
+<section class="band" id="waves-sec">
 <div class="w g2">
   <div>
     <h2 id="waves">Waves: how blocks are seated on SMs</h2>
@@ -278,16 +347,25 @@
 </div>
 </section>
 
-<section class="band" id="rec-sec">
+<section class="band alt" id="rec-sec">
 <div class="w g2">
   <div>
     <h2 id="recorded">Recorded: saxpy on an RTX 2080 Ti</h2>
     <p>The kernel from the prediction, timed for <code>n</code> from 1024 to 67 million elements with 256 threads per block, then at the largest <code>n</code> with blocks of 32 to 1024 threads. Bandwidth counts 12 bytes per element: two 4-byte reads and one write.</p>
     <p>The record shows the two halves of this chapter. Up to <span id="rFlat">—</span> elements (<span id="rFlatB">—</span> blocks) the time stays at the launch floor of about <span id="rFloor">—</span> µs: the GPU has too few threads to fill the pipe, and more work is free. From about <span id="rKnee">—</span> elements on, the bandwidth is within 80% of the best, which is <span id="rPct">—</span>% of the vendor peak; from there a larger array only takes longer.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8,18-28</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-30</a><button class="copy" type="button">Copy</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
     <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
     <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
 }
+
+<span class="t">int</span> <span class="f">main</span>() {
+    <span class="f">device_header</span>();
+    <span class="k">const</span> <span class="t">int</span> NMAX = <span class="n">1</span> &lt;&lt; <span class="n">26</span>;
+    <span class="t">float</span> *x, *y;
+    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;x, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;y, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMemset</span>(x, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMemset</span>(y, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
     std::<span class="f">printf</span>(<span class="s">&quot;table\tsize\nn\tms\tgbps\n&quot;</span>);
     <span class="k">for</span> (<span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">10</span>; n &lt;= NMAX; n &lt;&lt;= <span class="n">2</span>) {
         <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + <span class="n">255</span>) / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
@@ -298,7 +376,9 @@
         <span class="t">int</span> n = NMAX;
         <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + b - <span class="n">1</span>) / b, b&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
         std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, b, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }</code></pre></div>
+    }
+    <span class="k">return</span> <span class="n">0</span>;
+}</code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> recorded on NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/01-workers_saxpy.tsv">raw record: 01-workers_saxpy.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -343,7 +423,7 @@ block	ms	gbps
 </div>
 </section>
 
-<section class="band alt" id="bench-sec">
+<section class="band" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Live: how your GPU hides latency</h2>
@@ -379,7 +459,7 @@ block	ms	gbps
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band alt" id="comp-sec">
 <div class="w g2">
   <div>
     <h2 id="compiler">What a compiler decides here</h2>
@@ -411,8 +491,8 @@ block	ms	gbps
 
 </main>
 <nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="index.html"><span>Previous</span>Overview</a><a class="nx" href="warp.html"><span>Next</span>Inside a warp</a></div></nav>
-<footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. Written with AI assistance and checked against the recorded runs. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "recorded on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "ai": "Written with AI assistance and checked against the recorded runs.", "repo": "Source, programs and runs"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "recorded on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "repo": "Source, programs and runs"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
 <script src="data.js"></script>
 <script src="js/common.js"></script>
 <script src="js/workers.js"></script>

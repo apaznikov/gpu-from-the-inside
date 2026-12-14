@@ -14,7 +14,7 @@
 <body>
 <a class="skip" href="#main">К содержанию</a>
 <header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class="on"></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../workers.html" hreflang="en">EN</a> · RU</span></div></header>
-<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#first">Прежде чем читать дальше: сколько идёт крошечное ядро?</a><a href="#anatomy">Из чего сделана видеокарта</a><a href="#two">Две стратегии против медленной памяти</a><a href="#little">Закон Литтла: сколько должно быть в пути</a><a href="#grid">Сетка, блоки, потоки: как раздать работу</a><a href="#waves">Волны: как блоки рассаживаются по SM</a><a href="#recorded">Записано: saxpy на RTX 2080 Ti</a><a href="#bench">Вживую: как ваша видеокарта прячет задержку</a><a href="#compiler">Что здесь решает компилятор</a></div></nav>
+<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#kernel">Как пишут программу для GPU: ядро и его запуск</a><a href="#first">Прежде чем читать дальше: сколько идёт крошечное ядро?</a><a href="#anatomy">Из чего сделана видеокарта</a><a href="#two">Две стратегии против медленной памяти</a><a href="#little">Закон Литтла: сколько должно быть в пути</a><a href="#grid">Сетка, блоки, потоки: как раздать работу</a><a href="#waves">Волны: как блоки рассаживаются по SM</a><a href="#recorded">Записано: saxpy на RTX 2080 Ti</a><a href="#bench">Вживую: как ваша видеокарта прячет задержку</a><a href="#compiler">Что здесь решает компилятор</a></div></nav>
 <main id="main">
 
 <style>
@@ -96,12 +96,22 @@
 .prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.hsm,.an{grid-template-columns:minmax(0,1fr)}#tlF{min-height:240px}}
 @media(max-width:600px){.pg{--cs:12px;gap:3px}.pts{grid-template-columns:minmax(0,1fr)}.a2{grid-template-columns:minmax(0,1fr)}.wl{grid-template-columns:repeat(2,minmax(0,1fr))}.lg{grid-template-columns:repeat(4,minmax(0,1fr))}.ml div{grid-template-columns:minmax(0,1fr) max-content}.ml s{grid-column:1/-1;grid-row:2}.ins{grid-template-columns:minmax(0,1fr)}.smg{gap:2px}.bus span{font-size:13px}}
+.ix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 4px}
+.ixb{border:1px solid var(--cu);border-radius:4px;padding:6px;background:var(--s2)}
+.ixb>b{display:block;font:600 13px "IBM Plex Mono",monospace;color:var(--cu);margin-bottom:4px}
+.ixr{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px}
+.ixr i{font:12px/1.3 "IBM Plex Mono",monospace;font-style:normal;text-align:center;border-radius:2px;padding:2px 0;background:color-mix(in srgb,var(--cu) 14%,var(--s2))}
+.ixr i span{display:block;color:var(--mut)}.ixr i.hl{background:var(--cu);color:var(--on)}.ixr i.hl span{color:var(--on)}
+.ixk{font-size:13px;color:var(--mut)}
+.kpts{margin:0;padding-left:1.2em}.kpts li{margin-bottom:6px}
+@media(max-width:600px){.ix{grid-template-columns:minmax(0,1fr)}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Глава 1</div>
 <h1>Тысяча медленных рабочих, которые не ждут друг друга</h1>
+<p class="lead">Сначала три слова. Видеокарта состоит из <b>потоковых мультипроцессоров</b>, SM: у RTX 2080 Ti их 68, каждый отчасти похож на ядро процессора. Программа для GPU работает как тысячи <b>потоков</b>, и железо исполняет их группами по 32, которые называются <b>варпами</b>: одна инструкция выдаётся сразу всем 32 потокам варпа. SM держит десятки варпов, и каждый такт его планировщик выбирает тот, что готов. Раздел <a href="#anatomy">«Из чего сделана видеокарта»</a> ниже разбирает части подробно.</p>
 <p class="lead">Видеокарта не выполняет одну задачу быстрее процессора. Она держит в работе десятки тысяч потоков и, пока одни ждут память, считает другими. Ниже — планировщик одного мультипроцессора, такт за тактом: каждая строка — варп из 32 потоков, каждый столбец — такт. Двигайте ползунки и смотрите, как заполняется верхняя полоса.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="hsm">
@@ -133,11 +143,70 @@
 </div>
 </header>
 
-<section class="band" id="predict">
+<section class="band" id="kernel-sec">
+<div class="w g2">
+<div>
+<h2 id="kernel">Как пишут программу для GPU: ядро и его запуск</h2>
+<p>У программы на CUDA две половины. <b>Код хоста</b> — обычный C++, он работает на процессоре. <b>Ядро</b> (kernel) — функция, которая работает на видеокарте: она помечена <code>__global__</code>, ничего не возвращает и отдаёт результат, записывая его по указателям. Хост её запускает, и одно и то же тело функции выполняется в каждом из тысяч потоков.</p>
+<p><b>Аргументы.</b> Ядро получает аргументы по значению в момент запуска: числа вроде <code>n</code> и <code>a</code> и указатели. У видеокарты своя память, и указатели должны вести в неё. Хост выделяет её через <code>cudaMalloc</code>, копирует туда входные данные через <code>cudaMemcpy</code> и тем же способом забирает результат. На процессоре указатель в память GPU — просто число; читать по нему там нельзя.</p>
+<p><b>Запуск.</b> <code>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y)</code> — вызов с конфигурацией запуска в тройных угловых скобках: сколько <b>блоков</b> в <b>сетке</b> (grid) и сколько <b>потоков</b> в каждом блоке. Здесь это 4096 блоков по 256 потоков, около миллиона потоков, по одному на элемент. Вызов только ставит ядро в очередь и сразу возвращается; процессор ждёт, когда копирует результат обратно (или вызывает <code>cudaDeviceSynchronize()</code>).</p>
+<p><b>Кто я?</b> Все потоки выполняют один и тот же код с одними и теми же аргументами, поэтому свой элемент каждый находит по встроенным переменным:</p>
+<ul class="kpts">
+<li><code>threadIdx.x</code> — номер потока внутри его блока, от 0 до <code>blockDim.x</code> − 1;</li>
+<li><code>blockIdx.x</code> — номер блока в сетке, от 0 до <code>gridDim.x</code> − 1;</li>
+<li><code>blockDim.x</code> — потоков в блоке (здесь 256); <code>gridDim.x</code> — блоков в сетке.</li>
+</ul>
+<p>В блоках до моего <code>blockIdx.x * blockDim.x</code> потоков, а в своём я под номером <code>threadIdx.x</code>, поэтому <code>i = blockIdx.x * blockDim.x + threadIdx.x</code> нумерует все потоки сетки подряд: 0, 1, 2, … Поток 5 блока 2 при блоках по 256 потоков получает i = 2 · 256 + 5 = 517.</p>
+<div class="ix" role="img" aria-label="Три блока по восемь потоков и их сквозные номера"><div class="ixb"><b>blockIdx.x = 0</b><div class="ixr"><i>0<span>0</span></i><i>1<span>1</span></i><i>2<span>2</span></i><i>3<span>3</span></i><i>4<span>4</span></i><i>5<span>5</span></i><i>6<span>6</span></i><i>7<span>7</span></i></div></div><div class="ixb"><b>blockIdx.x = 1</b><div class="ixr"><i>0<span>8</span></i><i>1<span>9</span></i><i>2<span>10</span></i><i>3<span>11</span></i><i>4<span>12</span></i><i>5<span>13</span></i><i>6<span>14</span></i><i>7<span>15</span></i></div></div><div class="ixb"><b>blockIdx.x = 2</b><div class="ixr"><i>0<span>16</span></i><i>1<span>17</span></i><i>2<span>18</span></i><i>3<span>19</span></i><i>4<span>20</span></i><i class="hl">5<span>21</span></i><i>6<span>22</span></i><i>7<span>23</span></i></div></div></div><p class="ixk">Сверху <code>threadIdx.x</code>, снизу <code>i = blockIdx.x * blockDim.x + threadIdx.x</code>, здесь blockDim.x = 8. Выделен поток 5 блока 2: i = 2 · 8 + 5 = 21.</p>
+<p><b>Проверка границы.</b> Блоки бывают только целыми, поэтому число блоков — это <code>n / 256</code> с округлением вверх, и в последнем блоке могут оказаться потоки за концом массива: при n = 1000 будет 4 блока, 1024 потока, 24 лишних. <code>if (i &lt; n)</code> их выключает; без проверки они писали бы за пределы массива. <code>.x</code> стоит потому, что у блоков и сетки бывает два или три измерения; <a href="#grid">раздел о сетке ниже</a> использует два.</p>
+</div>
+<div>
+<div class="lbl">Программа целиком <span class="tag mod">набросок</span></div>
+<div class="codebox"><div class="bar"><span>saxpy_min.cu</span><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="p">#include &lt;vector&gt;</span>
+
+<span class="c">// y = a*x + y, по потоку на число</span>
+<span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a,
+                      <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <span class="c">// элемент этого потока</span>
+    <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+    <span class="c">// лишние потоки ничего не делают</span>
+    <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
+}
+
+<span class="t">int</span> <span class="f">main</span>() {
+    <span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">20</span>;
+    <span class="t">size_t</span> bytes = n * <span class="k">sizeof</span>(<span class="t">float</span>);
+    <span class="c">// массивы в памяти CPU</span>
+    std::vector&lt;<span class="t">float</span>&gt; <span class="f">hx</span>(n, <span class="n">1.0f</span>), <span class="f">hy</span>(n, <span class="n">2.0f</span>);
+    <span class="c">// указатели в память GPU</span>
+    <span class="t">float</span> *x, *y;
+    <span class="f">cudaMalloc</span>(&amp;x, bytes);
+    <span class="f">cudaMalloc</span>(&amp;y, bytes);
+    <span class="c">// копируем вход на видеокарту</span>
+    <span class="f">cudaMemcpy</span>(x, hx.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+    <span class="f">cudaMemcpy</span>(y, hy.<span class="f">data</span>(), bytes, cudaMemcpyHostToDevice);
+
+    <span class="t">int</span> threads = <span class="n">256</span>;
+    <span class="c">// n / 256 с округлением вверх</span>
+    <span class="t">int</span> blocks = (n + threads - <span class="n">1</span>) / threads;
+    <span class="c">// запуск: ставит ядро в очередь, сразу возвращается</span>
+    saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, <span class="n">2.0f</span>, x, y);
+
+    <span class="c">// копируем обратно: ждёт окончания ядра</span>
+    <span class="f">cudaMemcpy</span>(hy.<span class="f">data</span>(), y, bytes, cudaMemcpyDeviceToHost);
+    <span class="f">cudaFree</span>(x);
+    <span class="f">cudaFree</span>(y);
+}</code></pre></div>
+<p class="cap">Минимальная версия записанной программы, без проверок ошибок; сама она среди записанных программ не значится. Собирается командой <code>nvcc -arch=sm_75 saxpy_min.cu -o saxpy_min</code>. Записанная <code>saxpy.cu</code> вдобавок проверяет каждый вызов и замеряет каждый запуск событиями CUDA.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="predict">
 <div class="w g2">
 <div>
 <h2 id="first">Прежде чем читать дальше: сколько идёт крошечное ядро?</h2>
-<p>Вот простейшее полезное ядро: <code>y = a·x + y</code> по <code>n</code> элементам, один поток на элемент. Курс запускал его на RTX 2080 Ti для <code>n</code> от 1024 до 67 миллионов, по 256 потоков в блоке.</p>
+<p>Возьмём ядро из предыдущего раздела: <code>y = a·x + y</code> по <code>n</code> элементам, один поток на элемент. Курс запускал его на RTX 2080 Ti для <code>n</code> от 1024 до 67 миллионов, по 256 потоков в блоке.</p>
 <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
     <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
     <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
@@ -157,7 +226,7 @@
 </div>
 </section>
 
-<section class="band alt" id="anatomy-sec">
+<section class="band" id="anatomy-sec">
 <div class="w">
 <h2 id="anatomy">Из чего сделана видеокарта</h2>
 <p>Приблизьте картину от всей платы до одного потока: нажимайте на детали схемы или на шаги над ней. Числа — для RTX 2080 Ti (Turing), видеокарты, на которой записаны программы курса, по документации производителя.</p>
@@ -183,7 +252,7 @@
 </div>
 </section>
 
-<section class="band" id="two-sec">
+<section class="band alt" id="two-sec">
 <div class="w g2">
   <div>
     <h2 id="two">Две стратегии против медленной памяти</h2>
@@ -209,7 +278,7 @@
 </div>
 </section>
 
-<section class="band alt" id="little-sec">
+<section class="band" id="little-sec">
 <div class="w g2">
   <div>
     <h2 id="little">Закон Литтла: сколько должно быть в пути</h2>
@@ -234,11 +303,11 @@
 </div>
 </section>
 
-<section class="band" id="grid-sec">
+<section class="band alt" id="grid-sec">
 <div class="w g2">
   <div>
     <h2 id="grid">Сетка, блоки, потоки: как раздать работу</h2>
-    <p>Программа для GPU — это <b>ядро</b> (kernel): функция, которую запускают сразу на тысячах потоков. Каждый поток знает свой номер и по нему решает, какой элемент считать.</p>
+    <p>Первое ядро нумеровало потоки вдоль одной линии. У блоков и сетки бывает и два или три измерения, это удобно для картинок и матриц: у потока тогда есть <code>threadIdx.x</code> и <code>threadIdx.y</code>, и он вычисляет столбец и строку.</p>
     <p>Потоки собраны в <b>блоки</b>, блоки — в <b>сетку</b>. Блок целиком живёт на одном SM: его потоки могут обмениваться данными через общую память и ждать друг друга на барьере. Разные блоки независимы и могут выполняться в любом порядке.</p>
     <p>Пример — сложение двух матриц 20 × 12. Выберите размер блока и нажмите на любую клетку: появится, как её поток вычисляет свои координаты. Заштрихованные потоки лишние: 20 и 12 не делятся на размер блока, и проверка <code>if (x &lt; W &amp;&amp; y &lt; H)</code> их выключает.</p>
     <p>Внутри блока потоки нарезаются на варпы по 32 подряд. Блок из 16 потоков оставляет полварпа без дела. Переключите раскраску на варпы и посмотрите на блок 4 × 4.</p>
@@ -256,7 +325,7 @@
 </div>
 </section>
 
-<section class="band alt" id="waves-sec">
+<section class="band" id="waves-sec">
 <div class="w g2">
   <div>
     <h2 id="waves">Волны: как блоки рассаживаются по SM</h2>
@@ -278,16 +347,25 @@
 </div>
 </section>
 
-<section class="band" id="rec-sec">
+<section class="band alt" id="rec-sec">
 <div class="w g2">
   <div>
     <h2 id="recorded">Записано: saxpy на RTX 2080 Ti</h2>
     <p>Ядро из предсказания, замеренное для <code>n</code> от 1024 до 67 миллионов элементов по 256 потоков в блоке, а затем на самом большом <code>n</code> с блоками от 32 до 1024 потоков. Пропускная способность считается по 12 байт на элемент: два чтения по 4 байта и одна запись.</p>
     <p>Запись показывает обе половины этой главы. До <span id="rFlat">—</span> элементов (<span id="rFlatB">—</span> блоков) время стоит на полу запуска, около <span id="rFloor">—</span> мкс: у видеокарты слишком мало потоков, чтобы заполнить трубу, и дополнительная работа бесплатна. Примерно с <span id="rKnee">—</span> элементов пропускная способность держится в пределах 80% от лучшей, а лучшая — это <span id="rPct">—</span>% от паспортного пика; дальше больший массив просто идёт дольше.</p>
-    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-8,18-28</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+    <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/01-workers/saxpy.cu#L5">programs/01-workers/saxpy.cu · 5-30</a><button class="copy" type="button">Копировать</button></div><pre><code class="lang-cuda"><span class="k">__global__</span> <span class="t">void</span> <span class="f">saxpy</span>(<span class="t">int</span> n, <span class="t">float</span> a, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
     <span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
     <span class="k">if</span> (i &lt; n) y[i] = a * x[i] + y[i];
 }
+
+<span class="t">int</span> <span class="f">main</span>() {
+    <span class="f">device_header</span>();
+    <span class="k">const</span> <span class="t">int</span> NMAX = <span class="n">1</span> &lt;&lt; <span class="n">26</span>;
+    <span class="t">float</span> *x, *y;
+    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;x, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMalloc</span>(&amp;y, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMemset</span>(x, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
+    <span class="f">CK</span>(<span class="f">cudaMemset</span>(y, <span class="n">0</span>, NMAX * <span class="k">sizeof</span>(<span class="t">float</span>)));
     std::<span class="f">printf</span>(<span class="s">&quot;table\tsize\nn\tms\tgbps\n&quot;</span>);
     <span class="k">for</span> (<span class="t">int</span> n = <span class="n">1</span> &lt;&lt; <span class="n">10</span>; n &lt;= NMAX; n &lt;&lt;= <span class="n">2</span>) {
         <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + <span class="n">255</span>) / <span class="n">256</span>, <span class="n">256</span>&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
@@ -298,7 +376,9 @@
         <span class="t">int</span> n = NMAX;
         <span class="t">float</span> ms = <span class="f">time_ms</span>([&amp;] { saxpy&lt;&lt;&lt;(n + b - <span class="n">1</span>) / b, b&gt;&gt;&gt;(n, <span class="n">2.f</span>, x, y); });
         std::<span class="f">printf</span>(<span class="s">&quot;%d\t%.4f\t%.1f\n&quot;</span>, b, ms, <span class="n">3.0</span> * n * <span class="n">4</span> / ms / <span class="n">1e6</span>);
-    }</code></pre></div>
+    }
+    <span class="k">return</span> <span class="n">0</span>;
+}</code></pre></div>
     <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/01-workers_saxpy.tsv">сырая запись: 01-workers_saxpy.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
@@ -343,7 +423,7 @@ block	ms	gbps
 </div>
 </section>
 
-<section class="band alt" id="bench-sec">
+<section class="band" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Вживую: как ваша видеокарта прячет задержку</h2>
@@ -379,7 +459,7 @@ block	ms	gbps
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band alt" id="comp-sec">
 <div class="w g2">
   <div>
     <h2 id="compiler">Что здесь решает компилятор</h2>
@@ -411,8 +491,8 @@ block	ms	gbps
 
 </main>
 <nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="index.html"><span>Назад</span>Обзор</a><a class="nx" href="warp.html"><span>Дальше</span>Варп изнутри</a></div></nav>
-<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. Написано с помощью ИИ и сверено с записанными прогонами. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "ai": "Написано с помощью ИИ и сверено с записанными прогонами.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
 <script src="../data.js"></script>
 <script src="../js/common.js"></script>
 <script src="../js/workers.js"></script>
