@@ -21,14 +21,16 @@
 .bo{font:14px/1.8 "IBM Plex Mono",monospace}.bo b{color:var(--cu)}
 #fF{min-height:330px}.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.sg{grid-template-columns:minmax(0,1fr)}.sg .cdw{order:2}}
-@media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}}
+.nv{display:none;font:13px/1.6 "IBM Plex Mono",monospace;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}
+@media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}.nv{display:block}}
+@media(forced-colors:active){.dv i,.tc i,.bits i,.bal i,.key i,.cd div{forced-color-adjust:none}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Chapter 2</div>
 <h1>Inside a warp: 32 threads, one instruction</h1>
-<p class="lead">Chapter 1 ended with the warp: 32 threads that the scheduler hands one instruction at a time. This chapter is about what happens when the code wants those threads to do different things. Below, a warp runs a program step by step: each column is a thread (a <em>lane</em>), each row an instruction the scheduler issued.</p>
+<p class="lead">Chapter 1 ended with the warp: 32 threads that the scheduler hands one instruction at a time. This chapter shows what the warp does when the code needs its threads to do different things. In the simulator below, a warp runs a program step by step: each column is a thread, also called a <em>lane</em>, and each row is an instruction the scheduler issued.</p>
 <div class="panel chip" style="margin-top:24px">
   <div id="sN" style="margin-bottom:14px"></div>
   <div class="sg">
@@ -43,8 +45,9 @@
       <div class="lbl" style="margin:16px 0 0 2.6em">warp lanes 0–31 →</div>
       <div class="lanes" style="margin-top:4px"><span>line</span><div class="lh" id="sH"></div></div>
       <div class="lanes" id="sDw" style="margin-top:4px" hidden><span id="sDl">x</span><div class="dv" id="sD"></div></div>
+      <p class="nv" id="sDn" hidden></p>
       <div class="tw"><div id="sR"></div></div>
-      <div class="key"><span><i style="background:var(--au)"></i>common code</span><span><i style="background:var(--cu)"></i>then branch</span><span><i style="background:var(--te)"></i>else branch</span><span><i style="background:var(--vi)"></i>nested branch</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>lane masked off</span></div>
+      <div class="key"><span><i style="background:var(--au)"></i>common code</span><span><i style="background:var(--cu)"></i><span id="kA">then branch</span></span><span><i style="background:var(--te)"></i>else branch</span><span><i style="background:var(--vi)"></i>nested branch</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>lane masked off</span></div>
     </div>
   </div>
   <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
@@ -56,18 +59,18 @@
 <div class="w g2">
 <div>
 <h2 id="split">Before reading on: does the split matter?</h2>
-<p>In the simulator, <code>if (lane &lt; 16)</code> sends 16 threads each way. Suppose instead that one thread in every warp goes into <code>else</code> and 31 go into <code>then</code>. The kernel below does exactly that, with 4096 multiply-adds in each branch.</p>
+<p>In the simulator, <code>if (lane &lt; 16)</code> sends 16 threads each way. Suppose instead that one thread in every warp goes into <code>else</code> and 31 go into <code>then</code>. The kernel below does this, and each branch performs 4096 multiply-adds (FMA).</p>
 <codefile src="programs/02-warp/divergence.cu" lang="cuda" lines="17-27"/>
 </div>
 <div class="co predict" id="p-split" data-right="b">
   <div class="h">Predict</div>
   <p>Against a 16:16 split, the 31:1 kernel takes:</p>
   <div class="opts">
-    <button class="btn" data-o="a"><b>A</b>about 1/16 of the time: only one thread is out of step</button>
-    <button class="btn" data-o="b"><b>B</b>about the same time: both branches run whole either way</button>
-    <button class="btn" data-o="c"><b>C</b>about half the time: half the work is in one branch</button>
+    <button class="btn" data-o="a"><b>A</b>about half the time: the else branch runs for one lane only, which is cheap</button>
+    <button class="btn" data-o="b"><b>B</b>about the same time: the warp executes both branches in full either way</button>
+    <button class="btn" data-o="c"><b>C</b>about twice as long: 31 lanes in one branch queue for the units</button>
   </div>
-  <div class="ans" hidden><p><b class="verdict"></b> The warp has one program counter. As long as at least one lane needs <code>else</code>, the warp walks through <code>else</code> with the other 31 lanes masked off. 31:1 and 16:16 cost the same; only 32:0, where every lane agrees, skips a branch. The recorded run:</p>
+  <div class="ans" hidden><p><b class="verdict"></b> The warp issues one instruction at a time for all its lanes. As long as at least one lane needs <code>else</code>, the warp executes <code>else</code> with the other 31 lanes masked off. A 31:1 split costs the same as 16:16. Only 32:0, where every lane agrees, skips a branch. The recorded run:</p>
   <div class="kv" id="rS"></div></div>
 </div>
 </div>
@@ -77,24 +80,24 @@
 <div class="w g2">
   <div>
     <h2 id="mask">The mask and the reconvergence point</h2>
-    <p>A warp has one program counter for all its threads, so it cannot run <code>then</code> and <code>else</code> at the same time. The hardware does this:</p>
+    <p>A warp issues one instruction at a time for all its lanes, so it cannot run <code>then</code> and <code>else</code> in the same cycle. Instead, the hardware takes four steps:</p>
     <ol>
       <li>Evaluates the condition in all 32 threads, which gives a 32-bit <b>mask</b>: 1 for a thread going into <code>then</code>, 0 for <code>else</code>.</li>
-      <li>Runs <code>then</code> with that mask: lanes with a 0 are switched off and their results are not written.</li>
+      <li>Runs <code>then</code> with that mask. Lanes with a 0 are switched off, and their results are not written.</li>
       <li>Runs <code>else</code> with the inverted mask.</li>
       <li>At the <b>reconvergence point</b>, just after the closing brace, switches all lanes back on.</li>
     </ol>
     <p>Three rules follow, and the simulator shows each of them:</p>
     <ul>
-      <li>The cost of divergence does not depend on how the threads split: 16:16 and 31:1 both pay for both branches in full.</li>
+      <li>The cost of divergence does not depend on how the threads split. With 16:16 and with 31:1 the warp pays for both branches in full.</li>
       <li>Divergence exists only inside a warp. If all 32 threads go the same way, the other branch is not run at all, even if the next warp takes it.</li>
-      <li>A loop runs as long as its slowest thread: one thread with 100 iterations holds 31 neighbours.</li>
+      <li>A warp stays in a loop until its last thread exits, so one thread that needs 100 iterations holds back the other 31.</li>
     </ul>
   </div>
   <div class="panel">
     <div class="lbl">Masks for <code>if (lane &lt; 16) … else …</code>: the stack the hardware keeps for the warp</div>
     <div class="stk" id="mS"></div>
-    <p class="cap">Nested branches push more masks. On older GPUs this was literally a hardware mask stack; since Volta it works differently, but looks the same to the program.</p>
+    <p class="cap">Nested branches split the mask again. Before Volta the hardware kept the masks on a reconvergence stack, also called the SIMT stack. Since Volta the hardware keeps a program counter per thread, but a diverged warp still runs one branch at a time, so the cost is the same. The next section shows what did change.</p>
   </div>
 </div>
 </section>
@@ -103,12 +106,12 @@
 <div class="w g2">
   <div>
     <h2 id="volta">Independent threads: what changed with Volta</h2>
-    <p>Until 2017 a warp had a single program counter, and while it ran the <code>then</code> branch, the <code>else</code> threads waited for reconvergence. This made a spin lock between threads of one warp hang forever: the thread holding the lock waited for reconvergence, while the others spun waiting for it to release the lock.</p>
-    <p>Since Volta (V100, 2017) every thread has its own program counter and call stack: <b>independent thread scheduling</b>. Execution still happens in warps, with masks, but the scheduler may switch between branches before one of them finishes. The lock on the right now works.</p>
-    <p>The price: threads of a warp are no longer guaranteed to run in lockstep. Code that relied on it to exchange data through shared memory without a barrier is now wrong. It needs an explicit <code>__syncwarp()</code>, and the warp operations take a mask of participants, as <code>__shfl_xor_sync(0xffffffff, …)</code> does in the next section.</p>
+    <p>Until 2017 a warp had a single program counter, and while it ran the <code>then</code> branch, the <code>else</code> threads waited for reconvergence. A spin lock between threads of one warp could therefore hang forever, depending on how the compiler laid out the branch. If the warp ran the spinning path first, the thread holding the lock waited for reconvergence, while the others spun and waited for it to release the lock.</p>
+    <p>Since Volta (V100, 2017) every thread has its own program counter and call stack. This is called <b>independent thread scheduling</b>. Execution still happens in warps, with masks, but the scheduler may switch between branches before one of them finishes. The lock in the example now works.</p>
+    <p>In exchange, threads of a warp are no longer guaranteed to run in lockstep. Code that relied on lockstep execution to exchange data through shared memory without a barrier is now wrong. It needs an explicit <code>__syncwarp()</code>, and the warp operations take a mask of participants, as <code>__shfl_xor_sync(0xffffffff, …)</code> does in the next section.</p>
   </div>
   <div>
-<pre data-lang="cuda" data-label="hangs before Volta, works since">__device__ int lock = 0;
+<pre data-lang="cuda" data-label="may hang before Volta, works since">__device__ int lock = 0;
 
 __global__ void k(int* counter) {
   bool done = false;
@@ -127,7 +130,7 @@ v += smem[lane ^ 1];     // ...and read a neighbour at once
 smem[lane] = v;
 __syncwarp();
 v += smem[lane ^ 1];</pre>
-    <p class="cap">The first example is still bad practice: 32 threads queue for one lock. It shows the difference between the two models well, though. Chapter 13 returns to the second one as a data race.</p>
+    <p class="cap">A spin lock shared by the threads of one warp is still bad practice, because 32 threads queue for one lock. The example only shows how the two scheduling models differ. Chapter 13 treats warp-synchronous code without <code>__syncwarp()</code>, like the second example, as a data race.</p>
   </div>
 </div>
 </section>
@@ -137,8 +140,8 @@ v += smem[lane ^ 1];</pre>
 <h2 id="shfl">Warp shuffles: a neighbour's register without memory</h2>
 <div class="g2">
   <div>
-    <p>Chapter 1 said that no one sees a thread's registers. There is one exception. Since the 32 threads of a warp execute one instruction anyway, the hardware can move a value from one thread's register into another's in a single instruction, without memory. This is a <b>shuffle</b>.</p>
-    <p>The classic example is the sum of 32 numbers. Each thread adds the value of the thread whose number differs from its own in one bit: by 16, then 8, 4, 2, 1. After 5 steps (log₂ 32), every thread holds the sum. Through shared memory, every step would need a write, a barrier and a read.</p>
+    <p>Each thread's registers are private to it (chapter 1), with one exception. Because the 32 threads of a warp already execute together, one instruction can copy a value from one lane's register to another's without going through memory. This instruction is a <b>shuffle</b>.</p>
+    <p>The classic example is the sum of 32 numbers. Each lane adds the value of the lane whose index differs from its own in one bit, at distance 16, then 8, 4, 2, 1. After 5 steps (log₂ 32), every thread holds the sum. Through shared memory, every step would need a write, a barrier and a read.</p>
     <div id="fM" style="margin:14px 0 10px"></div>
 <div id="fC0"><pre data-lang="cuda" data-label="butterfly">float v = data[i];
 // exchange with lane ^ offset
@@ -150,13 +153,14 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
 for (int offset = 16; offset &gt; 0; offset /= 2)
   v += __shfl_down_sync(0xffffffff, v, offset);
 // only lane 0 holds the correct sum</pre></div>
-    <p class="cap">In WGSL it is one function, <code>subgroupAdd(v)</code>; inside, the browser and the driver take the same steps. Chapter 5 uses this shuffle as the last step of a reduction.</p>
+    <p class="cap">In WGSL the same sum is one function, <code>subgroupAdd(v)</code>, which the browser and the driver carry out with the same steps. Chapter 5 uses this shuffle as the last step of a reduction.</p>
   </div>
   <div class="panel">
     <h3 style="margin-top:0">Votes: ballot, any, all</h3>
-    <p>The other common warp operation collects one bit from each thread: which of us passed the condition? The result is the same mask as in the section on branches, but now in the program's hands.</p>
+    <p>A warp vote collects one bit from each lane, set when the lane's predicate is true. <code>__ballot_sync</code> returns all 32 bits as a mask. It is the same mask as in the section on branches, but now the program holds it.</p>
     <div id="vP"></div>
     <div class="bal" id="vB"></div>
+    <p class="nv" id="vN"></p>
     <div class="bo" id="vO"></div>
   </div>
 </div>
@@ -172,7 +176,7 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
 <div class="w g2">
   <div>
     <h2 id="recorded">Recorded: divergence on a real GPU</h2>
-    <p>The kernel from the prediction, run with the branch chosen by <code>(threadIdx.x / G) &amp; 1</code>. At <code>G = 1</code> neighbouring threads alternate A, B, A, B, so every warp contains both branches. At <code>G = 32</code> a warp is 32 threads of A, the next 32 threads of B. Once <code>G</code> reaches the warp width, each warp runs one branch, and the time should halve.</p>
+    <p>This is the kernel from the prediction, with the branch chosen by <code>(threadIdx.x / G) &amp; 1</code>. At <code>G = 1</code> neighbouring threads alternate A, B, A, B, so every warp contains both branches. At <code>G = 32</code> one warp is 32 threads of A and the next is 32 threads of B. Once <code>G</code> reaches the warp width, each warp runs one branch, and the time should halve.</p>
     <codefile src="programs/02-warp/divergence.cu" lang="cuda" lines="1-15"/>
     <runlog src="runs/latest/02-warp_divergence.tsv"/>
   </div>
@@ -189,7 +193,7 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
   <div>
     <h2 id="bench">Live: find the warp width of your GPU</h2>
     <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
-    <p>The same experiment in WGSL, run by your browser on your GPU. On NVIDIA and Apple GPUs the step comes at 32; on AMD at 32 or 64; on Intel at 8, 16 or 32.</p>
+    <p>Your browser runs the same experiment in WGSL on your GPU. On NVIDIA and Apple GPUs the step comes at 32; on AMD at 32 or 64; on Intel at 8, 16 or 32.</p>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
 <pre id="bK" data-lang="wgsl" data-label="kernel.wgsl">struct P { g: u32, iters: u32 }
@@ -221,12 +225,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u,
 <div class="w g2">
   <div>
     <h2 id="compiler">What the compiler does with branches</h2>
-    <p>When both branches are short, the compiler can avoid divergence altogether. It computes <b>both</b> branches in all threads and picks the right result with one instruction. This is <b>if-conversion</b>, or predication. The work is the same as with divergence, but there is no mask stack and no reconvergence point, so no overhead. For long branches it does not pay, and the compiler keeps a real jump.</p>
-    <p>In Triton, data-dependent branches are rarely written at all: a program describes work on a whole block, and choice is made with <code>tl.where(cond, a, b)</code>, which is the same predication, visible to the programmer. The <code>mask=</code> argument of <code>tl.load</code> and <code>tl.store</code> is predication too.</p>
-    <p>In MLIR, this is the rewrite of <code>scf.if</code> into <code>arith.select</code>. A neural-network compiler does it when lowering from loops to vector and SIMT dialects. It also tries to avoid divergence altogether, for example by laying data out so that the boundary between edge tiles and full tiles falls on warp boundaries.</p>
+    <p>When both branches are short, the compiler can avoid divergence altogether. It computes both branches in all threads and picks the right result with one instruction. This is <b>if-conversion</b>, or predication. The work is the same as with divergence, but there is no mask stack and no reconvergence point, and so none of their overhead. For long branches this does not pay off, and the compiler keeps a real jump.</p>
+    <p>Triton code rarely contains data-dependent branches. A Triton program describes work on a block of elements and chooses between values with <code>tl.where(cond, a, b)</code>, which is the same predication made visible to the programmer. The <code>mask=</code> argument of <code>tl.load</code> and <code>tl.store</code> is predication too.</p>
+    <p>A neural-network compiler also tries to avoid divergence altogether, for example by laying data out so that the boundary between edge tiles and full tiles falls on warp boundaries.</p>
+    <details class="reveal"><summary>For compiler readers</summary><p>In MLIR, if-conversion is the rewrite of <code>scf.if</code> into <code>arith.select</code>. A neural-network compiler applies it when lowering from loops to the vector and SIMT dialects.</p></details>
     <div class="co think"><div class="h">Think it through</div>
     <p>A kernel processes a 1000 × 1000 image with 32 × 8 blocks, and threads outside the image return early. How many warps diverge on that check, and how would you change the block shape to make it fewer?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>Only warps that straddle the right edge diverge: with 32-wide rows, a warp is one row of a block, and the right edge cuts warps at x = 992…1023, one warp per row, so 1000 warps out of about 32 000. To remove them, choose a block width that divides 1000: with 8 × 32 blocks no warp crosses the edge at all. Each warp then spans 4 rows of 8 threads, and its loads touch four 32-byte pieces of four rows instead of one 128-byte run, the same number of sectors (chapter 3). With an early return the cost was small anyway: the lanes outside the image simply sit idle.</p></details>
+    <details class="reveal"><summary>One way to see it</summary><p>Only warps that straddle the right edge diverge. With 32-wide rows, a warp is one row of a block, and the right edge cuts the warps that cover x = 992…1023, one warp per row, so 1000 warps out of about 32 000 diverge. To remove them, choose a block width that divides 1000: with 8 × 32 blocks no warp crosses the edge. Each warp then spans 4 rows of 8 threads, and its loads touch four 32-byte sectors in four rows instead of one contiguous 128-byte run, which is the same number of sectors (chapter 3). With an early return the cost was small anyway, because the lanes outside the image sit idle.</p></details>
     </div>
   </div>
   <div>
@@ -242,7 +247,7 @@ else
              x * x,
              x * 0.5)</pre>
     </div>
-    <p class="cap">PTX is NVIDIA's intermediate assembly. The prefix <code>@%p</code> means "execute only where the predicate is true": switched-off lanes simply do not write the result. Chapter 12 reads real PTX from the course's own kernel.</p>
+    <p class="cap">PTX is NVIDIA's intermediate assembly. The prefix <code>@%p</code> means "execute only where the predicate is true", so switched-off lanes do not write the result. Chapter 12 reads real PTX from the course's own kernel.</p>
   </div>
 </div>
 </section>

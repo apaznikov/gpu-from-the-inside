@@ -5,7 +5,7 @@
 const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang} = G;
 const RU = lang === 'ru';
 const PROG = '07-tensor_tensor';
-const PK = {sgemm_fp32: 13.4, fp16_in_fp32_acc: 107 / 2, fp16_in_fp16_acc: 107, wmma_simple: 107 / 2};  // vendor peaks, TFLOP/s, about
+const PK = {sgemm_fp32: 13.4, fp16_in_fp32_acc: 53.8, fp16_in_fp16_acc: 107.6, wmma_simple: 53.8};  // Turing whitepaper peaks for the RTX 2080 Ti, TFLOP/s
 
 const S_ = RU ? {
   fd: ['обычный float', 'вход тензорных ядер', 'brain float', 'half', 'веса, активации', 'градиенты', 'с масштабом на блок'],
@@ -13,52 +13,52 @@ const S_ = RU ? {
   sat: 'насыщение до максимума', inf: 'переполнение: ∞', uf: 'ушло в ноль', sub: 'субнормальное', exact: 'точно', err: 'ошибка', bitsOf: 'биты',
   enter: 'Введите число, например 0,1 или 1e-5.', upTo: 'до',
   uX: 'значение', uY: 'шаг между соседними числами',
-  aM: ['FP16-сумма, по одному произведению', 'FP16-сумма, по 8 произведений за шаг', 'FP32-сумма (входы FP16)'],
+  aM: ['накопление в FP16, по одному произведению', 'накопление в FP16, по 8 произведений за шаг', 'накопление в FP32 (входы FP16)'],
   aRec: 'запись, K = 4096', aX: 'длина скалярного произведения K',
-  aT: (m0, m1, m2, r16, r32) => `Модель при K = 4096: ${m0}, ${m1} и ${m2}. В записи cuBLAS с FP16-аккумулятором — ${r16}, с FP32 — ${r32}. FP16-запись ближе к сумме блоками по 8, чем к сумме по одному: тензорное ядро складывает внутри себя несколько произведений и лишь потом округляет. Порядок внутри cuBLAS модель не знает, поэтому совпадения до цифры не ждите.`,
+  aT: (m0, m1, m2, r16, r32) => `При K = 4096 наибольшие ошибки модели на 16 случайных векторах равны ${m0}, ${m1} и ${m2}. Живой раздел ниже берёт наибольшую из 64. В записи cuBLAS даёт ${r16} с FP16-аккумулятором и ${r32} с FP32. Запись с FP16 ближе к сумме блоками по 8, чем к сумме по одному, что согласуется с тем, что тензорное ядро складывает несколько произведений до округления. Порядок сложений внутри cuBLAS модели неизвестен, поэтому совпадения до цифры ждать не стоит.`,
   mS: ['m16n8k8 (Turing, sm_75)', 'm16n8k16 (Ampere и новее)'],
   thr: 'поток', grp: 'группа', inG: 'номер в группе',
-  names: {sgemm_fp32: 'SGEMM FP32, CUDA-ядра', fp16_in_fp32_acc: 'FP16, FP32-сумма', fp16_in_fp16_acc: 'FP16, FP16-сумма', wmma_simple: 'простое WMMA'},
+  names: {sgemm_fp32: 'SGEMM FP32, CUDA-ядра', fp16_in_fp32_acc: 'FP16, накопление в FP32', fp16_in_fp16_acc: 'FP16, накопление в FP16', wmma_simple: 'простое WMMA'},
   rL: 'ТФЛОП/с, n = 4096', eL: 'Наибольшая относительная ошибка, 64 элемента, логарифмическая шкала',
-  rT: (a, b, c) => `От паспортного пика (около 13,4; 53,5; 107 ТФЛОП/с): SGEMM — ${a}, FP16 с FP32-суммой — ${b}, с FP16-суммой — ${c}. Пики посчитаны для номинальной частоты разгона; запись выше 100% значит, что карта во время замера работала быстрее, а частоты во время замера в записи нет.`,
-  rKV: ['FP16-сумма быстрее FP32-суммы', 'ошибка FP16-суммы больше', 'тензорные ядра (FP32-сумма) быстрее SGEMM', 'простое WMMA медленнее SGEMM'],
-  eT: (x) => `У обоих путей с FP32-суммой на тензорных ядрах (cuBLAS и WMMA) ошибка одна и та же и в ${x} раз больше, чем у SGEMM. Статья «Numerical behavior of NVIDIA tensor cores» (PeerJ Computer Science, 2021), где измерены V100, T4 (видеокарта Turing) и A100, сообщает, что внутренние сложения отбрасывают младшие биты вместо округления к ближайшему и не хранят защитных битов; это объяснило бы разницу, но этот прогон такого не проверяет. Обратите внимание: опорное значение для SGEMM посчитано из входов FP32, для остальных — из входов, уже округлённых до FP16, так что ошибка округления входов здесь не учтена.`,
-  pS1: (s, e) => `В записи FP16-сумма быстрее в ${s} раза, а её ошибка больше в ${e} раз.`,
+  rT: (a, b, c, pk, link) => `От паспортного пика (около ${pk} ТФЛОП/с): SGEMM — ${a}, FP16 с накоплением в FP32 — ${b}, с накоплением в FP16 — ${c}. Результат выше 100% означает, что карта работала выше паспортной частоты Boost (см. ${link}).`, ch9: 'главу 9',
+  rKV: ['накопление в FP16 быстрее, чем в FP32', 'ошибка с накоплением в FP16 больше', 'тензорные ядра (накопление в FP32) быстрее SGEMM', 'простое WMMA медленнее SGEMM'],
+  eT: (x) => `У обоих путей с накоплением в FP32 на тензорных ядрах (cuBLAS и WMMA) ошибка одна и та же и в ${x} раз больше, чем у SGEMM. Статья «Numerical behavior of NVIDIA tensor cores» (PeerJ Computer Science, 2021), где измерены V100, T4 (видеокарта Turing) и A100, сообщает, что внутренние сложения отбрасывают младшие биты вместо округления к ближайшему и не хранят защитных битов. Такое поведение объяснило бы разницу, но этот прогон его не проверяет. Опорное значение для SGEMM посчитано из входов FP32, а для остальных — из входов, уже округлённых до FP16, поэтому ошибка округления входов здесь не учтена.`,
+  pS1: (s, e) => `В записи накопление в FP16 быстрее в ${s} раза, а ошибка больше в ${e} ${G.pl(+String(e).replace(/\s/g, '').replace(',', '.'), 'раз', 'раза', 'раз')}.`,
   pS2: (x) => `В записи простое WMMA-ядро в ${x} раза медленнее SGEMM.`,
-  pB: 'загрузка, буфер', pC: 'вычисление', pK: ['единиц времени на 8 плиток', 'времени вычислитель занят', 'при идеальном конвейере'],
-  bM: ['FP32-сумма', 'FP16-сумма, по одному', 'FP16-сумма, по 8'],
-  run: 'Запустить проверку', measuring: '<b>Идёт расчёт</b> на видеокарте…', done: n => `<b>Готово.</b> Посчитано на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Проверка прервалась:</b> ',
+  bM: ['накопление в FP32', 'в FP16, по одному', 'в FP16, по 8'],
+  run: 'Запустить проверку', measuring: '<b>Идёт расчёт</b> на видеокарте…', done: n => `<b>Готово.</b> Посчитано на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   liveL: n => `Ваша видеокарта: ${n}. Наибольшая относительная ошибка из 64, логарифмическая шкала`,
   modelL: 'Модель на этой странице, те же входы. Наибольшая относительная ошибка из 64',
-  same: 'Видеокарта дала ровно те же суммы, что и модель на странице: округление по IEEE детерминировано, если порядок сложений тот же.',
-  diff: k => `Видеокарта и модель разошлись в ${k} суммах из 192. Обычно это значит, что компилятор шейдера изменил порядок или слил умножение со сложением (FMA); величина ошибки от этого не меняется.`,
+  same: 'Видеокарта дала те же суммы, что и модель на странице, до бита. Округление по IEEE детерминировано, если порядок сложений тот же.',
+  diff: k => `Видеокарта и модель разошлись в ${k} суммах из 192. Обычно это значит, что компилятор шейдера изменил порядок или слил умножение со сложением (FMA). Величина ошибки от этого не меняется.`,
 } : {
   fd: ['ordinary float', 'tensor-core input', 'brain float', 'half', 'weights, activations', 'gradients', 'with a block scale'],
   hw: ['not an input: accumulator and CUDA cores only', 'Ampere and later: not here', 'Ampere and later: not here', 'yes: input and accumulator', 'Ada, Hopper and later: not here', 'Ada, Hopper and later: not here', 'Blackwell: not here'],
   sat: 'saturates to the maximum', inf: 'overflow: ∞', uf: 'underflows to zero', sub: 'subnormal', exact: 'exact', err: 'error', bitsOf: 'bits of',
   enter: 'Type a number, for example 0.1 or 1e-5.', upTo: 'up to',
   uX: 'value', uY: 'step between neighbouring numbers',
-  aM: ['FP16 sum, one product at a time', 'FP16 sum, 8 products per step', 'FP32 sum (FP16 inputs)'],
+  aM: ['FP16 accumulation, one product at a time', 'FP16 accumulation, 8 products per step', 'FP32 accumulation (FP16 inputs)'],
   aRec: 'record, K = 4096', aX: 'length of the dot product K',
-  aT: (m0, m1, m2, r16, r32) => `Model at K = 4096: ${m0}, ${m1} and ${m2}. In the record, cuBLAS with an FP16 accumulator: ${r16}; with FP32: ${r32}. The FP16 record is closer to the sum in blocks of 8 than to the one-at-a-time sum: the tensor core adds several products inside the unit before it rounds. The model does not know cuBLAS's exact order, so do not expect agreement to the digit.`,
+  aT: (m0, m1, m2, r16, r32) => `At K = 4096 the model's largest errors over 16 random vectors are ${m0}, ${m1} and ${m2}. The live section below takes the largest of 64. In the record, cuBLAS gives ${r16} with an FP16 accumulator and ${r32} with FP32. The FP16 record is closer to the sum in blocks of 8 than to the one-at-a-time sum, which fits a tensor core that adds several products before it rounds. The model does not know the order cuBLAS uses, so do not expect agreement to the digit.`,
   mS: ['m16n8k8 (Turing, sm_75)', 'm16n8k16 (Ampere and later)'],
   thr: 'thread', grp: 'group', inG: 'index in group',
-  names: {sgemm_fp32: 'SGEMM FP32, CUDA cores', fp16_in_fp32_acc: 'FP16, FP32 sum', fp16_in_fp16_acc: 'FP16, FP16 sum', wmma_simple: 'naive WMMA'},
+  names: {sgemm_fp32: 'SGEMM FP32, CUDA cores', fp16_in_fp32_acc: 'FP16, FP32 accumulation', fp16_in_fp16_acc: 'FP16, FP16 accumulation', wmma_simple: 'naive WMMA'},
   rL: 'TFLOP/s, n = 4096', eL: 'Largest relative error, 64 elements, log scale',
-  rT: (a, b, c) => `Of the documented peak (about 13.4, 53.5 and 107 TFLOP/s): SGEMM ${a}, FP16 with an FP32 sum ${b}, with an FP16 sum ${c}. Peaks are computed for the rated boost clock; a record above 100% means the card ran faster during the run, and the record does not include the clock during the run.`,
-  rKV: ['FP16 sum faster than FP32 sum', 'larger error with the FP16 sum', 'tensor cores (FP32 sum) over SGEMM', 'naive WMMA slower than SGEMM'],
-  eT: x => `Both FP32-sum paths on the tensor cores (cuBLAS and WMMA) show the same error, ${x} times that of SGEMM. The paper "Numerical behavior of NVIDIA tensor cores" (PeerJ Computer Science, 2021), which measured V100, T4 (a Turing GPU) and A100, reports that the internal additions truncate instead of rounding to nearest and keep no guard bits, so low bits are dropped; that would explain the gap, but this run does not test it. Note also that the reference for SGEMM is computed from the FP32 inputs and for the others from inputs already rounded to FP16, so input rounding is not part of these errors.`,
-  pS1: (s, e) => `In the record the FP16 sum is ${s} times faster, and its error is ${e} times larger.`,
+  rT: (a, b, c, pk, link) => `Of the documented peak (about ${pk} TFLOP/s): SGEMM ${a}, FP16 with FP32 accumulation ${b}, with FP16 accumulation ${c}. A record above 100% means the card ran above the rated boost clock (see ${link}).`, ch9: 'chapter 9',
+  rKV: ['FP16 accumulation faster than FP32', 'larger error with FP16 accumulation', 'tensor cores (FP32 accumulation) over SGEMM', 'naive WMMA slower than SGEMM'],
+  eT: x => `Both FP32-accumulation paths on the tensor cores (cuBLAS and WMMA) show the same error, ${x} times that of SGEMM. The paper "Numerical behavior of NVIDIA tensor cores" (PeerJ Computer Science, 2021), which measured V100, T4 (a Turing GPU) and A100, reports that the internal additions truncate instead of rounding to nearest and keep no guard bits, so low bits are dropped. That would explain the gap, but this run does not test it. The reference for SGEMM is computed from the FP32 inputs, and the reference for the others from inputs already rounded to FP16, so input rounding is not part of these errors.`,
+  pS1: (s, e) => `In the record FP16 accumulation is ${s} times faster, and its error is ${e} times larger.`,
   pS2: x => `In the record the naive WMMA kernel is ${x} times slower than SGEMM.`,
-  pB: 'load, buffer', pC: 'compute', pK: ['time units for 8 tiles', 'of the time the arithmetic is busy', 'with a perfect pipeline'],
-  bM: ['FP32 sum', 'FP16 sum, one at a time', 'FP16 sum, 8 per step'],
-  run: 'Run the check', measuring: '<b>Computing</b> on the GPU…', done: n => `<b>Done.</b> Computed on: ${n}. The result is saved in this browser.`, broke: '<b>The check stopped:</b> ',
+  bM: ['FP32 accumulation', 'FP16, one at a time', 'FP16, 8 per step'],
+  run: 'Run the check', measuring: '<b>Computing</b> on the GPU…', done: n => `<b>Done.</b> Computed on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   liveL: n => `Your GPU: ${n}. Largest relative error of 64, log scale`,
   modelL: 'The model on this page, same inputs. Largest relative error of 64',
-  same: 'The GPU produced exactly the same sums as the model on this page: IEEE rounding is deterministic when the order of additions is the same.',
-  diff: k => `The GPU and the model differ in ${k} of 192 sums. Usually the shader compiler reordered additions or fused a multiply with an add (FMA); the size of the error does not change.`,
+  same: 'The GPU produced the same sums as the model on this page, bit for bit. IEEE rounding is deterministic when the order of additions is the same.',
+  diff: k => `The GPU and the model differ in ${k} of 192 sums. Usually this means the shader compiler reordered additions or fused a multiply with an add (FMA). The size of the error does not change.`,
 };
-const e2 = v => { const s = v.toExponential(1); return RU ? s.replace('.', ',') : s; };
+const SUP = {'-': '⁻', '+': '', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹'};
+/* EN keeps 1.2e-6; RU writes 1,2·10⁻⁶, since e-notation with a decimal comma reads badly */
+const e2 = v => { const s = v.toExponential(1); if (!RU) return s; const [m, x] = s.split('e'); return m.replace('.', ',') + '·10' + [...x].map(c => SUP[c]).join(''); };
 
 /* ---------- formats ---------- */
 const FMT = [
@@ -107,7 +107,7 @@ function drawFmt() {
 }
 const XP = ['3.14159265', '0.1', '1/3', '1000.5', '65504', '70000', '0.00001', '448', '1e-8'];
 seg($('xP'), XP.map(v => esc(RU ? v.replace('.', ',') : v)), 0, i => { $('xIn').value = XP[i]; drawFmt(); });
-$('xIn').addEventListener('input', drawFmt);
+$('xIn').addEventListener('input', () => { $('xP').querySelectorAll('.btn').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); drawFmt(); });
 safe(drawFmt);
 
 /* ---------- spacing chart ---------- */
@@ -118,7 +118,8 @@ function drawUlp() {
   const x0 = -9, x1 = 6, y0 = -16, y1 = 4;
   const X = v => ml + (Math.log10(v) - x0) / (x1 - x0) * pw, Y = v => mt + ph - (Math.log10(v) - y0) / (y1 - y0) * ph;
   let g = `<defs><clipPath id="uClip"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath></defs>`;
-  for (let e = x0; e <= x1; e += 3) g += `<line x1="${X(10 ** e)}" x2="${X(10 ** e)}" y1="${mt}" y2="${mt + ph}" stroke="var(--ln)"/><text class="ax" x="${X(10 ** e)}" y="${mt + ph + 16}" text-anchor="${e === x0 ? 'start' : 'middle'}">1e${e}</text>`;
+  const thinX = pw / 5 < 60;   // narrow: label every other decade triple, so 1e-9 and 1e-6 do not collide
+  for (let e = x0; e <= x1; e += 3) g += `<line x1="${X(10 ** e)}" x2="${X(10 ** e)}" y1="${mt}" y2="${mt + ph}" stroke="var(--ln)"/>` + (thinX && (e - x0) % 6 ? '' : `<text class="ax" x="${X(10 ** e)}" y="${mt + ph + 16}" text-anchor="${e === x0 ? 'start' : 'middle'}">1e${e}</text>`);
   for (let e = y0; e <= y1; e += 4) g += `<line x1="${ml}" x2="${ml + pw}" y1="${Y(10 ** e)}" y2="${Y(10 ** e)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(10 ** e) + 4}" text-anchor="end">1e${e}</text>`;
   UF.forEach(({f, c}) => {
     const bias = 2 ** (f.E - 1) - 1, emin = 1 - bias, emax = 2 ** f.E - 2 - bias, max = (2 - 2 ** -f.M) * 2 ** emax;
@@ -135,7 +136,9 @@ function drawUlp() {
     if (max < 10 ** x1) { const ym = Y(2 ** (emax - f.M)); g += `<circle cx="${X(max)}" cy="${ym}" r="5" fill="${c}" stroke="var(--s2)" stroke-width="2"><title>${f.n}: max ${fmtMax(max)}</title></circle>`; }
   });
   g += `<text x="${ml + pw / 2}" y="${Hh - 4}" text-anchor="middle" style="font-size:13px;fill:var(--mut)">${S_.uX}</text>`;
-  g += `<text x="${ml + 4}" y="${mt + 12}" style="font-size:13px;fill:var(--mut)">${S_.uY}</text>`;
+  { const t = S_.uY, cut = t.indexOf(' ', t.length / 2), two = t.length * 7.2 > pw - 8 && cut > 0;
+    g += two ? `<text x="${ml + 4}" y="${mt + 12}" style="font-size:13px;fill:var(--mut)"><tspan x="${ml + 4}">${t.slice(0, cut)}</tspan><tspan x="${ml + 4}" dy="15">${t.slice(cut + 1)}</tspan></text>`
+      : `<text x="${ml + 4}" y="${mt + 12}" style="font-size:13px;fill:var(--mut)">${t}</text>`; }
   s.innerHTML = g;
   $('uK').innerHTML = UF.map(u => `<span><i style="background:${u.c}"></i>${u.f.n}</span>`).join('');
 }
@@ -181,10 +184,11 @@ function drawAcc() {
   let g = '';
   for (let e = y0; e <= y1; e += 2) g += `<line x1="${ml}" x2="${ml + pw}" y1="${Y(10 ** e)}" y2="${Y(10 ** e)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(10 ** e) + 4}" text-anchor="end">${e === 0 ? '100%' : '1e' + e}</text>`;
   // narrow: every other length, and not the last one, which would run into 4,096
-  AK.forEach((k, i) => { if (W < 520 && (i % 2 || i === AK.length - 1)) return; g += `<text class="ax" x="${X(k)}" y="${mt + ph + 16}" text-anchor="${i === AK.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'}">${nf(k)}</text>`; });
+  const tight = pw / 8 < 70;
+  AK.forEach((k, i) => { if (W < 520 && (i % 2 || i === AK.length - 1)) return; if (tight && i === AK.length - 2) return; g += `<text class="ax" x="${X(k)}" y="${mt + ph + 16}" text-anchor="${i === AK.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'}">${nf(k)}</text>`; });
   g += `<line x1="${X(4096)}" x2="${X(4096)}" y1="${mt}" y2="${mt + ph}" stroke="var(--mut)" stroke-dasharray="3 3"/>`;
   ACC.forEach((r, mi) => {
-    g += `<polyline points="${r.map((v, i) => X(AK[i]) + ',' + Y(v)).join(' ')}" fill="none" stroke="${MC[mi]}" stroke-width="2"/>`;
+    g += `<polyline points="${r.map((v, i) => X(AK[i]) + ',' + Y(v)).join(' ')}" fill="none" stroke="${MC[mi]}" stroke-width="2"${mi === 1 ? ' stroke-dasharray="6 4"' : ''}/>`;
     g += r.map((v, i) => `<circle cx="${X(AK[i])}" cy="${Y(v)}" r="4" fill="${MC[mi]}" stroke="var(--s2)" stroke-width="2"><title>${esc(S_.aM[mi])}, K = ${AK[i]}: ${e2(v)}</title></circle>`).join('');
   });
   [['fp16_in_fp16_acc', 'var(--cu)'], ['fp16_in_fp32_acc', 'var(--te)']].forEach(([k, c]) => {
@@ -194,7 +198,7 @@ function drawAcc() {
   });
   g += `<text x="${ml + pw / 2}" y="${Hh - 4}" text-anchor="middle" style="font-size:13px;fill:var(--mut)">${S_.aX}</text>`;
   s.innerHTML = g;
-  $('aL').innerHTML = S_.aM.map((n, i) => `<span><i style="background:${MC[i]}"></i>${esc(n)}</span>`).join('') + `<span><i style="background:var(--s2);outline:2px solid var(--mut);transform:rotate(45deg) scale(.8)"></i>${S_.aRec}</span>`;
+  $('aL').innerHTML = S_.aM.map((n, i) => `<span><i style="background:${i === 1 ? `repeating-linear-gradient(90deg,${MC[i]} 0 4px,transparent 4px 6px)` : MC[i]}"></i>${esc(n)}</span>`).join('') + `<span><i style="background:var(--s2);outline:2px solid var(--mut);transform:rotate(45deg) scale(.8)"></i>${S_.aRec}</span>`;
   const r16 = recOf('fp16_in_fp16_acc'), r32 = recOf('fp16_in_fp32_acc'), k4 = AK.indexOf(4096);
   if (r16 && r32) $('aT').textContent = S_.aT(e2(ACC[0][k4]), e2(ACC[1][k4]), e2(ACC[2][k4]), e2(r16.max_rel_err), e2(r32.max_rel_err));
 }
@@ -241,7 +245,7 @@ safe(() => {
   bars($('rB'), r.map(p => ({label: esc(S_.names[p.kernel] || p.kernel), value: p.tflops, cls: p.kernel.startsWith('fp16') ? 'lo' : '', text: nf(p.tflops, 1)})));
   $('rL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.rL} · ${esc(meta.device)}`;
   const pc = k => nf(g(k).tflops / PK[k] * 100) + '%';
-  $('rT').textContent = S_.rT(pc('sgemm_fp32'), pc('fp16_in_fp32_acc'), pc('fp16_in_fp16_acc'));
+  $('rT').innerHTML = S_.rT(pc('sgemm_fp32'), pc('fp16_in_fp32_acc'), pc('fp16_in_fp16_acc'), (a => RU ? a.join('; ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])([PK.sgemm_fp32, PK.fp16_in_fp32_acc, PK.fp16_in_fp16_acc].map(v => nf(v, 1))), `<a href="profiling.html#roofline">${S_.ch9}</a>`);
   const lo = -8;
   bars($('eB'), r.map(p => ({label: esc(S_.names[p.kernel] || p.kernel), value: Math.log10(p.max_rel_err) - lo, cls: p.kernel === 'fp16_in_fp16_acc' ? '' : 'lo', text: e2(p.max_rel_err)})), -lo);
   $('eL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.eL}`;
@@ -252,25 +256,6 @@ safe(() => {
   $('pKV1').innerHTML = [[nf(a.ms, 2) + (RU ? ' мс' : ' ms'), S_.names.fp16_in_fp32_acc], [nf(h.ms, 2) + (RU ? ' мс' : ' ms'), S_.names.fp16_in_fp16_acc], [e2(a.max_rel_err), S_.names.fp16_in_fp32_acc], [e2(h.max_rel_err), S_.names.fp16_in_fp16_acc]].map(x => `<div><b>${x[0]}</b>${x[1]}</div>`).join('');
   $('pS2').textContent = S_.pS2(nf(w.ms / sg.ms, 1));
 });
-
-/* ---------- pipeline model ---------- */
-function drawPipe() {
-  const S = +$('pS').value, L = +$('pL').value, n = 8, C = 1;
-  $('pSv').textContent = S; $('pLv').textContent = '×' + nf(L, 1);
-  const ls = [], le = [], cs = [], ce = [];
-  for (let i = 0; i < n; i++) {
-    ls[i] = Math.max(i >= S ? ce[i - S] : 0, i > 0 ? ls[i - 1] + .25 : 0); le[i] = ls[i] + L;
-    cs[i] = Math.max(le[i], i > 0 ? ce[i - 1] : 0); ce[i] = cs[i] + C;
-  }
-  const tot = ce[n - 1], P = v => (v / tot * 100).toFixed(2);
-  let h = '';
-  for (let b = 0; b < S; b++) h += `<div class="gr"><span>${S_.pB} ${b}</span><div class="gb">${ls.map((v, i) => i % S === b ? `<i class="l" style="left:${P(v)}%;width:${P(L)}%">${i}</i>` : '').join('')}</div></div>`;
-  h += `<div class="gr"><span>${S_.pC}</span><div class="gb">${cs.map((v, i) => `<i class="c" style="left:${P(v)}%;width:${P(C)}%">${i}</i>`).join('')}</div></div>`;
-  $('pG').innerHTML = h;
-  $('pK').innerHTML = [[nf(tot, 1), S_.pK[0]], [nf(n * C / tot * 100) + '%', S_.pK[1]], [nf(L + n * C, 1), S_.pK[2]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-}
-['pS', 'pL'].forEach(id => $(id).addEventListener('input', drawPipe));
-safe(drawPipe);
 
 /* ---------- live: FP16 rounding on the reader's GPU ---------- */
 const ND = 64, KD = 4096;

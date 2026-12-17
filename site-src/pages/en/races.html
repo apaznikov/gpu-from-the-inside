@@ -1,6 +1,6 @@
 <!--{"title":"Data races on GPUs","desc":"Eight kinds of data race on a GPU with code, a timeline and a fix; lost updates; a recorded run of a racy counter and a block reverse; how compute-sanitizer racecheck and static verifiers find races, and patterns that rule them out.","js":["races.js"]}-->
 <style>
-.zt{margin-bottom:14px}.zt .btn{min-height:40px;font-size:14px}
+.zt{margin-bottom:14px}.zt .btn{min-height:44px;font-size:14px}
 .zg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
 .cl{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
 .cl div{padding:0 12px;white-space:pre;border-left:4px solid transparent}
@@ -22,7 +22,7 @@
 .dt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.6vw,30px);align-items:start}
 .ev{display:grid;gap:4px;max-height:420px;overflow-y:auto}
 .ev div{display:grid;grid-template-columns:5.8em minmax(0,1fr) auto;gap:8px;padding:5px 10px;border-radius:4px;font:13px "IBM Plex Mono",monospace;background:var(--s2);border:1px solid var(--ln)}
-.ev div.cur{outline:2px solid var(--ink)}.ev div.fut{opacity:.45}.ev div.bar{background:color-mix(in srgb,var(--te) 14%,var(--s2));border-color:var(--te)}
+.ev div.cur{outline:2px solid var(--ink)}.ev div.fut{color:var(--mut);border-style:dashed}.ev div.bar{background:color-mix(in srgb,var(--te) 14%,var(--s2));border-color:var(--te)}
 .ev div.race{background:color-mix(in srgb,var(--cu) 16%,var(--s2));border-color:var(--cu)}
 .ev em{font-style:normal;color:var(--cu);font-weight:600;font-family:var(--sans)}
 .sh{font:13.5px "IBM Plex Mono",monospace}.sh td,.sh th{padding:7px 6px}.sh tr.hit td{background:color-mix(in srgb,var(--cu) 12%,transparent)}
@@ -34,7 +34,7 @@
 .st4 button.on{background:var(--s2);box-shadow:inset 0 3px 0 var(--cu)}
 .stb{border:1px solid var(--ln);border-radius:0 0 6px 6px;background:var(--s2);padding:clamp(14px,2vw,22px)}
 .aw{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
-.aw .cl{margin:10px 0}.aw .btn{min-height:40px;font-size:13.5px}.mono .btn{font-family:"IBM Plex Mono",monospace}
+.aw .cl{margin:10px 0}.aw .btn{min-height:44px;font-size:13.5px}.mono .btn{font-family:"IBM Plex Mono",monospace}
 .vd{font-size:15px;padding:12px 14px;border-radius:6px;margin-top:12px}
 .vd.ok{background:color-mix(in srgb,var(--te) 12%,var(--s2));border:1px solid var(--te)}.vd.bad{background:color-mix(in srgb,var(--cu) 12%,var(--s2));border:1px solid var(--cu)}.vd.test{background:color-mix(in srgb,var(--au) 12%,var(--s2));border:1px solid var(--au)}.vd.unk{background:var(--s1);border:1px dashed var(--mut)}
 .lim{margin-top:14px;font-size:14px;color:var(--mut);border-top:1px solid var(--ln);padding-top:10px}.lim b{color:var(--ink)}
@@ -45,7 +45,7 @@
 .sli{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}.sli b{font-variant-numeric:tabular-nums;text-align:right}
 .ph{display:grid;gap:4px;font:13.5px/1.6 "IBM Plex Mono",monospace}
 .ph div{padding:4px 10px;border-radius:4px;border-left:5px solid var(--c);background:color-mix(in srgb,var(--c) 9%,var(--s2));white-space:pre;overflow-x:auto}
-.ph label{display:flex;align-items:center;gap:8px;padding:2px 10px;min-height:40px;color:var(--te);cursor:pointer}
+.ph label{display:flex;align-items:center;gap:8px;padding:2px 10px;min-height:44px;color:var(--te);cursor:pointer}
 .ph label input{width:20px;height:20px;accent-color:var(--te)}.ph label.off{color:var(--mut);text-decoration:line-through}
 .pv{display:grid;gap:8px;margin-top:6px}.pv div{padding:10px 12px;border-radius:6px;border:1px solid var(--ln);border-left:5px solid var(--c);font-size:14.5px}.pv b{display:block}
 .mrow{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:4px}
@@ -64,6 +64,7 @@
 @media(max-width:1000px){.st4{grid-template-columns:repeat(2,minmax(0,1fr))}.st4 button{border-radius:6px;border-bottom:1px solid var(--ln)}.stb{border-radius:6px;margin-top:8px}}
 @media(max-width:900px){.zg,.dt,.aw,.pp{grid-template-columns:minmax(0,1fr)}.zg .zc{order:2}.gl{grid-template-columns:repeat(2,minmax(0,1fr))}.tm{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.src{columns:1}}
+@media(pointer:coarse){.lk button{min-height:44px;align-items:center}}
 @media(max-width:560px){.gl{grid-template-columns:minmax(0,1fr)}.cells i{font-size:0}.tw2>div{grid-template-columns:minmax(0,1fr)}.ev div{grid-template-columns:5.8em minmax(0,1fr)}.ev div em{grid-column:1/-1}.cost .br{grid-template-columns:minmax(0,8em) minmax(0,1fr) minmax(0,4em)}}
 </style>
 
@@ -71,7 +72,7 @@
 <div class="w">
 <div class="eyebrow">Chapter 13</div>
 <h1>Data races on GPUs: barriers, atomics and the race detector</h1>
-<p class="lead">A data race is two accesses to one address from different threads, at least one of them a write, with nothing ordering them. The definition is the same as on a CPU. On a GPU, order comes from its own sources: the block barrier, the end of a kernel, atomics and fences with a scope, events between CUDA streams. So races come in several kinds. Below are eight of them, each with its code, a timeline, the fix and the tools that catch it.</p>
+<p class="lead">A data race is two accesses to one address from different threads, at least one of them a write, with nothing ordering them. The definition is the same as on a CPU. On a GPU, accesses are ordered by block barriers, kernel boundaries, scoped atomics and fences, and events between streams. Each kind of missing order gives a different kind of race. The widget below shows eight of them, each with its code, a timeline, the fix and the tools that catch it.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="zt" id="zT"></div>
   <div class="zg">
@@ -97,7 +98,7 @@
 <div class="w g2">
 <div>
 <h2 id="predict">Before reading on: a million threads add one</h2>
-<p>The smallest racy program there is. A grid of 4096 blocks of 256 threads, 1,048,576 threads in all, and every one of them adds 1 to the same integer in global memory with a plain <code>+=</code>. The counter starts at 0.</p>
+<p>A minimal racy program launches a grid of 4096 blocks of 256 threads, 1,048,576 threads in all, and every one of them adds 1 to the same integer in global memory with a plain <code>+=</code>. The counter starts at 0.</p>
 <codefile src="programs/13-races/races.cu" lang="cuda" lines="5-6"/>
 <p>The second kernel does the same with <code>atomicAdd</code>, which makes the read, the add and the write one indivisible operation in the memory system.</p>
 </div>
@@ -120,7 +121,7 @@
 <h2 id="order">What orders accesses, and why a race is undefined behaviour</h2>
 <div class="g2">
   <div>
-    <p>The CUDA C++ memory model, and the PTX model beneath it, works like the C++ one: a race-free program behaves as if all its accesses happened in one order; a racy program is promised nothing. This is not a theoretical caveat. The compiler may keep a value in a register and never load it again, so <code>while (flag == 0) {}</code> on a plain variable can become an infinite loop. It may reorder the store of the data and the store of the flag. A "benign" race in which every thread writes the same value is undefined as well.</p>
+    <p>The CUDA C++ memory model, and the PTX model beneath it, works like the C++ one. A race-free program whose atomics are sequentially consistent behaves as if all its accesses happened in one order, and a racy program is promised nothing. The compiler may keep a value in a register and never load it again, so <code>while (flag == 0) {}</code> on a plain variable can become an infinite loop. It may reorder the store of the data and the store of the flag. A "benign" race in which every thread writes the same value is undefined as well.</p>
     <p>The main difference from a CPU is the <b>scope</b>. A CUDA atomic or fence has one: block, cluster, GPU, or the whole system including the host. Synchronisation with block scope orders nothing between different blocks. Models of this kind are called heterogeneous-race-free. A race caused by too narrow a scope is a kind of its own, the fifth in the catalogue above.</p>
   </div>
   <div class="scroll"><table class="mm stack">
@@ -153,10 +154,10 @@
 <h2 id="lost">Lost updates: why a warp makes it worse</h2>
 <div class="g2">
   <div>
-    <p><code>count += 1</code> is three operations: load, add, store. If two threads load the same value, one increment is lost. With two CPU threads that is rare. On a GPU the 32 threads of a warp do the load in <b>one instruction</b> and all get the same number, then all store the same value plus one. The whole warp contributes one increment instead of 32, and warps interleave with each other the same way.</p>
-    <p>The model on the right runs the program 300 times with a random order of warps and plots the final value. Each warp takes three steps (load, add, store), and the scheduler picks which warp steps next. Switch to <code>atomicAdd</code> and the result is always exact; switch to "a counter per thread" and there is no race, because there is no shared address.</p>
+    <p><code>count += 1</code> is three operations: load, add, store. If two threads load the same value, one increment is lost. With two CPU threads that is rare. On a GPU the 32 threads of a warp do the load in <b>one instruction</b> and all get the same number, then all store the same value plus one. The warp contributes one increment instead of 32, and warps interleave with each other the same way.</p>
+    <p>The model in the panel runs the program 300 times with a random order of warps and plots the final value. Each warp takes three steps (load, add, store), and the scheduler picks which warp steps next. Switch to <code>atomicAdd</code> and the result is always exact. Switch to "a counter per thread" and there is no race, because there is no shared address.</p>
     <div class="panel sl" style="margin-top:14px">
-      <div><label class="lbl" for="lN"><span>Threads</span><b id="lNv" class="num" style="color:var(--ink)"></b></label><input type="range" id="lN" min="32" max="2048" step="32" value="256"></div>
+      <div><label class="lbl" for="lN"><span>Threads</span><b id="lNv" class="num" style="color:var(--ink)" aria-hidden="true"></b></label><input type="range" id="lN" min="32" max="2048" step="32" value="256"></div>
       <div id="lM"></div>
     </div>
   </div>
@@ -195,9 +196,9 @@
 <h3>The race detector on the same program</h3>
 <div class="g2">
   <div>
-    <p><code>compute-sanitizer --tool racecheck</code> ran the same binary. It reported the reverse: a write on line 10 and a read on line 12 of the same shared array with no barrier between them, with the number of hazards it saw. It stopped printing at its hazard limit and said so.</p>
-    <p>It said nothing about the counter. Racecheck watches <b>shared memory only</b>; the counter lives in global memory, and its race went through unreported, although it is the worse of the two. Under the tool the program also ran more slowly and in a different order, so its counts in the log differ from the plain run above. The race was still there; only its outcome changed.</p>
-    <p>The barrier version produced no report: line 11 puts the write and the read into different barrier intervals.</p>
+    <p><code>compute-sanitizer --tool racecheck</code> ran the same binary. It reported the reverse, a write on line 10 and a read on line 12 of the same shared array with no barrier between them, together with the number of hazards it saw. It stopped printing at its hazard limit and said so.</p>
+    <p>It said nothing about the counter. Racecheck watches <b>shared memory only</b>. The counter lives in global memory, so its race went unreported, although it is the worse of the two. Under the tool the program also ran more slowly and in a different order, so its counts in the log differ from the plain run above. The race was still there, and only its outcome changed.</p>
+    <p>The barrier version produced no report, because line 11 puts the write and the read into different barrier intervals.</p>
   </div>
   <div><runlog src="runs/latest/13-races_racecheck.txt"/></div>
 </div>
@@ -207,7 +208,7 @@
 <section class="band" id="det-sec">
 <div class="w">
 <h2 id="detector">How a dynamic detector works</h2>
-<p style="max-width:80ch">ThreadSanitizer on a CPU keeps a vector clock per thread, one counter for every other thread. A GPU has millions of threads, so that is out. Detectors such as iGUARD keep a <b>shadow cell</b> per address instead (how racecheck works inside is not published): who wrote last and in which barrier interval, and who read. Barriers order a block: two accesses of different threads in one interval, one of them a write, are a race. Press "Step": a block of four threads runs in a random order, and the detector checks every access against the shadow. The "re-read" mode shows another approach, the one SuperCollider takes: no shadow, but the result depends on the order.</p>
+<p style="max-width:80ch">ThreadSanitizer on a CPU keeps a vector clock per thread, one counter for every other thread. A GPU has millions of threads, so that is out. Detectors such as iGUARD instead keep <b>shadow memory</b> that records, for each address, the last writer, its barrier interval and the readers. NVIDIA does not publish how racecheck works. Within a block, barriers give the order. Two accesses of different threads in one interval, one of them a write, are a race. When you press "Step", a block of four threads runs in a random order, and the detector checks every access against shadow memory. The "re-read" mode shows another approach, the one SuperCollider takes. It needs no shadow memory, but its result depends on the order.</p>
 <div class="row" style="margin:14px 0"><div id="dM"></div><div id="dP"></div></div>
 <div class="row" style="margin:0 0 14px"><button class="btn" id="dS"></button><button class="btn" id="dA"></button><button class="btn" id="dR"></button></div>
 <div class="dt">
@@ -215,9 +216,9 @@
     <div class="panel"><div class="lbl" id="dL"></div><div class="ev" id="dE"></div></div>
     <div class="panel" style="margin-top:16px">
       <h3 style="margin-top:0">Blind spots and false alarms</h3>
-      <p style="font-size:14.5px"><b>This run only.</b> A detector sees the paths and addresses the program took on this input. A race in a branch the input never reached is not found.</p>
-      <p style="font-size:14.5px"><b>Memory reuse.</b> An SM's shared memory goes to a new block, <code>cudaMalloc</code> hands out freed memory again. If the shadow is not reset, the detector links accesses of different owners and raises a false alarm.</p>
-      <p style="font-size:14.5px;margin:0"><b>Execution model.</b> A detector that assumes lockstep warps misses races inside a warp; one without scopes misses scope races; one that does not model asynchronous copies misses the third kind in the catalogue.</p>
+      <p style="font-size:14.5px">A detector sees only the current run, with the paths and addresses the program took on this input. A race in a branch the input never reached is not found.</p>
+      <p style="font-size:14.5px">Memory reuse causes false alarms. An SM's shared memory goes to a new block, and <code>cudaMalloc</code> hands out freed memory again. If shadow memory is not reset, the detector links accesses of different owners and raises a false alarm.</p>
+      <p style="font-size:14.5px;margin:0">The execution model decides what a detector can see. A detector that assumes lockstep warps misses races inside a warp, and one without scopes misses scope races. One that does not model asynchronous copies misses the third kind in the catalogue.</p>
     </div>
   </div>
   <div>
@@ -225,7 +226,7 @@
     <div class="panel cost" style="margin-top:16px">
       <div class="lbl">Cost of checking, as published: slowdown on 59 HeCBench programs, geometric mean, RTX 6000 Ada</div>
       <div class="bars" id="dB"></div>
-      <p class="cap">Figures reported in the SuperCollider paper (PLDI 2026), not measured in this course; programs that timed out are left out, so the true means are higher. iGUARD's own paper reports 5.1× on average, on its own benchmarks and GPU: slowdowns depend strongly on the programs measured. SuperCollider keeps no shadow: it reads the address again after a random delay, and if the value changed, another thread wrote it.</p>
+      <p class="cap">The figures are those reported in the SuperCollider paper (PLDI 2026) and were not measured in this course. Programs that timed out are left out, so the true means are higher. iGUARD's own paper reports 5.1× on average on its own benchmarks and GPU. Slowdowns depend strongly on the programs measured. SuperCollider keeps no shadow memory. It reads the address again after a random delay, and if the value changed, another thread wrote it.</p>
     </div>
   </div>
 </div>
@@ -235,20 +236,22 @@
 <section class="band alt" id="stat-sec">
 <div class="w">
 <h2 id="static">Static analysis: proving there is no race</h2>
-<p style="max-width:80ch">A static analysis does not run the program; it reasons about all threads and all launches at once. It errs in the opposite direction from a detector: when it says "no race", there is none under its assumptions, but it may raise an alarm where there is no race. Four techniques, each with a small lab. Verdicts come in four colours: <b style="color:var(--te)">proved</b>, <b style="color:var(--au)">proved under a stated assumption about the launch</b>, <b style="color:var(--cu)">counterexample</b>, <b style="color:var(--mut)">could not prove</b>.</p>
+<p style="max-width:80ch">A static analysis does not run the program. It reasons about all threads and all launches at once. It errs in the opposite direction from a detector. When it says "no race", there is none under its assumptions, but it may raise an alarm where there is no race. Four techniques follow, each with a small lab. Verdicts come in four colours: <b style="color:var(--te)">proved</b>, <b style="color:var(--au)">proved under a stated assumption about the launch</b>, <b style="color:var(--cu)">counterexample</b>, <b style="color:var(--mut)">could not prove</b>.</p>
 <div class="st4" id="sT"></div>
 <div class="stb" id="sB"></div>
-<h3 style="margin-top:30px">Summary, with one more technique</h3>
+<h3 style="margin-top:30px">Static techniques compared (plus protocols and symbolic execution)</h3>
 <div class="scroll"><table class="stack" id="sS"><thead><tr id="sSH"></tr></thead><tbody></tbody></table></div>
 </div>
 </section>
 
 <section class="band" id="tools-sec">
 <div class="w">
-<h2 id="tools">Tools</h2>
-<p style="max-width:80ch">Three families. Dynamic detectors check every access during a run and are at best complete for that run and input. Static verifiers prove race freedom for all launches but raise false alarms. The third family removes checks in front of a detector, which keeps its precision and lowers its cost.</p>
+<h2 id="tools">Further: research tools</h2>
+<p style="max-width:80ch">The tools fall into three families. Dynamic detectors check every access during a run and are at best complete for that run and input. Static verifiers prove race freedom for all launches but raise false alarms. The third family removes checks in front of a detector, which keeps its precision and lowers its cost.</p>
+<details class="reveal"><summary>Show the table of detectors and verifiers</summary>
 <div class="scroll"><table class="stack tt" id="tT"><thead><tr id="tTH"></tr></thead><tbody></tbody></table></div>
-<p class="cap">Costs are geometric-mean slowdowns on 59 HeCBench programs on an RTX 6000 Ada, as reported in the SuperCollider paper (PLDI 2026), not measured in this course; "—" means that paper gives no figure. Other papers report other figures on other programs: iGUARD's own paper, 5.1× on average; CURD's, 2.88× on 53 benchmarks.</p>
+<p class="cap">Costs are geometric-mean slowdowns on 59 HeCBench programs on an RTX 6000 Ada, from the same SuperCollider figures as the chart above. A "—" means the SuperCollider paper gives no figure. CURD's own paper reports 2.88× on 53 benchmarks.</p>
+</details>
 </div>
 </section>
 
@@ -257,7 +260,7 @@
   <div>
     <h2 id="live">Live: race your own GPU</h2>
     <div class="status" id="vSt" role="status">Checking for WebGPU…</div>
-    <p>Both experiments in WGSL, run by your browser. The counter: 1,048,576 invocations do <code>c[0] = c[0] + 1u</code>, then the same with <code>atomicAdd</code>. The reverse: workgroups of 256 reverse their slice through <code>var&lt;workgroup&gt;</code> memory, with and without <code>workgroupBarrier()</code>. WGSL defines no result for a race, so what you see depends on your GPU and driver; a run with no wrong elements does not prove the code correct.</p>
+    <p>Your browser runs both experiments in WGSL. In the counter, 1,048,576 invocations do <code>c[0] = c[0] + 1u</code>, and then the same with <code>atomicAdd</code>. In the reverse, workgroups of 256 reverse their slice through <code>var&lt;workgroup&gt;</code> memory, with and without <code>workgroupBarrier()</code>. WGSL defines no result for a race, so what you see depends on your GPU and driver. A run with no wrong elements does not prove the code correct.</p>
     <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
     <div class="prog"><i id="vPr"></i></div>
 <pre id="vK" data-lang="wgsl" data-label="races.wgsl">@group(0) @binding(0) var&lt;storage, read_write&gt; c: array&lt;u32&gt;;
@@ -289,11 +292,11 @@ fn reverse(@builtin(workgroup_id) wg: vec3u,
 <div class="pp" id="fP"></div>
 <div class="g2" style="margin-top:26px">
   <div>
-    <h3>Process</h3>
-    <p>Races do not show up on every run, so tests that only compare outputs are not enough. What works: run detectors in CI on small inputs, where a slowdown of a hundred times costs seconds; run a kernel twice and compare results bit for bit, since nondeterminism not explained by the order of floating-point sums is almost always a race; keep synchronisation checks on; verify building-block kernels statically.</p>
+    <h3>Testing for races in practice</h3>
+    <p>Races do not show up on every run, so tests that only compare outputs are not enough. Four practices work. Run detectors in CI on small inputs, where a slowdown of a hundred times costs seconds. Run a kernel twice and compare results bit for bit, since nondeterminism not explained by the order of floating-point sums is almost always a race. Keep synchronisation checks on, and verify building-block kernels statically.</p>
     <div class="co think"><div class="h">Think it through</div>
     <p>The recorded racecheck run reported the shared-memory reverse but not the counter in global memory. Which of the eight kinds in the catalogue would racecheck also miss, and what would you run instead for each?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>Racecheck checks shared memory within a launch. It misses lost updates and atomic-against-plain races in global memory (use a global-memory detector such as iGUARD, or a determinism test), scope races (iGUARD models scopes), races between streams and the host (an Nsight Systems timeline, or CUDA Graphs with explicit edges), and barriers in a branch, which are synccheck's job. A missing barrier in shared memory it catches, as the recorded run shows, provided the input reaches it. For a race inside a warp, check what your version of the tool says about independent thread scheduling, or remove the question with <code>__syncwarp()</code> and shuffles.</p></details>
+    <details class="reveal"><summary>One way to see it</summary><p>Racecheck checks shared memory within a launch. It misses lost updates and atomic-against-plain races in global memory (use a global-memory detector such as iGUARD, or a determinism test), scope races (iGUARD models scopes), races between streams and the host (an Nsight Systems timeline, or CUDA Graphs with explicit edges), and barriers in a branch, which are synccheck's job. A missing barrier in shared memory it catches, as the recorded run shows, provided the input reaches it. For a race inside a warp, check what your version of the tool says about independent thread scheduling, or remove the question with <code>__syncwarp()</code> and shuffles. An asynchronous copy that is not awaited needs a detector that models <code>cp.async</code> and <code>memcpy_async</code>; check what your racecheck version covers.</p></details>
     </div>
   </div>
   <div>
@@ -313,7 +316,7 @@ compute-sanitizer --tool initcheck ./app    # uninitialised reads</pre>
 <div class="g2">
   <div>
     <p>In Triton, TVM and Halide the programmer describes work on whole tiles, and the compiler decides what goes to shared memory and where the barriers go. A whole kind of race, the missing barrier, disappears with that. Atomics and stores from different programs to the same addresses remain the programmer's job.</p>
-    <p>A compiler can also make a dynamic detector cheaper without making it less precise. Many checks cannot find anything: a read of a buffer nobody writes, a store to a thread's own cell, a read after a barrier when nobody writes in that phase. Prove that at compile time, and the check can go. GRace (PPoPP 2011) did this for shared memory: a static analysis with a linear constraint solver proves some accesses race-free, and only the rest are instrumented. It assumed that the threads of a warp run in lockstep, which is no longer guaranteed since Volta. CURD (PLDI 2018) uses a simpler static test to choose a cheaper algorithm: for kernels that synchronise only with barriers it compares the read and write sets of each barrier interval instead of keeping vector clocks.</p>
+    <p>A compiler can also make a dynamic detector cheaper without making it less precise. Many checks cannot find anything: a read of a buffer nobody writes, a store to a thread's own cell, a read after a barrier when nobody writes in that phase. Prove that at compile time, and the check can go. GRace (PPoPP 2011) did this for shared memory. A static analysis with a linear constraint solver proves some accesses race-free, and only the rest are instrumented. It assumed that the threads of a warp run in lockstep, which is no longer guaranteed since Volta. CURD (PLDI 2018) uses a simpler static test to choose a cheaper algorithm. For kernels that synchronise only with barriers, it compares the read and write sets of each barrier interval instead of keeping vector clocks.</p>
     <div class="flow"><div><b>1. Compile time</b>a static analysis of the kernel labels each access: proved race-free, or checked</div><div><b>2. Instrumentation</b>only the checked accesses get detector code</div><div><b>3. Run</b>the detector sees fewer accesses and finds the same races, as long as the assumptions of the proofs hold</div></div>
   </div>
   <div class="panel">

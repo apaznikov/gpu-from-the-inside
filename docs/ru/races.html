@@ -13,12 +13,12 @@
 </head>
 <body>
 <a class="skip" href="#main">К содержанию</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class="on"></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../races.html" hreflang="en">EN</a> · RU</span></div></header>
-<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</a><a href="#order">Что упорядочивает обращения и почему гонка — неопределённое поведение</a><a href="#lost">Потерянные обновления: почему варп делает только хуже</a><a href="#recorded">Записано: счётчик с гонкой и разворот блока</a><a href="#detector">Как работает динамический детектор</a><a href="#static">Статический анализ: доказать, что гонки нет</a><a href="#tools">Инструменты</a><a href="#live">Вживую: гонка на вашей видеокарте</a><a href="#fight">Исключить гонки: приёмы, которые убирают целый вид</a><a href="#compiler">Компиляторы: барьеры, которые не пишешь, и проверки, которые не выполняешь</a></div></nav>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="Главы"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Разделяемая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class="on"></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../races.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><span class="mins">Около 45 мин</span><a href="#predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</a><a href="#order">Что упорядочивает обращения и почему гонка — неопределённое поведение</a><a href="#lost">Потерянные обновления: почему варп делает только хуже</a><a href="#recorded">Записано: счётчик с гонкой и разворот блока</a><a href="#detector">Как работает динамический детектор</a><a href="#static">Статический анализ: доказать, что гонки нет</a><a href="#tools">Дальше: исследовательские инструменты</a><a href="#live">Вживую: гонка на вашей видеокарте</a><a href="#fight">Исключить гонки: приёмы, которые убирают целый вид</a><a href="#compiler">Компиляторы: барьеры, которые не нужно писать, и проверки, которые можно не выполнять</a></div></nav>
 <main id="main">
 
 <style>
-.zt{margin-bottom:14px}.zt .btn{min-height:40px;font-size:14px}
+.zt{margin-bottom:14px}.zt .btn{min-height:44px;font-size:14px}
 .zg{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
 .cl{font:13.5px/1.75 "IBM Plex Mono",monospace;background:var(--code);border:1px solid var(--ln);border-radius:6px;padding:8px 0;overflow-x:auto}
 .cl div{padding:0 12px;white-space:pre;border-left:4px solid transparent}
@@ -40,7 +40,7 @@
 .dt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.6vw,30px);align-items:start}
 .ev{display:grid;gap:4px;max-height:420px;overflow-y:auto}
 .ev div{display:grid;grid-template-columns:5.8em minmax(0,1fr) auto;gap:8px;padding:5px 10px;border-radius:4px;font:13px "IBM Plex Mono",monospace;background:var(--s2);border:1px solid var(--ln)}
-.ev div.cur{outline:2px solid var(--ink)}.ev div.fut{opacity:.45}.ev div.bar{background:color-mix(in srgb,var(--te) 14%,var(--s2));border-color:var(--te)}
+.ev div.cur{outline:2px solid var(--ink)}.ev div.fut{color:var(--mut);border-style:dashed}.ev div.bar{background:color-mix(in srgb,var(--te) 14%,var(--s2));border-color:var(--te)}
 .ev div.race{background:color-mix(in srgb,var(--cu) 16%,var(--s2));border-color:var(--cu)}
 .ev em{font-style:normal;color:var(--cu);font-weight:600;font-family:var(--sans)}
 .sh{font:13.5px "IBM Plex Mono",monospace}.sh td,.sh th{padding:7px 6px}.sh tr.hit td{background:color-mix(in srgb,var(--cu) 12%,transparent)}
@@ -52,7 +52,7 @@
 .st4 button.on{background:var(--s2);box-shadow:inset 0 3px 0 var(--cu)}
 .stb{border:1px solid var(--ln);border-radius:0 0 6px 6px;background:var(--s2);padding:clamp(14px,2vw,22px)}
 .aw{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(16px,2.6vw,30px);align-items:start}
-.aw .cl{margin:10px 0}.aw .btn{min-height:40px;font-size:13.5px}.mono .btn{font-family:"IBM Plex Mono",monospace}
+.aw .cl{margin:10px 0}.aw .btn{min-height:44px;font-size:13.5px}.mono .btn{font-family:"IBM Plex Mono",monospace}
 .vd{font-size:15px;padding:12px 14px;border-radius:6px;margin-top:12px}
 .vd.ok{background:color-mix(in srgb,var(--te) 12%,var(--s2));border:1px solid var(--te)}.vd.bad{background:color-mix(in srgb,var(--cu) 12%,var(--s2));border:1px solid var(--cu)}.vd.test{background:color-mix(in srgb,var(--au) 12%,var(--s2));border:1px solid var(--au)}.vd.unk{background:var(--s1);border:1px dashed var(--mut)}
 .lim{margin-top:14px;font-size:14px;color:var(--mut);border-top:1px solid var(--ln);padding-top:10px}.lim b{color:var(--ink)}
@@ -63,7 +63,7 @@
 .sli{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px}.sli b{font-variant-numeric:tabular-nums;text-align:right}
 .ph{display:grid;gap:4px;font:13.5px/1.6 "IBM Plex Mono",monospace}
 .ph div{padding:4px 10px;border-radius:4px;border-left:5px solid var(--c);background:color-mix(in srgb,var(--c) 9%,var(--s2));white-space:pre;overflow-x:auto}
-.ph label{display:flex;align-items:center;gap:8px;padding:2px 10px;min-height:40px;color:var(--te);cursor:pointer}
+.ph label{display:flex;align-items:center;gap:8px;padding:2px 10px;min-height:44px;color:var(--te);cursor:pointer}
 .ph label input{width:20px;height:20px;accent-color:var(--te)}.ph label.off{color:var(--mut);text-decoration:line-through}
 .pv{display:grid;gap:8px;margin-top:6px}.pv div{padding:10px 12px;border-radius:6px;border:1px solid var(--ln);border-left:5px solid var(--c);font-size:14.5px}.pv b{display:block}
 .mrow{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-top:4px}
@@ -82,6 +82,7 @@
 @media(max-width:1000px){.st4{grid-template-columns:repeat(2,minmax(0,1fr))}.st4 button{border-radius:6px;border-bottom:1px solid var(--ln)}.stb{border-radius:6px;margin-top:8px}}
 @media(max-width:900px){.zg,.dt,.aw,.pp{grid-template-columns:minmax(0,1fr)}.zg .zc{order:2}.gl{grid-template-columns:repeat(2,minmax(0,1fr))}.tm{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.src{columns:1}}
+@media(pointer:coarse){.lk button{min-height:44px;align-items:center}}
 @media(max-width:560px){.gl{grid-template-columns:minmax(0,1fr)}.cells i{font-size:0}.tw2>div{grid-template-columns:minmax(0,1fr)}.ev div{grid-template-columns:5.8em minmax(0,1fr)}.ev div em{grid-column:1/-1}.cost .br{grid-template-columns:minmax(0,8em) minmax(0,1fr) minmax(0,4em)}}
 </style>
 
@@ -89,7 +90,7 @@
 <div class="w">
 <div class="eyebrow">Глава 13</div>
 <h1>Гонки данных на GPU: барьеры, атомарные операции и детектор гонок</h1>
-<p class="lead">Гонка данных — это два обращения к одному адресу из разных потоков, хотя бы одно из них запись, и ничто не упорядочивает их между собой. Определение то же, что на процессоре. На видеокарте у порядка свои источники: барьер блока, конец ядра, атомарные операции и барьеры памяти с областью видимости, события между потоками CUDA. Поэтому гонки бывают нескольких видов. Ниже восемь из них, у каждого свой код, временная диаграмма, исправление и инструменты, которые его ловят.</p>
+<p class="lead">Гонка данных — это два обращения к одному адресу из разных потоков, хотя бы одно из них запись, и ничто не упорядочивает их между собой. Определение то же, что на процессоре. На видеокарте обращения упорядочивают барьеры блока, границы ядер, атомарные операции и барьеры памяти с областью видимости и события между потоками команд (streams). Каждому виду недостающего порядка соответствует свой вид гонки. Виджет ниже показывает восемь из них, у каждого свой код, временная диаграмма, исправление и инструменты, которые его ловят.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="zt" id="zT"></div>
   <div class="zg">
@@ -106,7 +107,7 @@
       <div class="who" id="zY"></div>
     </div>
   </div>
-  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
 </div>
 </div>
 </header>
@@ -115,14 +116,14 @@
 <div class="w g2">
 <div>
 <h2 id="predict">Прежде чем читать дальше: миллион потоков прибавляют единицу</h2>
-<p>Самая маленькая программа с гонкой. Сетка из 4096 блоков по 256 потоков, всего 1 048 576 потоков, и каждый прибавляет 1 к одному и тому же целому в глобальной памяти обычным <code>+=</code>. Счётчик начинается с 0.</p>
+<p>Минимальная программа с гонкой запускает сетку из 4096 блоков по 256 потоков, всего 1 048 576 потоков, и каждый из них прибавляет 1 к одному и тому же целому в глобальной памяти обычным <code>+=</code>. Счётчик начинается с 0.</p>
 <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-6</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
 </span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }</span></code></pre></div>
-<p>Второе ядро делает то же через <code>atomicAdd</code>: чтение, сложение и запись становятся одной неделимой операцией в системе памяти.</p>
+<p>Второе ядро делает то же через <code>atomicAdd</code>, и тогда чтение, сложение и запись становятся одной неделимой операцией в системе памяти.</p>
 </div>
 <div class="co predict" id="p-count" data-right="c">
   <div class="h">Предскажите</div>
-  <p>Программе с гонкой ничего не обещано, поэтому итоговое значение не определено и меняется от запуска к запуску. Но на настоящей видеокарте оно где-то оказывается. В записанных прогонах <code>count_plain</code> счётчик закончил на:</p>
+  <p>Программе с гонкой ничего не обещано, поэтому итоговое значение не определено и меняется от запуска к запуску. Но на настоящей видеокарте какое-то значение всё же получается. В записанных прогонах <code>count_plain</code> счётчик остановился на:</p>
   <div class="opts">
     <button class="btn" data-o="a"><b>A</b>1 048 576 или очень близко: столкновения редки</button>
     <button class="btn" data-o="b"><b>B</b>около 32 768: каждый варп из 32 теряет все прибавления, кроме одного</button>
@@ -136,11 +137,11 @@
 
 <section class="band alt" id="order-sec">
 <div class="w">
-<h2 id="order">Что упорядочивает обращения и почему гонка — неопределённое поведение</h2>
+<h2 id="order">Что упорядочивает обращения и почему гонка — неопределённое поведение</h2>
 <div class="g2">
   <div>
-    <p>Модель памяти CUDA C++ и лежащая под ней модель PTX устроены как в C++: программа без гонок ведёт себя так, будто все её обращения шли в одном порядке; программе с гонкой не обещано ничего. Это не теоретическая оговорка. Компилятор вправе держать значение в регистре и больше его не читать, поэтому <code>while (flag == 0) {}</code> по обычной переменной может стать бесконечным циклом. Он вправе переставить запись данных и запись флага. «Безобидная» гонка, в которой все потоки пишут одно и то же значение, тоже не определена.</p>
-    <p>Главное отличие от процессора — <b>область видимости</b>. Она есть у атомарной операции и барьера памяти в CUDA: блок, кластер, видеокарта или вся система вместе с хостом. Синхронизация с областью «блок» ничего не упорядочивает между разными блоками. Модели такого рода называют heterogeneous-race-free. Гонка из-за слишком узкой области — отдельный вид, пятый в каталоге выше.</p>
+    <p>Модель памяти CUDA C++ и лежащая под ней модель PTX устроены как в C++. Программа без гонок, атомарные операции которой последовательно согласованы, ведёт себя так, будто все её обращения шли в одном порядке. Программе с гонкой не обещано ничего. Компилятор вправе держать значение в регистре и больше его не читать, поэтому <code>while (flag == 0) {}</code> по обычной переменной может стать бесконечным циклом. Он вправе переставить запись данных и запись флага. «Безобидная» гонка, в которой все потоки пишут одно и то же значение, тоже не определена.</p>
+    <p>Главное отличие от процессора — <b>область видимости</b>. Она есть у атомарной операции и барьера памяти в CUDA: блок, кластер, видеокарта или вся система вместе с хостом. Синхронизация с областью «блок» ничего не упорядочивает между разными блоками. Модели такого рода называют heterogeneous-race-free. Гонка из-за слишком узкой области образует отдельный вид, пятый в каталоге выше.</p>
   </div>
   <div class="scroll"><table class="mm stack">
     <thead><tr><th>Что упорядочивает</th><th>Между кем</th><th>Пример</th></tr></thead>
@@ -149,18 +150,18 @@
       <tr><td data-l="Что упорядочивает">Барьер варпа</td><td data-l="Между кем">потоки одного варпа</td><td data-l="Пример"><code>__syncwarp()</code>, операции <code>*_sync</code></td></tr>
       <tr><td data-l="Что упорядочивает">Атомарные операции и барьеры памяти</td><td data-l="Между кем">в пределах своей области</td><td data-l="Пример"><code>cuda::atomic_ref&lt;T, thread_scope_device&gt;</code>, <code>__threadfence()</code></td></tr>
       <tr><td data-l="Что упорядочивает">Синхронизация сетки</td><td data-l="Между кем">все блоки ядра</td><td data-l="Пример"><code>cooperative_groups::this_grid().sync()</code></td></tr>
-      <tr><td data-l="Что упорядочивает">Конец ядра</td><td data-l="Между кем">это ядро и следующие в том же потоке CUDA</td><td data-l="Пример">два ядра подряд в одном потоке CUDA</td></tr>
-      <tr><td data-l="Что упорядочивает">События потоков CUDA</td><td data-l="Между кем">операции разных потоков CUDA и хост</td><td data-l="Пример"><code>cudaStreamWaitEvent</code>, <code>cudaStreamSynchronize</code></td></tr>
+      <tr><td data-l="Что упорядочивает">Конец ядра</td><td data-l="Между кем">это ядро и следующие в том же потоке команд</td><td data-l="Пример">два ядра подряд в одном потоке команд</td></tr>
+      <tr><td data-l="Что упорядочивает">События потоков команд</td><td data-l="Между кем">операции разных потоков команд и хост</td><td data-l="Пример"><code>cudaStreamWaitEvent</code>, <code>cudaStreamSynchronize</code></td></tr>
     </tbody></table></div>
 </div>
 <div class="gl">
   <div><b>Барьерный интервал</b>код блока между двумя <code>__syncthreads()</code>. Обращения разных потоков в одном интервале друг с другом не упорядочены.</div>
   <div><b>Область видимости</b>атомарной операции или барьера памяти: блок, видеокарта или система. За пределами своей области они ничего не упорядочивают.</div>
   <div><b>Независимое планирование потоков</b>с Volta потоки варпа могут разойтись в любой точке, так что гонка возможна и внутри варпа (глава 2).</div>
-  <div><b>RAW, WAR, WAW</b>пары конфликтующих обращений: чтение после записи, запись после чтения, запись после записи. Так детекторы гонок называют опасности.</div>
+  <div><b>RAW, WAR, WAW</b>пары конфликтующих обращений: чтение после записи, запись после чтения, запись после записи. Этими сокращениями детекторы гонок обозначают конфликты (hazards).</div>
 </div>
 <div class="tm">
-  <div><b>Точность (soundness), в смысле детекторов</b>каждое сообщение — настоящая гонка, ложных тревог нет. Динамические детекторы обычно точны в этом смысле.</div>
+  <div><b>Точность (soundness), в смысле детекторов</b>каждое сообщение — настоящая гонка, ложных тревог нет. Динамические детекторы обычно точны в этом смысле.</div>
   <div><b>Полнота (completeness)</b>ни одна гонка не пропущена. Динамический детектор полон в лучшем случае для этого запуска и этого входа: путь, по которому программа не прошла, он не видит.</div>
   <div><b>Осторожно с терминами</b>в статьях о верификаторах «sound» означает обратное: «гонок не пропускаем», а ложные тревоги допустимы. Сравнивая инструменты, уточняйте, в каком смысле.</div>
 </div>
@@ -172,10 +173,10 @@
 <h2 id="lost">Потерянные обновления: почему варп делает только хуже</h2>
 <div class="g2">
   <div>
-    <p><code>count += 1</code> — это три операции: чтение, сложение, запись. Если два потока прочитали одно и то же значение, одно прибавление пропадает. С двумя потоками процессора это редкость. На видеокарте 32 потока варпа читают <b>одной инструкцией</b> и все получают одно и то же число, а потом все записывают одно и то же значение плюс один. Весь варп даёт одно прибавление вместо 32, и варпы чередуются друг с другом так же.</p>
-    <p>Модель справа запускает программу 300 раз со случайным порядком варпов и строит гистограмму итогового значения. Каждый варп делает три шага (чтение, сложение, запись), а планировщик выбирает, чей шаг следующий. Переключите на <code>atomicAdd</code>, и результат всегда точен; на «свой счётчик у потока» — и гонки нет, потому что нет общего адреса.</p>
+    <p><code>count += 1</code> — это три операции: чтение, сложение, запись. Если два потока прочитали одно и то же значение, одно прибавление пропадает. С двумя потоками процессора это редкость. На видеокарте 32 потока варпа читают <b>одной инструкцией</b> и все получают одно и то же число, а потом все записывают одно и то же значение плюс один. Варп даёт одно прибавление вместо 32, и варпы чередуются друг с другом так же.</p>
+    <p>Модель на панели запускает программу 300 раз со случайным порядком варпов и строит гистограмму итогового значения. Каждый варп делает три шага (чтение, сложение, запись), а планировщик выбирает, чей шаг следующий. Переключите на <code>atomicAdd</code>, и результат всегда точен. Переключите на «свой счётчик у потока», и гонки нет, потому что нет общего адреса.</p>
     <div class="panel sl" style="margin-top:14px">
-      <div><label class="lbl" for="lN"><span>Потоков</span><b id="lNv" class="num" style="color:var(--ink)"></b></label><input type="range" id="lN" min="32" max="2048" step="32" value="256"></div>
+      <div><label class="lbl" for="lN"><span>Потоков</span><b id="lNv" class="num" style="color:var(--ink)" aria-hidden="true"></b></label><input type="range" id="lN" min="32" max="2048" step="32" value="256"></div>
       <div id="lM"></div>
     </div>
   </div>
@@ -194,7 +195,7 @@
 <h2 id="recorded">Записано: счётчик с гонкой и разворот блока</h2>
 <div class="g2">
   <div>
-    <p>В программе два опыта. Первый — счётчик из предсказания, по пять раз каждым способом. Второй разворачивает каждый блок из 256 целых через общую память: каждый поток пишет свой элемент в <code>s[t]</code>, а затем читает <code>s[255 - t]</code>, элемент, записанный другим потоком. Без барьера в строке 11 поток может прочитать ячейку партнёра раньше, чем партнёр её записал. Поток <code>t</code> и поток <code>255 - t</code> всегда в разных варпах (варп <i>w</i> в паре с варпом 7 − <i>w</i>), так что ничто не держит их в ногу.</p>
+    <p>В программе два опыта. Первый — счётчик из вопроса выше, по пять раз каждым способом. Второй разворачивает каждый блок из 256 целых через разделяемую память. Каждый поток пишет свой элемент в <code>s[t]</code>, а затем читает <code>s[255 - t]</code>, элемент, записанный другим потоком. Без барьера в строке 11 поток может прочитать ячейку партнёра раньше, чем партнёр её записал. Поток <code>t</code> и поток <code>255 - t</code> всегда в разных варпах (варп <i>w</i> в паре с варпом 7 − <i>w</i>), поэтому ничто не держит их в ногу.</p>
     <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/13-races/races.cu#L5">programs/13-races/races.cu · 5-13</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_plain</span>(<span class="t">int</span>* c) { *c += <span class="n">1</span>; }
 </span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">count_atomic</span>(<span class="t">int</span>* c) { <span class="f">atomicAdd</span>(c, <span class="n">1</span>); }
 </span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">reverse</span>(<span class="t">int</span>* d, <span class="t">bool</span> barrier) {
@@ -204,7 +205,7 @@
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (barrier) <span class="f">__syncthreads</span>();
 </span><span class="ln" style="--i:2"><span class="in">  </span>d[<span class="v">blockIdx</span>.x * <span class="n">256</span> + t] = s[<span class="n">255</span> - t];
 </span><span class="ln" style="--i:0">}</span></code></pre></div>
-    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_races.tsv">сырая запись: 13-races_races.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> на NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_races.tsv">сырая запись: 13-races_races.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
 # clock_mhz	1545
@@ -254,9 +255,9 @@ with_barrier	4	0</code></pre></div>
 <h3>Детектор гонок на той же программе</h3>
 <div class="g2">
   <div>
-    <p><code>compute-sanitizer --tool racecheck</code> запустил тот же исполняемый файл. Он сообщил о развороте: запись в строке 10 и чтение в строке 12 одного общего массива без барьера между ними, с числом увиденных опасностей. Дойдя до своего предела, он перестал печатать и сказал об этом.</p>
-    <p>О счётчике он не сказал ничего. Racecheck следит <b>только за общей памятью</b>; счётчик живёт в глобальной, и его гонка прошла незамеченной, хотя она хуже из двух. Под инструментом программа к тому же шла медленнее и в другом порядке, поэтому числа в его логе отличаются от обычного прогона выше. Гонка осталась; изменился только её исход.</p>
-    <p>Вариант с барьером сообщений не дал: строка 11 разносит запись и чтение по разным барьерным интервалам.</p>
+    <p><code>compute-sanitizer --tool racecheck</code> запустил тот же исполняемый файл. Он сообщил о развороте, указав запись в строке 10 и чтение в строке 12 одного массива в разделяемой памяти без барьера между ними, и привёл число обнаруженных конфликтов. Дойдя до своего предела, он перестал печатать и сказал об этом.</p>
+    <p>О счётчике он не сказал ничего. Racecheck следит <b>только за разделяемой памятью</b>. Счётчик живёт в глобальной, поэтому его гонка прошла незамеченной, хотя из двух она хуже. Под инструментом программа к тому же шла медленнее и в другом порядке, поэтому числа в его логе отличаются от обычного прогона выше. Гонка осталась, изменился только её исход.</p>
+    <p>Вариант с барьером сообщений не дал, потому что строка 11 разносит запись и чтение по разным барьерным интервалам.</p>
   </div>
   <div><div class="run"><div class="rh"><span><span class="tag rec">записано</span> 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/13-races_racecheck.txt">сырая запись: 13-races_racecheck.txt</a></div><pre><code>========= COMPUTE-SANITIZER
 ========= Error: Race reported between Write access at reverse(int *, bool)+0xa0 in /w/programs/13-races/races.cu:10
@@ -314,7 +315,7 @@ with_barrier	4	0
 <section class="band" id="det-sec">
 <div class="w">
 <h2 id="detector">Как работает динамический детектор</h2>
-<p style="max-width:80ch">ThreadSanitizer на процессоре хранит у каждого потока векторные часы, по счётчику на каждый другой поток. У видеокарты потоков миллионы, так нельзя. Детекторы вроде iGUARD хранят вместо этого <b>теневую ячейку</b> на каждый адрес (как racecheck устроен внутри, не опубликовано): кто писал последним и в каком барьерном интервале, кто читал. Порядок внутри блока задают барьеры: два обращения разных потоков в одном интервале, одно из них запись, — гонка. Нажимайте «Шаг»: блок из четырёх потоков выполняется в случайном порядке, а детектор сверяет каждое обращение с тенью. Режим «перечитывание» показывает другой подход, тот, что у SuperCollider: без тени, но результат зависит от порядка.</p>
+<p style="max-width:80ch">ThreadSanitizer на процессоре хранит у каждого потока векторные часы, по счётчику на каждый другой поток. У видеокарты потоков миллионы, и так сделать нельзя. Детекторы вроде iGUARD вместо этого хранят <b>теневую память</b>, где для каждого адреса записано, кто писал последним, в каком барьерном интервале, и кто читал. Как устроен racecheck, NVIDIA не публикует. Порядок внутри блока задают барьеры. Два обращения разных потоков в одном интервале, если одно из них запись, образуют гонку. При нажатии «Шаг» блок из четырёх потоков выполняется в случайном порядке, а детектор сверяет каждое обращение с теневой памятью. Режим «перечитывание» показывает другой подход, которым пользуется SuperCollider. Теневая память ему не нужна, но результат зависит от порядка.</p>
 <div class="row" style="margin:14px 0"><div id="dM"></div><div id="dP"></div></div>
 <div class="row" style="margin:0 0 14px"><button class="btn" id="dS"></button><button class="btn" id="dA"></button><button class="btn" id="dR"></button></div>
 <div class="dt">
@@ -322,9 +323,9 @@ with_barrier	4	0
     <div class="panel"><div class="lbl" id="dL"></div><div class="ev" id="dE"></div></div>
     <div class="panel" style="margin-top:16px">
       <h3 style="margin-top:0">Слепые зоны и ложные тревоги</h3>
-      <p style="font-size:14.5px"><b>Только этот запуск.</b> Детектор видит пути и адреса, по которым программа прошла на этом входе. Гонка в ветке, до которой вход не довёл, не найдётся.</p>
-      <p style="font-size:14.5px"><b>Повторное использование памяти.</b> Общая память SM достаётся новому блоку, <code>cudaMalloc</code> снова отдаёт освобождённую память. Если тень не сбросить, детектор свяжет обращения разных владельцев и поднимет ложную тревогу.</p>
-      <p style="font-size:14.5px;margin:0"><b>Модель исполнения.</b> Детектор, считающий, что варп идёт шаг в шаг, пропустит гонки внутри варпа; без областей видимости — гонки областей; без модели асинхронных копий — третий вид из каталога.</p>
+      <p style="font-size:14.5px">Детектор видит только текущий запуск, с теми путями и адресами, по которым программа прошла на этом входе. Гонка в ветке, до которой вход не довёл, не найдётся.</p>
+      <p style="font-size:14.5px">Повторное использование памяти даёт ложные тревоги. Разделяемая память SM достаётся новому блоку, а <code>cudaMalloc</code> снова отдаёт освобождённую память. Если теневую память не сбросить, детектор свяжет обращения разных владельцев и поднимет ложную тревогу.</p>
+      <p style="font-size:14.5px;margin:0">Что детектор видит, зависит от его модели исполнения. Детектор, считающий, что варп идёт шаг в шаг, пропустит гонки внутри варпа, а детектор без областей видимости пропустит гонки областей. Детектор без модели асинхронного копирования не заметит третий вид из каталога.</p>
     </div>
   </div>
   <div>
@@ -332,7 +333,7 @@ with_barrier	4	0
     <div class="panel cost" style="margin-top:16px">
       <div class="lbl">Цена проверок по опубликованным данным: замедление на 59 программах HeCBench, среднее геометрическое, RTX 6000 Ada</div>
       <div class="bars" id="dB"></div>
-      <p class="cap">Числа из статьи SuperCollider (PLDI 2026), в этом курсе не измерялись; программы, не уложившиеся в лимит времени, исключены, так что настоящие средние выше. В собственной статье iGUARD сообщается о замедлении в среднем в 5,1 раза на других программах и другой видеокарте: замедление сильно зависит от того, что измеряли. SuperCollider не хранит тень: он перечитывает адрес после случайной задержки, и если значение изменилось, значит, писал другой поток.</p>
+      <p class="cap">Числа взяты из статьи SuperCollider (PLDI 2026), в этом курсе они не измерялись. Программы, не уложившиеся в лимит времени, исключены, так что настоящие средние выше. В собственной статье iGUARD сообщается о замедлении в среднем в 5,1 раза на других программах и другой видеокарте. Замедление сильно зависит от того, что измеряли. SuperCollider не хранит теневую память. Он перечитывает адрес после случайной задержки, и если значение изменилось, значит, писал другой поток.</p>
     </div>
   </div>
 </div>
@@ -342,20 +343,22 @@ with_barrier	4	0
 <section class="band alt" id="stat-sec">
 <div class="w">
 <h2 id="static">Статический анализ: доказать, что гонки нет</h2>
-<p style="max-width:80ch">Статический анализ не запускает программу, а рассуждает обо всех потоках и всех запусках сразу. Ошибается он в другую сторону, чем детектор: если он говорит «гонки нет», её нет при его допущениях, но он может поднять тревогу там, где гонки нет. Четыре приёма, у каждого маленькая лаборатория. Вердикты четырёх цветов: <b style="color:var(--te)">доказано</b>, <b style="color:var(--au)">доказано при явном допущении о запуске</b>, <b style="color:var(--cu)">контрпример</b>, <b style="color:var(--mut)">доказать не удалось</b>.</p>
+<p style="max-width:80ch">Статический анализ не запускает программу. Он рассуждает обо всех потоках и всех запусках сразу и ошибается в сторону, противоположную детектору. Если он говорит «гонки нет», её нет при его допущениях, но он может поднять тревогу там, где гонки нет. Ниже четыре приёма, у каждого своя маленькая лаборатория. Вердикты четырёх цветов: <b style="color:var(--te)">доказано</b>, <b style="color:var(--au)">доказано при явном допущении о запуске</b>, <b style="color:var(--cu)">контрпример</b>, <b style="color:var(--mut)">доказать не удалось</b>.</p>
 <div class="st4" id="sT"></div>
 <div class="stb" id="sB"></div>
-<h3 style="margin-top:30px">Сводка и ещё один приём</h3>
+<h3 style="margin-top:30px">Статические приёмы в сравнении (плюс протоколы и символьное исполнение)</h3>
 <div class="scroll"><table class="stack" id="sS"><thead><tr id="sSH"></tr></thead><tbody></tbody></table></div>
 </div>
 </section>
 
 <section class="band" id="tools-sec">
 <div class="w">
-<h2 id="tools">Инструменты</h2>
-<p style="max-width:80ch">Три семейства. Динамические детекторы проверяют каждое обращение во время запуска и полны в лучшем случае для этого запуска и входа. Статические верификаторы доказывают отсутствие гонок для всех запусков, но дают ложные тревоги. Третье семейство убирает проверки перед детектором: точность та же, цена ниже.</p>
+<h2 id="tools">Дальше: исследовательские инструменты</h2>
+<p style="max-width:80ch">Инструменты делятся на три семейства. Динамические детекторы проверяют каждое обращение во время запуска и полны в лучшем случае для этого запуска и входа. Статические верификаторы доказывают отсутствие гонок для всех запусков, но дают ложные тревоги. Третье семейство убирает проверки перед детектором, сохраняя его точность и снижая цену.</p>
+<details class="reveal"><summary>Показать таблицу детекторов и верификаторов</summary>
 <div class="scroll"><table class="stack tt" id="tT"><thead><tr id="tTH"></tr></thead><tbody></tbody></table></div>
-<p class="cap">Цена — среднее геометрическое замедление на 59 программах HeCBench на RTX 6000 Ada по данным статьи SuperCollider (PLDI 2026), в этом курсе не измерялась; «—» значит, что в этой статье числа нет. Другие статьи приводят другие числа на других программах: собственная статья iGUARD — в среднем 5,1 раза, статья CURD — 2,88 раза на 53 программах.</p>
+<p class="cap">Цена — среднее геометрическое замедление на 59 программах HeCBench на RTX 6000 Ada из тех же данных статьи SuperCollider, что и график выше. Прочерк «—» значит, что в этой статье числа нет. Собственная статья CURD сообщает о 2,88 раза на 53 программах.</p>
+</details>
 </div>
 </section>
 
@@ -364,7 +367,7 @@ with_barrier	4	0
   <div>
     <h2 id="live">Вживую: гонка на вашей видеокарте</h2>
     <div class="status" id="vSt" role="status">Проверяю, доступен ли WebGPU…</div>
-    <p>Оба опыта на WGSL, их запускает ваш браузер. Счётчик: 1 048 576 вызовов делают <code>c[0] = c[0] + 1u</code>, затем то же через <code>atomicAdd</code>. Разворот: рабочие группы по 256 разворачивают свой кусок через память <code>var&lt;workgroup&gt;</code>, с <code>workgroupBarrier()</code> и без. WGSL не определяет результат гонки, так что увиденное зависит от видеокарты и драйвера; прогон без неверных элементов не доказывает, что код верен.</p>
+    <p>Ваш браузер запускает оба опыта на WGSL. В счётчике 1 048 576 вызовов делают <code>c[0] = c[0] + 1u</code>, а затем то же через <code>atomicAdd</code>. В развороте рабочие группы по 256 разворачивают свою часть через память <code>var&lt;workgroup&gt;</code>, с <code>workgroupBarrier()</code> и без. WGSL не определяет результат гонки, поэтому увиденное зависит от видеокарты и драйвера. Прогон без неверных элементов не доказывает, что код верен.</p>
     <div class="row"><button class="btn pri" id="vRun" disabled></button></div>
     <div class="prog"><i id="vPr"></i></div>
 <div class="codebox"><div class="bar"><span>races.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="vK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; c: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
@@ -396,19 +399,19 @@ with_barrier	4	0
 <div class="pp" id="fP"></div>
 <div class="g2" style="margin-top:26px">
   <div>
-    <h3>Процесс</h3>
-    <p>Гонки проявляются не при каждом запуске, поэтому тестов, сравнивающих только результат, мало. Что работает: запускать детекторы в CI на маленьких входах, где замедление в сотню раз стоит секунды; прогонять ядро дважды и сравнивать результаты побитно, ведь недетерминизм, не объяснимый порядком сложения чисел с плавающей точкой, почти всегда гонка; держать проверки синхронизации включёнными; ядра-кирпичики проверять статически.</p>
+    <h3>Проверка на гонки на практике</h3>
+    <p>Гонки проявляются не при каждом запуске, поэтому тестов, сравнивающих только результат, мало. Помогают четыре приёма. Детекторы запускают в CI на маленьких входах, где замедление в сотню раз стоит секунды. Ядро прогоняют дважды и сравнивают результаты побитно, ведь недетерминизм, не объяснимый порядком сложения чисел с плавающей точкой, почти всегда означает гонку. Проверки синхронизации держат включёнными, а ядра-кирпичики проверяют статически.</p>
     <div class="co think"><div class="h">Подумайте</div>
-    <p>Записанный прогон racecheck сообщил о развороте в общей памяти, но не о счётчике в глобальной. Какие ещё из восьми видов каталога racecheck пропустит, и что запустить вместо него для каждого?</p>
-    <details class="reveal"><summary>Один из ответов</summary><p>Racecheck проверяет общую память в пределах запуска. Он пропустит потерянные обновления и гонку атомарной операции с обычным обращением в глобальной памяти (нужен детектор глобальной памяти вроде iGUARD или тест на детерминизм), гонки областей видимости (iGUARD моделирует области), гонки между потоками CUDA и хостом (трасса Nsight Systems или CUDA Graphs с явными рёбрами) и барьеры в ветке, которые проверяет synccheck. Пропущенный барьер в общей памяти он ловит, как показывает записанный прогон, если вход до него доводит. Для гонки внутри варпа проверьте, что ваша версия инструмента говорит о независимом планировании потоков, или снимите вопрос с помощью <code>__syncwarp()</code> и обменов (shuffle).</p></details>
+    <p>Записанный прогон racecheck сообщил о развороте в разделяемой памяти, но не о счётчике в глобальной. Какие ещё из восьми видов каталога racecheck пропустит, и что запустить вместо него для каждого?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Racecheck проверяет разделяемую память в пределах запуска. Он пропустит потерянные обновления и гонку атомарной операции с обычным обращением в глобальной памяти (нужен детектор глобальной памяти вроде iGUARD или тест на детерминизм), гонки областей видимости (iGUARD моделирует области), гонки между потоками команд и хостом (трасса Nsight Systems или CUDA Graphs с явными рёбрами) и барьеры в ветке, которые проверяет synccheck. Пропущенный барьер в разделяемой памяти он ловит, как показывает записанный прогон, если вход до него доводит. Для гонки внутри варпа проверьте, что ваша версия инструмента говорит о независимом планировании потоков, или снимите вопрос с помощью <code>__syncwarp()</code> и обменов (shuffle). Асинхронное копирование, которого не дождались, ловит только детектор, который моделирует <code>cp.async</code> и <code>memcpy_async</code>; проверьте, что из этого умеет ваша версия racecheck.</p></details>
     </div>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>compute-sanitizer, входит в CUDA Toolkit</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># общая память</span>
+<div class="codebox"><div class="bar"><span>compute-sanitizer, входит в CUDA Toolkit</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> racecheck ./app    <span class="c"># разделяемая память</span>
 </span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> synccheck ./app    <span class="c"># барьеры и маски</span>
 </span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> memcheck  ./app    <span class="c"># выход за границы</span>
 </span><span class="ln" style="--i:0">compute-sanitizer <span class="v">--tool</span> initcheck ./app    <span class="c"># чтение неинициализированной памяти</span></span></code></pre></div>
-    <p class="cap">Выход за границы — не гонка, но часто прячет её: запись мимо своего индекса попадает в ячейку другого потока.</p>
+    <p class="cap">Выход за границы — не гонка, но часто прячет её: запись мимо своего индекса попадает в ячейку другого потока.</p>
   </div>
 </div>
 </div>
@@ -416,11 +419,11 @@ with_barrier	4	0
 
 <section class="band alt" id="comp-sec">
 <div class="w">
-<h2 id="compiler">Компиляторы: барьеры, которые не пишешь, и проверки, которые не выполняешь</h2>
+<h2 id="compiler">Компиляторы: барьеры, которые не нужно писать, и проверки, которые можно не выполнять</h2>
 <div class="g2">
   <div>
-    <p>В Triton, TVM и Halide программист описывает работу над целыми тайлами, а компилятор решает, что положить в общую память и где поставить барьеры. Вместе с этим исчезает целый вид гонок — пропущенный барьер. Атомики и записи разных программ в одни адреса остаются заботой программиста.</p>
-    <p>Компилятор может и удешевить динамический детектор, не снижая его точности. Многие проверки заведомо ничего не найдут: чтение буфера, в который никто не пишет, запись в собственную ячейку потока, чтение после барьера, если в этой фазе никто не пишет. Докажите это при компиляции, и проверку можно убрать. GRace (PPoPP 2011) делал это для общей памяти: статический анализ с решателем линейных ограничений доказывает, что часть обращений не участвует в гонках, и инструментируются только остальные. Он считал, что потоки варпа идут шаг в шаг, а с Volta это больше не гарантировано. CURD (PLDI 2018) с помощью более простой статической проверки выбирает более дешёвый алгоритм: для ядер, которые синхронизируются только барьерами, он сравнивает множества чтений и записей каждого барьерного интервала вместо векторных часов.</p>
+    <p>В Triton, TVM и Halide программист описывает работу над целыми тайлами, а компилятор решает, что положить в разделяемую память и где поставить барьеры. Вместе с этим исчезает целый вид гонок, пропущенный барьер. Атомарные операции и записи разных программ в одни адреса остаются заботой программиста.</p>
+    <p>Компилятор может и удешевить динамический детектор, не снижая его точности. Многие проверки заведомо ничего не найдут: чтение буфера, в который никто не пишет, запись в собственную ячейку потока, чтение после барьера, если в этой фазе никто не пишет. Докажите это при компиляции, и проверку можно убрать. GRace (PPoPP 2011) делал это для разделяемой памяти. Статический анализ с решателем линейных ограничений доказывает, что часть обращений не участвует в гонках, и инструментируются только остальные. Он считал, что потоки варпа идут шаг в шаг, а с Volta это больше не гарантировано. CURD (PLDI 2018) с помощью более простой статической проверки выбирает более дешёвый алгоритм. Для ядер, которые синхронизируются только барьерами, он сравнивает множества чтений и записей каждого барьерного интервала вместо векторных часов.</p>
     <div class="flow"><div><b>1. Компиляция</b>статический анализ ядра помечает каждое обращение: доказано, что гонки нет, или проверяется</div><div><b>2. Инструментация</b>код детектора получают только проверяемые обращения</div><div><b>3. Запуск</b>детектор видит меньше обращений и находит те же гонки, пока выполняются допущения доказательств</div></div>
   </div>
   <div class="panel">
@@ -451,10 +454,11 @@ with_barrier	4	0
 </div>
 </section>
 
+<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-races">Упражнение 13 к этой главе →</a></p></div></div>
 </main>
-<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="backend.html"><span>Назад</span>GPU-бэкенд для своего компилятора</a><a class="nx" href="exercises.html"><span>Дальше</span>Упражнения</a></div></nav>
-<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://apaznikov.github.io/memory-safety-in-hardware/ru/">Безопасность памяти в аппаратуре</a> · <a href="https://apaznikov.github.io/#teaching">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти в аппаратуре"}};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<nav class="band pn-wrap" aria-label="Предыдущая и следующая страница"><div class="w pn"><a href="backend.html"><span>Назад</span>GPU-бэкенд для своего компилятора</a><a class="nx" href="exercises.html"><span>Дальше</span>Упражнения</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="fnav"><a href="exercises.html">Упражнения</a> · <a href="glossary.html">Словарь</a> · <a href="instructors.html">Преподавателям</a></p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/ru/">Безопасность памяти с аппаратными мандатами</a> · <a href="https://apaznikov.github.io/teaching/">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша видеокарта", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "на {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти с аппаратными мандатами"}, "notQuiteIs": "Не совсем: верный ответ — {0}.", "firstAnswer": "Ваш первый ответ, он и засчитан: {0}.", "gateNote": "Здесь виден ответ на {0}; сначала ответьте на него.", "gatePredict": "вопрос «Предскажите»", "showAnyway": "Показать всё равно", "navChapters": "Главы", "navPages": "Предыдущая и следующая страница", "contents": "Содержание", "storageBlocked": "Браузер запрещает сайту хранить данные: ответы проверяются, но прогресс сохранится, только пока страница открыта.", "exFor": "Упражнение {0} к этой главе →"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
 <script src="../data.js"></script>
 <script src="../js/common.js"></script>
 <script src="../js/races.js"></script>

@@ -12,7 +12,10 @@ const t = (k, ...a) => { let s = T[k] || k; a.forEach((v, i) => { s = s.replace(
 
 function seg(el, items, cur, on) {
   el.classList.add('seg');
+  /* a widget may rebuild its control while one of its buttons has focus: keep focus on the same position */
+  const had = el.contains(document.activeElement) ? document.activeElement.dataset.i : null;
   el.innerHTML = items.map((x, i) => `<button class="btn${i === cur ? ' on' : ''}" data-i="${i}" aria-pressed="${i === cur}">${x}</button>`).join('');
+  if (had !== null && had !== undefined) { const b = el.querySelector(`[data-i="${had}"]`); if (b) b.focus(); }
   el.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     [...el.children].forEach(c => { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', c === b); });
@@ -92,22 +95,63 @@ function rec(prog, table) {
 }
 function recMeta(prog) { const r = (window.REC || {})[prog]; return r ? r.meta : null; }
 
-/* Predictions: .predict blocks with data-right; answers kept in this browser for the exercises page */
+/* Predictions. A .predict block (data-right) records the reader's FIRST choice: later clicks show the
+   other explanations but never change what was recorded, so the exercises page's tally means something.
+   An element with data-gate="<predict id>" (a hero's recorded number, a listing that holds the answer)
+   stays hidden behind a one-line note until that Predict has an answer, or until the reader opens it
+   anyway. Answers live in localStorage; when storage is blocked they live in this page only. */
+const MEM = {};
+function pget(id) { try { const v = localStorage.getItem('gft.pred.' + id); if (v !== null) return v; } catch (e) {} return MEM[id] || null; }
+function pset(id, o) { MEM[id] = o; try { localStorage.setItem('gft.pred.' + id, o); } catch (e) {} }
+const answered = id => pget(id) !== null;
+function openGates(id) {
+  document.querySelectorAll(`[data-gate="${id}"]`).forEach(el => { el.hidden = false; if (el._note) { el._note.remove(); el._note = null; } });
+  document.dispatchEvent(new CustomEvent('predicted', {detail: id}));
+}
+function gates() {
+  document.querySelectorAll('[data-gate]').forEach(el => {
+    const id = el.dataset.gate, box = document.getElementById(id);
+    if (!box) { console.error('data-gate names no Predict:', id); return; }
+    if (answered(id)) return;
+    el.hidden = true;
+    const n = document.createElement('p'); n.className = 'gated';
+    n.innerHTML = `<span>${t('gateNote', `<a href="#${id}">${esc(t('gatePredict'))}</a>`)}</span> <button class="btn sm" type="button">${esc(t('showAnyway'))}</button>`;
+    n.querySelector('button').onclick = () => { el.hidden = false; n.remove(); el._note = null; };
+    el.before(n); el._note = n;
+  });
+}
 function predicts() {
   document.querySelectorAll('.predict').forEach(box => {
     const id = box.id, right = box.dataset.right, ans = box.querySelector('.ans');
-    const pick = (o, save) => {
+    if (ans) { ans.setAttribute('role', 'status'); ans.setAttribute('aria-live', 'polite'); }
+    const letter = o => (box.querySelector(`.opts .btn[data-o="${o}"] b`) || {}).textContent || o.toUpperCase();
+    const show = (o, first) => {
       box.querySelectorAll('.opts .btn').forEach(b => {
         b.classList.toggle('on', b.dataset.o === o);
         b.classList.toggle('right', b.dataset.o === right);
         b.classList.toggle('wrong', b.dataset.o === o && o !== right);
+        b.setAttribute('aria-pressed', b.dataset.o === o);
       });
-      if (ans) { ans.hidden = false; const v = ans.querySelector('.verdict'); if (v) v.textContent = o === right ? t('right') : t('notQuite'); }
-      if (save) try { localStorage.setItem('gft.pred.' + id, o); } catch (e) {}
+      if (ans) {
+        ans.hidden = false;
+        const v = ans.querySelector('.verdict');
+        if (v) v.textContent = first === right ? t('right') : t('notQuiteIs', letter(right));
+        let f = ans.querySelector('.first');
+        if (o !== first) {
+          if (!f) { f = document.createElement('p'); f.className = 'first'; ans.prepend(f); }
+          f.textContent = t('firstAnswer', letter(first));
+        } else if (f) f.remove();
+      }
     };
-    box.querySelector('.opts')?.addEventListener('click', e => { const b = e.target.closest('.btn'); if (b) pick(b.dataset.o, true); });
-    try { const o = localStorage.getItem('gft.pred.' + id); if (o) pick(o, false); } catch (e) {}
+    box.querySelector('.opts')?.addEventListener('click', e => {
+      const b = e.target.closest('.btn'); if (!b) return;
+      const had = pget(id);
+      if (had === null) { pset(id, b.dataset.o); openGates(id); }
+      show(b.dataset.o, had === null ? b.dataset.o : had);
+    });
+    const o = pget(id); if (o) show(o, o);
   });
+  gates();
 }
 
 function copies() {
@@ -169,8 +213,65 @@ function bars(el, items, max) {
   el.innerHTML = items.map(i => `<div class="br"><span>${i.label}</span><div class="t"><i class="${i.cls || ''}" style="width:${Math.max(.5, i.value / mx * 100).toFixed(1)}%"></i></div><span class="v">${i.text}</span></div>`).join('');
 }
 
-function store(key, val) { try { if (val === undefined) return JSON.parse(localStorage.getItem('gft.' + key)); localStorage.setItem('gft.' + key, JSON.stringify(val)); } catch (e) { return null; } }
+function pl(n, one, few, many) {
+  if (lang !== 'ru') return Math.abs(n) === 1 ? one : few;
+  if (!Number.isInteger(n)) return few;
+  const a = Math.abs(n) % 100, b = a % 10;
+  return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many;
+}
 
-window.G = {$, esc, nf, safe, RM, t, lang, seg, rec, recMeta, gpu, timeIt, pass, bars, store, hl};
-document.addEventListener('DOMContentLoaded', () => { safe(predicts); safe(copies); safe(autoHL); });
+/* Kept state (gft.<key> in localStorage). When the browser blocks storage the values live in this page
+   only, so a widget still counts what the reader did until the page is left; G.persist says which. */
+const SMEM = new Map();
+const persist = (() => { try { localStorage.setItem('gft.probe', '1'); localStorage.removeItem('gft.probe'); return true; } catch (e) { return false; } })();
+function store(key, val) {
+  if (val === undefined) {
+    try { const v = localStorage.getItem('gft.' + key); if (v !== null) return JSON.parse(v); } catch (e) {}
+    try { return SMEM.has(key) ? JSON.parse(SMEM.get(key)) : null; } catch (e) { return null; }
+  }
+  const s = JSON.stringify(val); SMEM.set(key, s);
+  try { localStorage.setItem('gft.' + key, s); } catch (e) {}
+}
+/* Remove kept state whose key (without "gft.") passes test, from storage and from the in-page copies. */
+function forget(test) {
+  try { Object.keys(localStorage).filter(k => k.startsWith('gft.') && test(k.slice(4))).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  [...SMEM.keys()].filter(test).forEach(k => SMEM.delete(k));
+  Object.keys(MEM).filter(id => test('pred.' + id)).forEach(id => delete MEM[id]);
+}
+/* Kept keys (without "gft.") that start with prefix, from storage and from the in-page copies. */
+function storedKeys(prefix) {
+  const out = new Set();
+  try { Object.keys(localStorage).forEach(k => { if (k.startsWith('gft.' + prefix)) out.add(k.slice(4)); }); } catch (e) {}
+  SMEM.forEach((v, k) => { if (k.startsWith(prefix)) out.add(k); });
+  Object.keys(MEM).forEach(id => { if (('pred.' + id).startsWith(prefix)) out.add('pred.' + id); });
+  return [...out].sort();
+}
+
+/* Sliders: screen readers announce aria-valuetext, so give each range input the value its label shows
+   (the last <b> of its <label for>), and keep that number out of the label's name. A widget that sets
+   its own aria-valuetext keeps it. */
+function rangeText(el) {
+  if (!el || el.type !== 'range' || !el.id) return;
+  const lab = document.querySelector(`label[for="${el.id}"]`), b = lab && [...lab.querySelectorAll('b')].pop();
+  if (!b) return;
+  b.setAttribute('aria-hidden', 'true');
+  const cur = el.getAttribute('aria-valuetext');
+  if (cur !== null && cur !== el._vt) return;
+  const v = b.textContent.trim(); if (v) { el.setAttribute('aria-valuetext', v); el._vt = v; }
+}
+function ranges() {
+  document.querySelectorAll('input[type=range]').forEach(rangeText);
+  document.addEventListener('input', e => rangeText(e.target));
+  document.addEventListener('change', e => rangeText(e.target));
+}
+
+/* The "On this page" row scrolls sideways when it does not fit: mark it so the CSS can fade its edge. */
+function tocFade() {
+  const w = document.querySelector('.toc .w'); if (!w) return;
+  const f = () => w.classList.toggle('more', w.scrollWidth > w.clientWidth + 1 && w.scrollLeft + w.clientWidth < w.scrollWidth - 1);
+  f(); w.addEventListener('scroll', f, {passive: true}); new ResizeObserver(f).observe(w);
+}
+
+window.G = {$, esc, nf, safe, RM, t, lang, seg, rec, recMeta, gpu, timeIt, pass, bars, store, persist, forget, storedKeys, hl, pl, answered, pget};
+document.addEventListener('DOMContentLoaded', () => { safe(predicts); safe(copies); safe(autoHL); safe(tocFade); safe(ranges); });
 }

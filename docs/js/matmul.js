@@ -1,56 +1,58 @@
 /* Chapter 6, Matrix multiply: tiling explorer, warp sector table, tile-size and
    register-tile calculators, recorded run with roofline, live WebGPU bench. */
 {
-const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang} = G;
+const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const PROG = '06-matmul_matmul';
 const PEAK = 13.4e3, BW = 616;   // vendor figures for the RTX 2080 Ti: GFLOP/s FP32, GB/s
 
 const S_ = RU ? {
-  kn: ['Наивное', 'Коалесцированное', 'Тайлы в общей памяти', 'Регистровые тайлы'],
-  step: 'Шаг', play: 'Проиграть', pause: 'Пауза', reset: 'Сброс',
-  kv: ['ГФЛОП/с', 'потоков в блоке', 'элементов C на поток', 'загрузок из глобальной памяти на FMA', 'чтений общей памяти на FMA', 'секторов на загрузку варпа, A · B'],
+  kn: ['Наивное', 'Коалесцированное', 'Тайлы в разделяемой памяти', 'Регистровые тайлы'],
+  step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на прогноз ниже',
+  kv: ['ГФЛОП/с', 'потоков в блоке', 'элементов C на поток', 'загрузок из глобальной памяти на FMA', 'чтений разделяемой памяти на FMA', 'секторов на загрузку варпа, A · B'],
   hT: [
-    (k, n) => `Поток считает один элемент C. На шаге k = ${k} из ${n} каждый поток сам читает одно число A и одно число B из глобальной памяти. Соседние потоки — соседние строки C: варп — столбик 16 × 2, и его загрузка A задевает 16 строк.`,
-    (k, n) => `Те же строки кода, i и j переставлены. Варп — полоска 2 × 16: два числа A на всех и 16 соседних чисел B. На шаге k = ${k} из ${n} — снова две загрузки из глобальной памяти на поток.`,
-    (k, n) => `Блок 32 × 32 копирует тайл A и тайл B (по числу на поток) в общую память, ждёт барьер и делает 32 умножения-сложения из неё. Сейчас k = ${k} из ${n}: каждое число из глобальной памяти служит 32 потокам.`,
-    (k, n) => `Блок 64 × 64, 256 потоков, k шагами по 16. Поток считает тайл 4 × 4: на каждом k он берёт 4 числа A и 4 числа B в регистры и делает 16 умножений-сложений. Сейчас k = ${k} из ${n}.`],
+    (k, n) => `Поток считает один элемент C. На шаге k = ${k} из ${n} каждый поток сам читает одно число A и одно число B из глобальной памяти. Соседние потоки берут соседние строки C, и варп образует столбик 16 × 2, а его загрузка A задевает 16 строк.`,
+    (k, n) => `Те же строки кода, только i и j переставлены. Варп образует полоску 2 × 16 и читает два числа A, общих для всех потоков, и 16 соседних чисел B. На шаге k = ${k} из ${n} каждый поток снова делает две загрузки из глобальной памяти.`,
+    (k, n) => `Блок 32 × 32 копирует тайл A и тайл B (по числу на поток) в разделяемую память, ждёт барьер и делает 32 умножения-сложения из неё. Сейчас k = ${k} из ${n}, и каждое число из глобальной памяти служит 32 потокам.`,
+    (k, n) => `Блок 64 × 64 из 256 потоков идёт по k шагами по 16. Каждый поток считает тайл 4 × 4. На каждом k он берёт 4 числа A и 4 числа B в регистры и делает 16 умножений-сложений. Сейчас k = ${k} из ${n}.`],
   axA: 'A: строки блока × k', axB: 'B: k × столбцы блока', axC: w => `C, угол ${w} × ${w}`, kAt: (k, n) => `k = ${k} из ${n}`,
   cK: ['Наивное', 'Коалесцированное'],
   cRows: [['загрузка <code class="num">A[r·n+k]</code>', 'загрузка <code class="num">B[k·n+c]</code>', 'запись <code class="num">C[r·n+c]</code>'],
     [['16 строк, по 2 потока на адрес', '2 соседних адреса', '16 строк × 2 столбца'], ['2 адреса, по 16 потоков на каждый', '16 соседних адресов', '2 строки × 16 столбцов']]],
-  cC: (a, b) => `За шаг k варп тянет ${a} секторов в наивном ядре и ${b} — в коалесцированном. C записывается один раз в конце, но в наивном ядре и эта запись разбросана.`,
+  cC: (a, b) => `За шаг k варп тянет ${a} ${pl(a, 'сектор', 'сектора', 'секторов')} в наивном ядре и ${b} — в коалесцированном. C записывается один раз в конце, но в наивном ядре и эта запись разбросана.`,
   bytes: 'Б',
-  tKV: ['потоков в блоке', 'общей памяти на блок', 'загрузок из глобальной памяти на FMA', 'трафик DRAM без кэшей, n = 2048', 'нижняя граница времени при 616 ГБ/с'],
-  tOk: (t) => `T = ${t} помещается: в блоке не больше 1024 потоков, а оба тайла помещаются в общую память блока. Трафик в T раз меньше, чем у наивного ядра.`,
-  tBadT: (t, n) => `T = ${t} не помещается: нужно ${n} потоков в блоке, а предел — 1024. Чтобы расти дальше, поток должен считать больше одного элемента C — это следующий раздел.`,
-  tBadS: (t) => `T = ${t}: тайлы не помещаются в общую память блока.`,
-  oKV: ['FMA на шаг k', 'чтений общей памяти на шаг k', 'чтений общей памяти на FMA', 'регистров под аккумуляторы', 'потоков на тайл 64 × 64'],
+  tKV: ['потоков в блоке', 'разделяемой памяти на блок', 'загрузок из глобальной памяти на FMA', 'трафик DRAM без кэшей, n = 2048', 'нижняя граница времени при 616 ГБ/с'],
+  tOk: (t) => `T = ${t} помещается. Потоков в блоке не больше 1024, и оба тайла помещаются в разделяемую память блока. Трафик в T раз меньше, чем у наивного ядра.`,
+  tBadT: (t, n) => `T = ${t} не помещается, потому что в блоке нужно ${nf(n)} ${pl(n, 'поток', 'потока', 'потоков')}, а предел — 1024. Чтобы расти дальше, поток должен считать больше одного элемента C. Об этом следующий раздел.`,
+  tBadS: (t) => `При T = ${t} тайлы не помещаются в разделяемую память блока.`,
+  oKV: ['FMA на шаг k', 'чтений разделяемой памяти на шаг k', 'чтений разделяемой памяти на FMA', 'регистров под аккумуляторы', 'потоков на тайл 64 × 64'],
   oA: 'A: столбец, TM чисел', oB: 'B: строка, TM чисел', oC: 'C: TM × TM аккумуляторов',
-  rL: 'ГФЛОП/с, n = 2048', names: {naive: 'наивное', coalesced: 'коалесцированное', smem_tiles: 'тайлы в общей памяти', register_tiles: 'регистровые тайлы', cublas: 'cuBLAS'},
+  rL: 'ГФЛОП/с, n = 2048', names: {naive: 'наивное', coalesced: 'коалесцированное', smem_tiles: 'тайлы в разделяемой памяти', register_tiles: 'регистровые тайлы', cublas: 'cuBLAS'},
   rKV: ['коалесцированное быстрее наивного', 'регистровые тайлы быстрее наивного', 'регистровые тайлы от cuBLAS', 'cuBLAS от паспортного пика FP32'],
-  rT: (c, pk) => `Строка проверки в записи: ${c}. Наибольшее отклонение от cuBLAS у всех ядер — ${pk}. cuBLAS выше паспортного пика: пик около 13,4 ТФЛОП/с посчитан для номинальной частоты разгона, а карта во время замера, видимо, работала на более высокой. Частоты во время замера в записи нет, так что насколько выше — сказать нельзя.`,
+  rT: link => `cuBLAS выше паспортного пика, рассчитанного на номинальную частоту Boost (см. ${link}).`, ch9: 'главу 9',
+  rE: (c, pk) => `Строка проверки в записи: ${c}. Наибольшее отклонение от cuBLAS у всех ядер — ${pk}.`,
   zero: 'ровно ноль', nonzero: v => v,
+  wc: {nb: '// соседние потоки: соседние строки', nc: '// соседние потоки: соседние столбцы', bt: 'тайл блока', ks: 'шаг по k', tt: 'тайл потока', acc: '// результаты этого потока, в регистрах', ta: '// тайл A -> разделяемая память', tb: '// тайл B -> разделяемая память'},
   fL: 'Roofline: скорость из записи против интенсивности, посчитанной по коду',
-  fX: 'FLOP на байт из DRAM (по коду, без кэшей)', fPk: 'пик FP32 ≈ 13,4 ТФЛОП/с', fBw: '616 ГБ/с', fCb: 'cuBLAS',
-  fT: 'Интенсивность посчитана по коду, как будто каждая загрузка идёт в DRAM. Точки наивных ядер выше крыши памяти — значит, часть повторных чтений обслужили L1 и L2, и их настоящая интенсивность правее. Регистровые тайлы правее излома: их ограничивает уже не DRAM, а то, как быстро ядро подаёт числа вычислителям.',
+  fX: 'ФЛОП на байт из DRAM (по коду, без кэшей)', fPk: 'пик FP32 ≈ 13,4 ТФЛОП/с', fBw: '616 ГБ/с', fCb: 'cuBLAS',
+  fT: (link, ridge, feed, got) => `Roofline (${link}) ограничивает ядро по его интенсивности. Левее точки излома, около ${ridge} ФЛОП на байт, где наклонная крыша пересекает пик FP32, предел задаёт DRAM. Здесь интенсивность посчитана по коду, как будто каждая загрузка идёт в DRAM. Точки наивных ядер лежат выше крыши памяти. Значит, часть повторных чтений обслужили L1 и L2, и настоящая интенсивность этих ядер правее. Регистровые тайлы стоят на 16 ФЛОП на байт, левее точки излома. При такой интенсивности DRAM могла бы питать около ${feed} ГФЛОП/с, а ядро даёт ${got}, поэтому ограничивает его не DRAM. Предел лежит внутри SM, где загрузки из разделяемой памяти и слоты выдачи питают FMA (см. раздел о регистровых тайлах).`, ch9s: 'глава 9',
   v: ['Наивное, по строкам', 'Наивное, по столбцам', 'Тайлы 16 × 16', 'Регистры 4 × 4', 'Регистры 8 × 8'],
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался:</b> ',
+  done: n => `<b>Готово.</b> Замер сделан на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   liveL: (n, N) => `Ваша видеокарта: ${n}, n = ${N}, ГФЛОП/с`, modelL: 'Для масштаба: запись CUDA на RTX 2080 Ti, ГФЛОП/с — не ваша видеокарта',
   ok: 'проверено', bad: 'ошибка в результате',
   bKV: ['ГФЛОП/с, лучшая версия', 'быстрее версии 1', 'проверка'],
-  bT: (b, x) => `Лучшая версия: ${b}. Порядок шагов обычно тот же, что в записи CUDA, но браузер добавляет свои проверки границ, а WGSL не даёт ни векторных загрузок из общей памяти, ни тензорных ядер.`,
+  bT: (b, x) => `Лучшая версия: ${b}. Порядок шагов обычно тот же, что в записи CUDA, но браузер добавляет свои проверки границ, а WGSL не даёт ни векторных загрузок из разделяемой памяти, ни тензорных ядер.`,
   allOk: 'все верны', someBad: 'есть ошибки',
 } : {
   kn: ['Naive', 'Coalesced', 'Shared-memory tiles', 'Register tiles'],
-  step: 'Step', play: 'Play', pause: 'Pause', reset: 'Reset',
+  step: 'Step', play: 'Play', pause: 'Pause', reset: 'Reset', wait: 'once you answer the Predict below',
   kv: ['GFLOP/s', 'threads per block', 'elements of C per thread', 'global loads per FMA', 'shared loads per FMA', 'sectors per warp load, A · B'],
   hT: [
     (k, n) => `A thread computes one element of C. At k = ${k} of ${n} every thread reads one number of A and one of B from global memory by itself. Neighbouring threads take neighbouring rows of C, so a warp is a 16 × 2 column, and its load of A touches 16 rows.`,
-    (k, n) => `The same lines with i and j swapped. A warp is a 2 × 16 strip: two numbers of A for all, 16 neighbouring numbers of B. At k = ${k} of ${n}, again two global loads per thread.`,
-    (k, n) => `A 32 × 32 block copies a tile of A and a tile of B (one number per thread) into shared memory, waits at the barrier and does 32 multiply-adds from there. Now k = ${k} of ${n}: every number fetched from global memory serves 32 threads.`,
-    (k, n) => `A 64 × 64 block, 256 threads, k in steps of 16. A thread computes a 4 × 4 patch: at each k it takes 4 numbers of A and 4 of B into registers and does 16 multiply-adds. Now k = ${k} of ${n}.`],
+    (k, n) => `These are the same lines with i and j swapped. A warp is a 2 × 16 strip that reads two numbers of A, shared by all its threads, and 16 neighbouring numbers of B. At k = ${k} of ${n} each thread again makes two global loads.`,
+    (k, n) => `A 32 × 32 block copies a tile of A and a tile of B (one number per thread) into shared memory, waits at the barrier and does 32 multiply-adds from there. Now k = ${k} of ${n}, and every number fetched from global memory serves 32 threads.`,
+    (k, n) => `A 64 × 64 block of 256 threads walks k in steps of 16. Each thread computes a 4 × 4 patch. At each k it takes 4 numbers of A and 4 of B into registers and does 16 multiply-adds. Now k = ${k} of ${n}.`],
   axA: 'A: block rows × k', axB: 'B: k × block columns', axC: w => `C, top-left ${w} × ${w}`, kAt: (k, n) => `k = ${k} of ${n}`,
   cK: ['Naive', 'Coalesced'],
   cRows: [['load <code class="num">A[r·n+k]</code>', 'load <code class="num">B[k·n+c]</code>', 'store <code class="num">C[r·n+c]</code>'],
@@ -58,21 +60,23 @@ const S_ = RU ? {
   cC: (a, b) => `Per step of k a warp pulls ${a} sectors in the naive kernel and ${b} in the coalesced one. C is stored once at the end, and in the naive kernel that store is scattered too.`,
   bytes: 'B',
   tKV: ['threads per block', 'shared memory per block', 'global loads per FMA', 'DRAM traffic without caches, n = 2048', 'time bound at 616 GB/s'],
-  tOk: t => `T = ${t} fits: at most 1024 threads per block, and the two tiles fit in the block's shared memory. Traffic is T times smaller than in the naive kernel.`,
-  tBadT: (t, n) => `T = ${t} does not fit: it needs ${n} threads per block, and the limit is 1024. To grow further, a thread must compute more than one element of C. That is the next section.`,
-  tBadS: t => `T = ${t}: the tiles do not fit in the block's shared memory.`,
+  tOk: t => `T = ${t} fits. The block has at most 1024 threads, and the two tiles fit in its shared memory. Traffic is T times smaller than in the naive kernel.`,
+  tBadT: (t, n) => `T = ${t} does not fit, because it needs ${n} threads per block and the limit is 1024. To grow further, a thread must compute more than one element of C, which the next section does.`,
+  tBadS: t => `At T = ${t} the tiles do not fit in the block's shared memory.`,
   oKV: ['FMAs per step of k', 'shared loads per step of k', 'shared loads per FMA', 'accumulator registers', 'threads per 64 × 64 tile'],
   oA: 'A: a column, TM numbers', oB: 'B: a row, TM numbers', oC: 'C: TM × TM accumulators',
   rL: 'GFLOP/s, n = 2048', names: {naive: 'naive', coalesced: 'coalesced', smem_tiles: 'shared tiles', register_tiles: 'register tiles', cublas: 'cuBLAS'},
   rKV: ['coalesced over naive', 'register tiles over naive', 'register tiles of cuBLAS', 'cuBLAS of the documented FP32 peak'],
-  rT: (c, pk) => `The record's check line: ${c}. The largest difference from cuBLAS, for every kernel: ${pk}. cuBLAS is above the documented peak: the peak of about 13.4 TFLOP/s is computed for the rated boost clock, and the card evidently ran faster during the run. The record does not include the clock during the run, so by how much cannot be said.`,
+  rT: link => `cuBLAS is above the documented peak, which assumes the rated boost clock (see ${link}).`, ch9: 'chapter 9',
+  rE: (c, pk) => `The record's check line: ${c}. The largest difference from cuBLAS, for every kernel: ${pk}.`,
   zero: 'exactly zero', nonzero: v => v,
+  wc: {nb: '// neighbouring threads: neighbouring rows', nc: '// neighbouring threads: neighbouring columns', bt: 'block tile', ks: 'k step', tt: 'thread tile', acc: "// this thread's results, in registers", ta: '// tile of A -> shared', tb: '// tile of B -> shared'},
   fL: 'Roofline: recorded speed against intensity counted from the code',
   fX: 'FLOP per DRAM byte (from the code, no caches)', fPk: 'FP32 peak ≈ 13.4 TFLOP/s', fBw: '616 GB/s', fCb: 'cuBLAS',
-  fT: 'Intensity is counted from the code as if every load went to DRAM. The naive kernels sit above the memory roof, so L1 and L2 served part of the repeated reads and their real intensity lies further right. The register tiles are right of the ridge: DRAM no longer limits them; how fast the kernel feeds the arithmetic units does.',
+  fT: (link, ridge, feed, got) => `A roofline (${link}) bounds a kernel by its intensity. Left of the ridge point, at about ${ridge} FLOP per byte, where 616 GB/s × intensity meets the FP32 peak, DRAM sets the limit. Here intensity is counted from the code as if every load went to DRAM. The naive kernels sit above the memory roof, so L1 and L2 served part of the repeated reads and their real intensity lies further right. The register tiles sit at 16 FLOP per byte, left of the ridge. At that intensity DRAM could still feed about ${feed} GFLOP/s, and the kernel reaches ${got}, so DRAM is not what limits it. The limit lies inside the SM, where shared-memory loads and issue slots feed the FMAs (see the register-tile section).`, ch9s: 'chapter 9',
   v: ['Naive, by rows', 'Naive, by columns', 'Tiles 16 × 16', 'Registers 4 × 4', 'Registers 8 × 8'],
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The measurement stopped:</b> ',
+  done: n => `<b>Done.</b> Measured on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   liveL: (n, N) => `Your GPU: ${n}, n = ${N}, GFLOP/s`, modelL: 'For scale: the CUDA record on an RTX 2080 Ti, GFLOP/s, not your GPU',
   ok: 'checked', bad: 'wrong result',
   bKV: ['GFLOP/s, best version', 'faster than version 1', 'check'],
@@ -133,7 +137,9 @@ function drawHero() {
 }
 function drawHeroKV() {
   const k = KS[H.i], r = recOf(k.rec);
-  const items = [[r ? nf(r.gflops) : '—', `<span class="tag rec">${G.t('recorded')}</span> ${S_.kv[0]}`],
+  /* the recorded speed answers the Predict below, so it waits for that answer */
+  const shown = G.answered('p-swap');
+  const items = [[r && shown ? nf(r.gflops) : '—', `<span class="tag rec">${G.t('recorded')}</span> ${S_.kv[0]}${shown ? '' : ', ' + S_.wait}`],
     [nf(k.thr), S_.kv[1]], [nf(k.ept), S_.kv[2]], [frac(k.gl), S_.kv[3]], [frac(k.sh), S_.kv[4]], [k.sec, S_.kv[5]]];
   $('hKV').innerHTML = items.map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
 }
@@ -152,6 +158,7 @@ $('hP').addEventListener('click', () => {
 });
 seg($('hK'), S_.kn, 0, i => { hStop(); H.i = i; H.s = 0; drawHeroKV(); drawHero(); });
 safe(drawHeroKV);
+document.addEventListener('predicted', e => { if (e.detail === 'p-swap') safe(drawHeroKV); });
 new ResizeObserver(() => safe(drawHero)).observe($('hF'));
 
 /* ---------- predict answers ---------- */
@@ -161,7 +168,7 @@ safe(() => {
   $('pKV').innerHTML = [[nf(n.ms, 1) + (RU ? ' мс' : ' ms'), S_.names.naive], [nf(c.ms, 1) + (RU ? ' мс' : ' ms'), S_.names.coalesced], ['×' + nf(n.ms / c.ms, 1), RU ? 'разница' : 'ratio']].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   $('pS1').textContent = RU ? `В записи коалесцированное ядро быстрее в ${nf(n.ms / c.ms, 1)} раза.` : `In the record the coalesced kernel is ${nf(n.ms / c.ms, 1)} times faster.`;
   const mx = Math.max(...recRows().map(r => r.max_err));
-  $('pS2').textContent = mx === 0 ? (RU ? 'В записи max_err равен нулю у всех пяти строк.' : 'In the record max_err is zero in all five rows.') : (RU ? `В записи наибольшее max_err — ${mx.toExponential(2)}.` : `In the record the largest max_err is ${mx.toExponential(2)}.`);
+  $('pS2').textContent = mx === 0 ? (RU ? 'В записи max_err против cuBLAS равен нулю у всех пяти строк, поэтому и четыре ядра совпадают друг с другом.' : 'In the record max_err against cuBLAS is zero in all five rows, so the four kernels also agree with each other.') : (RU ? `В записи наибольшее max_err — ${mx.toExponential(2)}.` : `In the record the largest max_err is ${mx.toExponential(2)}.`);
 });
 
 /* ---------- warp sector table ---------- */
@@ -178,10 +185,10 @@ const TS = [4, 8, 16, 32, 64];
 function drawTile() {
   const T = TS[+$('tT').value], meta = recMeta(PROG) || {}, lim = +meta.smem_per_block || 49152;
   const thr = T * T, sm = 2 * T * T * 4, traffic = 2 * N ** 3 * 4 / T;
-  $('tTv').textContent = T + ' × ' + T;
+  $('tTv').textContent = T + ' × ' + T; $('tT').setAttribute('aria-valuetext', T + ' × ' + T);
   $('tKV').innerHTML = [[nf(thr), S_.tKV[0], thr > 1024], [nf(sm / 1024, sm < 1024 ? 1 : 0) + (RU ? ' КиБ' : ' KiB'), S_.tKV[1] + ` (≤ ${nf(lim / 1024)} ${RU ? 'КиБ' : 'KiB'})`, sm > lim], ['1/' + nf(T / 2), S_.tKV[2]], [nf(traffic / 1e9, 1) + (RU ? ' ГБ' : ' GB'), S_.tKV[3]], [nf(traffic / BW / 1e6, 1) + (RU ? ' мс' : ' ms'), S_.tKV[4]]]
     .map(a => `<div><b class="${a[2] ? 'bad' : ''}">${a[0]}</b>${a[1]}</div>`).join('');
-  $('tC').textContent = thr > 1024 ? S_.tBadT(T, nf(thr)) : sm > lim ? S_.tBadS(T) : S_.tOk(T);
+  $('tC').textContent = thr > 1024 ? S_.tBadT(T, thr) : sm > lim ? S_.tBadS(T) : S_.tOk(T);
 }
 $('tT').addEventListener('input', drawTile);
 safe(drawTile);
@@ -190,7 +197,7 @@ safe(drawTile);
 const TMS = [1, 2, 4, 8];
 function drawOuter() {
   const TM = TMS[+$('oT').value], svg = $('oG'), W = svg.clientWidth, Hh = svg.clientHeight; if (!W || !Hh) return;
-  $('oTv').textContent = TM + ' × ' + TM;
+  $('oTv').textContent = TM + ' × ' + TM; $('oT').setAttribute('aria-valuetext', TM + ' × ' + TM);
   const cs = Math.min(34, (Math.min(W, Hh) - 70) / (TM + 1.6)), gx = (W - (TM + 1.4) * cs) / 2, gy = 34;
   let g = '';
   const cx = gx + 1.4 * cs, cy = gy + 1.4 * cs;
@@ -215,7 +222,8 @@ safe(() => {
   $('rL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.rL} · ${esc(meta.device)}`;
   const g = k => recOf(k).gflops, mx = Math.max(...r.map(p => p.max_err));
   $('rKV').innerHTML = [['×' + nf(g('coalesced') / g('naive'), 1), S_.rKV[0]], ['×' + nf(g('register_tiles') / g('naive'), 0), S_.rKV[1]], [nf(g('register_tiles') / g('cublas') * 100) + '%', S_.rKV[2]], [nf(g('cublas') / PEAK * 100) + '%', S_.rKV[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-  $('rT').textContent = S_.rT(meta.check || '—', mx === 0 ? S_.zero : mx.toExponential(2));
+  $('rT').innerHTML = S_.rT(`<a href="profiling.html#roofline">${S_.ch9}</a>`);
+  $('rE').textContent = S_.rE(meta.check || '—', mx === 0 ? S_.zero : mx.toExponential(2));
 });
 function drawRoof() {
   const s = $('rG'), W = s.clientWidth, Hh = s.clientHeight, r = recRows(); if (!W || !Hh || !r.length) return;
@@ -223,7 +231,9 @@ function drawRoof() {
   const x0 = Math.log2(1 / 16), x1 = Math.log2(64), y0 = 1, y1 = Math.log10(30000);
   const X = v => ml + (Math.log2(v) - x0) / (x1 - x0) * pw, Y = v => mt + ph - (Math.log10(v) - y0) / (y1 - y0) * ph;
   let g = '';
-  [1 / 16, .25, 1, 4, 16, 64].forEach(v => { g += `<line x1="${X(v)}" x2="${X(v)}" y1="${mt}" y2="${mt + ph}" stroke="var(--ln)"/><text class="ax" x="${X(v)}" y="${mt + ph + 16}" text-anchor="${v === 1 / 16 ? 'start' : 'middle'}">${v < 1 ? '1/' + 1 / v : v}</text>`; });
+  // narrow: 1/16 (start-anchored) would run into 1/4, so 1/4 keeps its grid line but loses its label
+  const thin = (X(.25) - X(1 / 16)) < 56;
+  [1 / 16, .25, 1, 4, 16, 64].forEach(v => { g += `<line x1="${X(v)}" x2="${X(v)}" y1="${mt}" y2="${mt + ph}" stroke="var(--ln)"/>` + (thin && v === .25 ? '' : `<text class="ax" x="${X(v)}" y="${mt + ph + 16}" text-anchor="${v === 1 / 16 ? 'start' : 'middle'}">${v < 1 ? '1/' + 1 / v : v}</text>`); });
   [10, 100, 1000, 10000].forEach(v => { g += `<line x1="${ml}" x2="${ml + pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${v >= 1000 ? nf(v / 1000) + (RU ? ' Т' : 'T') : v}</text>`; });
   const pts = []; for (let k = 0; k <= 80; k++) { const v = 2 ** (x0 + (x1 - x0) * k / 80); pts.push(X(v).toFixed(1) + ',' + Y(Math.min(PEAK, v * BW)).toFixed(1)); }
   g += `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--au)" stroke-width="2.5" stroke-dasharray="7 4"/>`;
@@ -237,7 +247,7 @@ function drawRoof() {
     // a label that would run past the right edge goes to the left of its point
     const nm = S_.names[k.rec], fits = X(k.ai) + 12 + nm.length * 7.4 <= W - 2, left = i === 0 || !fits;
     const dx = i === 1 ? 14 : left ? -14 : 12, dy = 4;
-    g += `<circle cx="${X(k.ai) + (i < 2 ? (i ? 4 : -4) : 0)}" cy="${Y(p.gflops)}" r="6" fill="var(--cu)" stroke="var(--s2)" stroke-width="2"><title>${esc(nm)}: ${nf(p.gflops)} GFLOP/s</title></circle><text class="lb" x="${X(k.ai) + dx}" y="${Y(p.gflops) + dy}" text-anchor="${left ? 'end' : 'start'}" style="font-size:13px">${esc(nm)}</text>`;
+    g += `<circle cx="${X(k.ai) + (i < 2 ? (i ? 4 : -4) : 0)}" cy="${Y(p.gflops)}" r="6" fill="var(--cu)" stroke="var(--s2)" stroke-width="2"><title>${esc(nm)}: ${nf(p.gflops)} ${RU ? 'ГФЛОП/с' : 'GFLOP/s'}</title></circle><text class="lb" x="${X(k.ai) + dx}" y="${Y(p.gflops) + dy}" text-anchor="${left ? 'end' : 'start'}" style="font-size:13px">${esc(nm)}</text>`;
   });
   // the axis title breaks before its parenthesis when the chart is narrow
   const fx = S_.fX, br = fx.indexOf(' ('), two = br > 0 && fx.length * 7.4 > W - 8;
@@ -245,7 +255,11 @@ function drawRoof() {
     : `<text x="${ml + pw / 2}" y="${Hh - 6}" text-anchor="middle" style="font-size:13px;fill:var(--mut)">${esc(fx)}</text>`;
   s.innerHTML = g;
 }
-safe(() => { $('fL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> <span class="tag mod">${G.t('model')}</span> ${S_.fL}`; $('fT').textContent = S_.fT; });
+safe(() => {
+  $('fL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> <span class="tag mod">${G.t('model')}</span> ${S_.fL}`;
+  const rt = recOf('register_tiles');
+  $('fT').innerHTML = S_.fT(`<a href="profiling.html#roofline">${S_.ch9s}</a>`, nf(PEAK / BW, 1), nf(16 * BW), rt ? nf(rt.gflops) : '—');
+});
 new ResizeObserver(() => safe(drawRoof)).observe($('rF'));
 
 /* ---------- live bench ---------- */
@@ -258,8 +272,8 @@ const HDR = `struct P { n: u32, p1: u32, p2: u32, p3: u32 }
 const naive = rows => `${HDR}
 @compute @workgroup_size(16, 16)
 fn main(@builtin(global_invocation_id) g: vec3u) {
-  let r = ${rows ? 'g.x;   // neighbouring threads: neighbouring rows' : 'g.y;'}
-  let c = ${rows ? 'g.y;' : 'g.x;   // neighbouring threads: neighbouring columns'}
+  let r = ${rows ? 'g.x;   ' + S_.wc.nb : 'g.y;'}
+  let c = ${rows ? 'g.y;' : 'g.x;   ' + S_.wc.nc}
   var acc = 0.0;
   for (var k = 0u; k < p.n; k++) {
     acc = fma(A[r * p.n + k], B[k * p.n + c], acc);
@@ -269,7 +283,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
 function tmpl(BM, BN, BK, TM, TN) {
   const WX = BN / TN, WY = BM / TM;
   return `${HDR}
-// block tile ${BM} x ${BN}, k step ${BK}, thread tile ${TM} x ${TN}
+// ${S_.wc.bt} ${BM} x ${BN}, ${S_.wc.ks} ${BK}, ${S_.wc.tt} ${TM} x ${TN}
 var<workgroup> As: array<f32, ${BM * BK}>;      // As[m * ${BK} + k]
 var<workgroup> Bs: array<f32, ${BK * BN}>;      // Bs[k * ${BN} + c]
 
@@ -279,14 +293,14 @@ fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3
   let tr = t / ${WX}u;
   let bm = wg.y * ${BM}u;
   let bn = wg.x * ${BN}u;
-  var acc: array<f32, ${TM * TN}>;             // this thread's results, in registers
+  var acc: array<f32, ${TM * TN}>;             ${S_.wc.acc}
   var ra: array<f32, ${TM}>;
   var rb: array<f32, ${TN}>;
   for (var k0 = 0u; k0 < p.n; k0 += ${BK}u) {
-    for (var i = t; i < ${BM * BK}u; i += 256u) {     // tile of A -> shared
+    for (var i = t; i < ${BM * BK}u; i += 256u) {     ${S_.wc.ta}
       As[i] = A[(bm + i / ${BK}u) * p.n + k0 + i % ${BK}u];
     }
-    for (var i = t; i < ${BK * BN}u; i += 256u) {     // tile of B -> shared
+    for (var i = t; i < ${BK * BN}u; i += 256u) {     ${S_.wc.tb}
       Bs[i] = B[(k0 + i / ${BN}u) * p.n + bn + i % ${BN}u];
     }
     workgroupBarrier();

@@ -1,80 +1,82 @@
 /* Chapter 5, Reduction in seven steps: block tree simulator, work model, occupancy calculator,
    recorded step-by-step chart against the copy ceiling, and the live reduction bench. */
 {
-const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, bars, store, lang} = G;
+const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
   tabs: ['1. Чередование', '2. Без расхождения', '3. Последовательно', '4. Сложить при загрузке', '5. Последний варп', '6. Развёрнутый цикл', '7. Много чисел на поток', '8. Shuffle'],
   load1: 'загрузка', load2: 'загрузка', lvl: 'уровень', loop: 'цикл', shfl: 'shuffle', store: 'запись', fin: 'итог',
-  n1: 'одно число на поток', n2: 'два числа на поток, сразу сложить', nLoop: x => `каждый поток складывает около ${x} чисел в регистре`,
+  n1: 'одно число на поток', n2: 'два числа на поток, сразу сложить', nLoop: x => `каждый поток складывает около ${nf(x)} ${pl(x, 'числа', 'чисел', 'чисел')} в регистре`,
   nTail: 'варп 0, __syncwarp', nShfl: '5 shuffle в каждом варпе', nStore: 'поток 0 каждого варпа пишет w[]', nFin: 'варп 0: 5 shuffle по 8 суммам',
-  warps: n => `${n} ${n === 1 ? 'варп' : n < 5 ? 'варпа' : 'варпов'}`, conf: c => `, конфликт ×${c}`, warp: 'варп',
-  kv: ['барьеров на блок', 'варп-шагов на блок', 'чисел на блок', 'блоков на весь массив'],
-  t: ['Уровень k: складывают потоки, чей номер делится на 2k. Они разбросаны по всем варпам, поэтому первые пять уровней работают все 8 варпов, хотя полезна в лучшем случае половина потоков. И дорогая операция % в условии.',
-      'Теперь работают потоки с младшими номерами, и лишние варпы целиком спят. Но поток t трогает элемент 2k·t: соседние потоки отстоят на 2k слов, и в общей памяти появляются конфликты банков (глава 4).',
-      'Складываем половинки: поток t прибавляет элемент t + k. Соседние потоки — соседние адреса, конфликтов нет, работают младшие варпы. Но уже на первом уровне половина блока простаивает.',
-      'Каждый поток сразу читает два числа и складывает их. Дерево то же, но покрывает вдвое больше данных: блоков вдвое меньше.',
-      'Когда остаётся 32 потока и меньше, все они в варпе 0. Внутри варпа барьер блока не нужен: последние шесть уровней идут с __syncwarp(), и складывают все 32 дорожки, даже ненужные — пропуск стоил бы ветвления.',
-      'Та же картина, что у шага 5: развёртка убирает счётчик цикла и переходы, а не уровни дерева. Компилятор может развернуть цикл, потому что размер блока известен при компиляции.',
-      'Сетка фиксирована и подобрана под видеокарту, а не под данные. Каждый поток идёт по массиву с шагом во всю сетку и копит сумму в регистре. Дерево остаётся только в самом конце, и его цена почти не видна.',
-      'Цикл тот же, а вместо дерева в общей памяти — 5 shuffle в каждом варпе, запись восьми сумм и ещё 5 shuffle в варпе 0. Один барьер на блок.'],
-  aA: (k, x, d2) => `Больше всего дал шаг ${k}: ×${x}. ` + (d2 < 1 ? `А шаг 2 сделал ядро медленнее (×${nf(d2, 2)}): убрав расхождение, он принёс конфликты банков.` : `Шаг 2 дал ×${nf(d2, 2)}.`) + ' Пока каждый поток читает одно-два числа, ядро упирается в работу дерева, а не в память.',
+  warps: n => `${n} ${pl(n, 'варп', 'варпа', 'варпов')}`, conf: c => `, конфликт ×${c}`, warp: 'варп',
+  kv: ['барьеров на блок', 'шагов варпов на блок', 'входов на блок', 'блоков на весь массив'],
+  t: ['На уровне k складывают потоки, чей индекс кратен 2k. Они разбросаны по всем 8 варпам, поэтому на первых пяти уровнях работает каждый варп, хотя полезна в лучшем случае половина его дорожек.',
+      'Теперь работают потоки с младшими индексами, а остальные варпы простаивают. Соседние потоки отстоят на 2k слов, и в разделяемой памяти появляются конфликты банков.',
+      'Поток t прибавляет элемент t + k. Соседние потоки читают соседние адреса, и конфликтов нет, но уже на первом уровне половина блока простаивает.',
+      'Каждый поток сразу читает два числа и складывает их, поэтому то же дерево покрывает вдвое больше данных и блоков нужно вдвое меньше.',
+      'Последние шесть уровней выполняет один варп 0, и вместо барьеров блока их упорядочивает __syncwarp(). В этом хвосте всё ещё есть гонка данных (раздел «Шаги 4–8» ниже).',
+      'Развёртка убирает счётчик цикла и переходы и оставляет уровни дерева, поэтому картина та же, что у шага 5.',
+      'Сетка подобрана под видеокарту, и каждый поток копит сумму в регистре. Дерево остаётся только в конце, и его цена почти не видна.',
+      'Цикл тот же, а дерево в разделяемой памяти заменяют 5 shuffle в каждом варпе, запись восьми сумм и ещё 5 shuffle в варпе 0, с одним барьером на блок.'],
+  aA: (k, x, d2) => `Больше всего дал шаг ${k}: ×${x}. ` + (d2 < 1 ? `А шаг 2 сделал ядро медленнее (×${nf(d2, 2)}), потому что, убрав расхождение, принёс конфликты банков.` : `Шаг 2 дал ×${nf(d2, 2)}.`) + ' Пока каждый поток читает одно-два числа, ядро упирается в работу дерева, а не в память.',
   gain: k => `шаг ${k} к шагу ${k - 1}`,
-  mT: ['шаг', 'барьеров', 'варп-шагов', 'чисел', 'на 1000 чисел'],
-  g7: (b, s) => `${b} блоков (${s} SM × 8)`,
+  mT: ['шаг', 'барьеров', 'шагов варпов (с весом)', 'входов на блок', 'шагов варпов на 1000 входов'],
+  g7: (b, s) => `${nf(b)} ${pl(b, 'блок', 'блока', 'блоков')} (${s} SM × 8)`,
   occP: ['RTX 2080 Ti', 'RTX 4090', 'A100', 'H100'],
-  oW: (bl, wpb, w, W) => `${bl} ${bl === 1 ? 'блок' : bl > 0 && bl < 5 ? 'блока' : 'блоков'} × ${wpb} ${wpb === 1 ? 'варп' : wpb < 5 ? 'варпа' : 'варпов'} = <b style="color:var(--ink)">${w}</b> из ${W} варпов`,
-  lim: ['по числу варпов', 'по регистрам', 'по общей памяти', 'по числу блоков'], limP: 'Блоков на SM ', nolim: 'без предела',
+  oW: (bl, wpb, w, W) => `${bl} ${pl(bl, 'блок', 'блока', 'блоков')} × ${wpb} ${pl(wpb, 'варп', 'варпа', 'варпов')} = <b style="color:var(--ink)">${w}</b> из ${W} ${pl(W, 'варпа', 'варпов', 'варпов')}`,
+  lim: ['по числу варпов', 'по регистрам', 'по разделяемой памяти', 'по числу блоков'], limP: 'Блоков на SM ', nolim: 'без предела',
   nofit: 'Блок не помещается на SM вовсе: запуск завершится ошибкой',
-  oX: (bl, r, g) => `Записанные ядра запускают блоки по 256 потоков (8 варпов) с 1 КБ общей памяти и небольшим числом регистров. На RTX 2080 Ti предел числа варпов пускает на SM ${bl} ${bl === 1 ? 'такой блок' : bl < 5 ? 'таких блока' : 'таких блоков'} (модель), поэтому сетка шага 7, ${g}, проходит в ${r} ${r === 1 ? 'волну' : r < 5 ? 'волны' : 'волн'}.`,
+  oX: (bl, r, g) => `Записанные ядра запускают блоки по 256 потоков (8 варпов) с 1 КБ разделяемой памяти и небольшим числом регистров. На RTX 2080 Ti из-за предела числа варпов на SM помещается ${bl} ${pl(bl, 'такой блок', 'таких блока', 'таких блоков')} (модель), поэтому сетка шага 7 из ${nf(g)} ${pl(g, 'блока', 'блоков', 'блоков')} проходит в ${r} ${pl(r, 'волну', 'волны', 'волн')}.`,
   cL: 'ГБ/с прочитано, по шагам; пунктир — копирование', copy: 'копирование',
   prev: 'Назад', next: 'Дальше', all: 'Все', stepOf: (k, n) => `Шаг ${k} из ${n}`, allS: 'Все шаги',
   cT: (k, nm, gb, x, pc) => `Шаг ${k}, ${nm}: ${gb} ГБ/с` + (x ? `, ×${x} к предыдущему` : '') + `, ${pc}% скорости копирования.`,
   cAll: (a, b, pc) => `От шага 1 до лучшего — ×${a}. Лучший шаг даёт ${b} ГБ/с, ${pc}% скорости копирования, которая считает и чтение, и запись.`,
-  why: ['Исходная точка: расхождение внутри варпов.', 'Расхождения нет, зато конфликты банков.', 'Ни расхождения, ни конфликтов; половина блока простаивает.', 'Вдвое больше данных на то же дерево.', 'Последний варп без барьеров.', 'Цикл развёрнут; картина та же, что у шага 5.', 'Сетка по размеру видеокарты, сумма в регистре.', 'Shuffle вместо дерева в общей памяти.'],
+  late: (lo, hi) => ` Начиная с шага 5 каждый шаг читает быстрее, чем копирование перемещает байты (${lo}–${hi}% его скорости). Ядро упирается в память, и шагам 7 и 8, которые убирают инструкции, на этой видеокарте почти нечего выиграть. В этой записи они даже немного медленнее шага 5, и запись не показывает почему.`, gbs: 'ГБ/с',
+  why: ['Исходная точка: расхождение внутри варпов.', 'Расхождения нет, зато конфликты банков.', 'Ни расхождения, ни конфликтов, но половина блока простаивает.', 'Вдвое больше данных на то же дерево.', 'Последний варп без барьеров.', 'Цикл развёрнут, картина та же, что у шага 5.', 'Сетка по размеру видеокарты, сумма в регистре.', 'Shuffle вместо дерева в разделяемой памяти.'],
   ver: ['шаг 1', 'шаг 2', 'шаг 3', 'шаг 4', 'шаг 7', 'шаг 8', 'копирование'],
   liveL: n => `ГБ/с прочитано (копирование: прочитано + записано), ваша видеокарта: ${n}`, modelL: 'Доля скорости копирования по модели, не замер',
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался:</b> ',
+  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   noSg: 'нет subgroups', bad: 'сумма не сошлась',
   liveT: (a, b, pc) => `От шага 1 до лучшего — ×${a}. Лучший шаг даёт ${b} ГБ/с, ${pc}% скорости копирования. Все суммы сверены с суммой на процессоре.`,
-  modelT: 'Пунктир — модель: ядро упирается либо в память, либо в число выданных варп-шагов и барьеров из таблицы выше, что медленнее. Константа подобрана грубо; модель предсказывает форму кривой, а не числа.',
+  modelT: 'Пунктир показывает модель, в которой ядро упирается либо в память, либо в число выданных шагов варпов и барьеров из таблицы выше, смотря что медленнее. Константа подобрана грубо, поэтому модель предсказывает форму кривой, но не сами числа.',
 } : {
   tabs: ['1. Interleaved', '2. No divergence', '3. Sequential', '4. Add during load', '5. Last warp', '6. Unrolled', '7. Many per thread', '8. Shuffle'],
   load1: 'load', load2: 'load', lvl: 'level', loop: 'loop', shfl: 'shuffle', store: 'store', fin: 'final',
-  n1: 'one number per thread', n2: 'two numbers per thread, added at once', nLoop: x => `each thread adds about ${x} numbers in a register`,
+  n1: 'one number per thread', n2: 'two numbers per thread, added at once', nLoop: x => `each thread adds about ${nf(x)} numbers in a register`,
   nTail: 'warp 0, __syncwarp', nShfl: '5 shuffles in every warp', nStore: 'lane 0 of each warp writes w[]', nFin: 'warp 0: 5 shuffles over 8 sums',
   warps: n => `${n} warp${n === 1 ? '' : 's'}`, conf: c => `, conflict ×${c}`, warp: 'warp',
-  kv: ['barriers per block', 'warp-steps per block', 'numbers per block', 'blocks for the array'],
-  t: ['Level k: threads whose number divides by 2k add. They are scattered over all warps, so on the first five levels all 8 warps run, while at best half the threads do useful work. And the % in the condition is expensive.',
-      'Now the low-numbered threads work, and the other warps sleep whole. But thread t touches element 2k·t: neighbouring threads are 2k words apart, and shared memory gets bank conflicts (chapter 4).',
-      'Add the halves: thread t adds element t + k. Neighbouring threads, neighbouring addresses, no conflicts, the low warps work. But from the first level on, half the block is idle.',
-      'Each thread reads two numbers and adds them at once. The same tree now covers twice the data: half as many blocks.',
-      'Once 32 or fewer threads remain, they are all in warp 0. Inside a warp no block barrier is needed: the last six levels run with __syncwarp(), and all 32 lanes add, even the unneeded ones, because skipping them would cost a branch.',
-      'The same picture as step 5: unrolling removes the loop counter and jumps, not tree levels. The compiler can unroll because the block size is known at compile time.',
-      'A fixed grid sized to the GPU, not to the data. Each thread walks the array with a grid-wide stride, keeping its sum in a register. The tree remains only at the very end, where its cost hardly shows.',
-      'The same loop; the shared-memory tree becomes 5 shuffles in every warp, a store of eight sums and 5 more shuffles in warp 0. One barrier per block.'],
-  aA: (k, x, d2) => `Step ${k} gains most: ×${x}. ` + (d2 < 1 ? `Step 2 actually made the kernel slower (×${nf(d2, 2)}): removing divergence brought in bank conflicts.` : `Step 2 gained ×${nf(d2, 2)}.`) + ' While each thread reads one or two numbers, the kernel is limited by the work of the tree, not by memory.',
+  kv: ['barriers per block', 'warp-level steps per block', 'inputs per block', 'blocks for the array'],
+  t: ['At level k, the threads whose index is a multiple of 2k add. They are scattered over all 8 warps, so on the first five levels every warp runs while at best half its lanes do useful work.',
+      'Now the low-index threads work and the other warps are idle. Neighbouring threads are 2k words apart, so shared memory gets bank conflicts.',
+      'Thread t adds element t + k. Neighbouring threads read neighbouring addresses, so nothing conflicts, but from the first level on half the block is idle.',
+      'Each thread reads two numbers and adds them at once, so the same tree covers twice the data with half as many blocks.',
+      'The last six levels run in warp 0 alone, ordered by __syncwarp() instead of block barriers. This tail still has a data race (section "Steps 4–8" below).',
+      'Unrolling removes the loop counter and the jumps and leaves the tree levels in place, so the picture is the same as in step 5.',
+      'Each thread of a grid sized to the GPU keeps a running sum in a register. The tree remains only at the end, where its cost hardly shows.',
+      'The loop stays the same, and the shared-memory tree becomes 5 shuffles in every warp, a store of eight sums and 5 more shuffles in warp 0, with one barrier per block.'],
+  aA: (k, x, d2) => `Step ${k} gains most: ×${x}. ` + (d2 < 1 ? `Step 2 made the kernel slower (×${nf(d2, 2)}), because removing divergence brought in bank conflicts.` : `Step 2 gained ×${nf(d2, 2)}.`) + ' While each thread reads one or two numbers, the kernel is limited by the work of the tree rather than by memory.',
   gain: k => `step ${k} over step ${k - 1}`,
-  mT: ['step', 'barriers', 'warp-steps', 'numbers', 'per 1000 numbers'],
-  g7: (b, s) => `${b} blocks (${s} SMs × 8)`,
+  mT: ['step', 'barriers', 'warp-level steps (weighted)', 'inputs per block', 'warp-level steps per 1000 inputs'],
+  g7: (b, s) => `${nf(b)} blocks (${s} SMs × 8)`,
   occP: ['RTX 2080 Ti', 'RTX 4090', 'A100', 'H100'],
   oW: (bl, wpb, w, W) => `${bl} block${bl === 1 ? '' : 's'} × ${wpb} warps = <b style="color:var(--ink)">${w}</b> of ${W} warps`,
   lim: ['by warps', 'by registers', 'by shared memory', 'by blocks'], limP: 'Blocks per SM ', nolim: 'no limit',
   nofit: 'The block does not fit on an SM at all: the launch fails',
-  oX: (bl, r, g) => `The recorded kernels launch blocks of 256 threads (8 warps) with 1 KB of shared memory and few registers. On the RTX 2080 Ti the warp limit lets ${bl} such blocks onto an SM (model), so step 7's grid of ${g} runs in ${r} wave${r === 1 ? '' : 's'}.`,
+  oX: (bl, r, g) => `The recorded kernels launch blocks of 256 threads (8 warps) with 1 KB of shared memory and few registers. On the RTX 2080 Ti the warp limit lets ${bl} such blocks onto an SM (model), so step 7's grid of ${nf(g)} blocks runs in ${r} wave${r === 1 ? '' : 's'}.`,
   cL: 'GB/s read, step by step; dashed line: the copy', copy: 'copy',
   prev: 'Back', next: 'Next', all: 'All', stepOf: (k, n) => `Step ${k} of ${n}`, allS: 'All steps',
   cT: (k, nm, gb, x, pc) => `Step ${k}, ${nm}: ${gb} GB/s` + (x ? `, ×${x} over the previous step` : '') + `, ${pc}% of the copy rate.`,
   cAll: (a, b, pc) => `From step 1 to the best: ×${a}. The best step reaches ${b} GB/s, ${pc}% of the copy rate, which counts both reads and writes.`,
-  why: ['The starting point: divergence inside warps.', 'No divergence, but bank conflicts.', 'No divergence and no conflicts; half the block idles.', 'Twice the data for the same tree.', 'The last warp without barriers.', 'The loop unrolled; the same picture as step 5.', 'A grid sized to the GPU, the sum in a register.', 'Shuffles instead of a shared-memory tree.'],
+  late: (lo, hi) => ` From step 5 on, every step reads faster than the copy moves bytes (${lo}–${hi}% of its rate). Memory is the limit, so steps 7 and 8, which remove instructions, have little left to gain on this GPU. In this record they are even slightly slower than step 5, and the record does not show why.`, gbs: 'GB/s',
+  why: ['The starting point: divergence inside warps.', 'No divergence, but bank conflicts.', 'No divergence and no conflicts, but half the block idles.', 'Twice the data for the same tree.', 'The last warp without barriers.', 'The loop unrolled, with the same picture as step 5.', 'A grid sized to the GPU, the sum in a register.', 'Shuffles instead of a shared-memory tree.'],
   ver: ['step 1', 'step 2', 'step 3', 'step 4', 'step 7', 'step 8', 'copy'],
   liveL: n => `GB/s read (copy: read + written), your GPU: ${n}`, modelL: 'Share of copy speed in a model, not a measurement',
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The measurement stopped:</b> ',
+  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   noSg: 'no subgroups', bad: 'sum does not match',
   liveT: (a, b, pc) => `From step 1 to the best: ×${a}. The best step reaches ${b} GB/s, ${pc}% of the copy rate. Every sum was checked against the CPU's.`,
-  modelT: 'Dashed: a model in which a kernel is limited either by memory or by the warp-steps and barriers counted in the table above, whichever is slower. The constant is rough; the model predicts the shape, not the numbers.',
+  modelT: 'Dashed: a model in which a kernel is limited either by memory or by the warp-level steps and barriers counted in the table above, whichever is slower. The constant is rough, so the model predicts the shape of the curve but not the numbers.',
 };
 
 const STEPS = rec('05-reduction_reduce', 'steps'), COPY = rec('05-reduction_reduce', 'copy'), META = recMeta('05-reduction_reduce') || {};
@@ -96,7 +98,7 @@ function conflict(k) {                                  /* passes of the worst w
 const perThread = G7 ? Math.round(NREC / (G7 * 256)) : 0;
 const LOAD1 = {l: S_.load1, f: () => 1, n: S_.n1, bar: 1};
 const LOAD2 = {l: S_.load2, f: () => 1, n: S_.n2, bar: 1};
-const LOOP = bar => ({l: S_.loop, f: () => 1, n: S_.nLoop(nf(perThread)), bar});
+const LOOP = bar => ({l: S_.loop, f: () => 1, n: S_.nLoop(perThread), bar});
 const TREE2 = [128, 64].map(k => ({l: '+' + k, f: t => t < k ? 1 : 0, bar: 1}));
 const TAIL = [32, 16, 8, 4, 2, 1].map(k => ({l: '+' + k, f: t => t < 32 ? (t < k ? 1 : 3) : 0, bar: 0, n: S_.nTail}));
 const V = [
@@ -137,7 +139,7 @@ safe(drawHero);
 safe(() => {
   $('mT').innerHTML = `<thead><tr>${S_.mT.map((h, i) => `<th${i ? ' class="n"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>` +
     V.map((_, i) => { const w = work(i); return `<tr><td>${esc(S_.tabs[i])}</td><td class="n">${w.bars}</td><td class="n">${w.ws}</td><td class="n">${nf(w.per)}</td><td class="n">${w.per ? nf(w.ws / w.per * 1000, 1) : '—'}</td></tr>`; }).join('') + '</tbody>';
-  if (G7) $('g7').textContent = S_.g7(nf(G7), SMS);
+  if (G7) $('g7').textContent = S_.g7(G7, SMS);
 });
 
 /* ---------- predict answer ---------- */
@@ -163,6 +165,7 @@ function occ(T, R, S, g) {
 function drawOcc() {
   const g = OP[O.p], T = +$('oT').value, R = +$('oR').value, S = +$('oS').value;
   $('oTv').textContent = T; $('oRv').textContent = R; $('oSv').textContent = S;
+  $('oT').setAttribute('aria-valuetext', String(T)); $('oR').setAttribute('aria-valuetext', String(R)); $('oS').setAttribute('aria-valuetext', S + (RU ? ' КБ' : ' KB'));
   const r = occ(T, R, S, g);
   $('oO').textContent = nf(r.occ * 100) + '%';
   $('oW').innerHTML = S_.oW(r.bl, r.wpb, r.bl * r.wpb, g.w);
@@ -181,7 +184,7 @@ function drawOcc() {
 seg($('oP'), S_.occP, 0, i => { O.p = i; drawOcc(); });
 ['oT', 'oR', 'oS'].forEach(id => $(id).addEventListener('input', () => safe(drawOcc)));
 const roO = new ResizeObserver(() => safe(drawOcc)); roO.observe($('oF'));
-safe(() => { if (!G7) return; const bl = occ(256, 32, 1, OP[0]).bl; $('oX').textContent = S_.oX(bl, Math.ceil(8 / bl), nf(G7)); });
+safe(() => { if (!G7) return; const bl = occ(256, 32, 1, OP[0]).bl; $('oX').textContent = S_.oX(bl, Math.ceil(8 / bl), G7); });
 
 /* ---------- recorded: step by step against the copy ---------- */
 const C = {k: STEPS ? STEPS.length - 1 : 0, all: true};
@@ -200,21 +203,23 @@ function drawChart() {
     g += `<text class="ax" x="${X(i) + cw / 2}" y="${Hh - mb + 16}" text-anchor="middle">${r.step}</text>`;
   });
   if (cp) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(cp)}" y2="${Y(cp)}" stroke="var(--au)" stroke-width="2" stroke-dasharray="7 5"/><text x="${ml + 4}" y="${Y(cp) - 6}" style="fill:var(--au);font:600 13px 'IBM Plex Mono',monospace">${S_.copy} ${nf(cp)}</text>`;
-  g += `<text class="ax" x="2" y="${mt - 2}">GB/s</text>`;
+  g += `<text class="ax" x="2" y="${mt - 2}">${S_.gbs}</text>`;
   s.innerHTML = g;
 }
 function chartText() {
   if (!STEPS) return;
   const cp = COPY ? COPY[0].gbps : 0, n = STEPS.length;
   $('cS').textContent = C.all ? S_.allS : S_.stepOf(C.k + 1, n);
-  if (C.all) { const best = Math.max(...STEPS.map(r => r.gbps)); $('cT').textContent = S_.cAll(nf(best / STEPS[0].gbps, 1), nf(best, 1), nf(best / cp * 100)); }
+  if (C.all) { const best = Math.max(...STEPS.map(r => r.gbps)); const late = STEPS.slice(4).map(r => r.gbps / cp * 100); $('cT').textContent = S_.cAll(nf(best / STEPS[0].gbps, 1), nf(best, 1), nf(best / cp * 100)) + (cp && late.length && Math.min(...late) > 100 ? S_.late(nf(Math.min(...late)), nf(Math.max(...late))) : ''); }
   else { const r = STEPS[C.k]; $('cT').textContent = S_.why[C.k] + ' ' + S_.cT(r.step, r.kernel.replace(/_/g, ' '), nf(r.gbps, 1), C.k ? nf(r.gbps / STEPS[C.k - 1].gbps, 2) : '', nf(r.gbps / cp * 100)); }
   $('cP').disabled = !C.all && C.k === 0; $('cN').disabled = !C.all && C.k === n - 1;
   safe(drawChart);
 }
 $('cP').textContent = S_.prev; $('cN').textContent = S_.next; $('cA').textContent = S_.all;
-$('cP').addEventListener('click', () => { C.k = C.all ? 0 : Math.max(0, C.k - 1); C.all = false; chartText(); });
-$('cN').addEventListener('click', () => { C.k = C.all ? 0 : Math.min(STEPS.length - 1, C.k + 1); C.all = false; chartText(); });
+/* a button that disables itself would drop focus to <body>: hand it to its twin */
+const keepFocus = (b, twin) => { if (document.activeElement === b && b.disabled) twin.focus(); };
+$('cP').addEventListener('click', () => { C.k = C.all ? 0 : Math.max(0, C.k - 1); C.all = false; chartText(); keepFocus($('cP'), $('cN')); });
+$('cN').addEventListener('click', () => { C.k = C.all ? 0 : Math.min(STEPS.length - 1, C.k + 1); C.all = false; chartText(); keepFocus($('cN'), $('cP')); });
 $('cA').addEventListener('click', () => { C.all = true; chartText(); });
 safe(() => { $('cL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.cL} · ${esc(META.device || '')}`; chartText(); });
 const roC = new ResizeObserver(() => safe(drawChart)); roC.observe($('cF'));
@@ -227,14 +232,16 @@ const KS = [0, 1, 2, 3, 4, 5].map(i => $('k' + i).textContent);
 const MODEL = KV.map(v => { if (v.copy) return 1; const w = work(v.sim), per = v.per || 4096; return 1 / Math.max(1, 8 * (w.ws + 4 * w.bars) / per); });
 const B = {g: null, res: store('reduction.res'), busy: false};
 seg($('bKs'), S_.ver.slice(0, 6), 2, i => document.querySelectorAll('#bench-sec [data-k]').forEach(d => { d.hidden = +d.dataset.k !== i; }));
+/* two significant digits: a software adapter reads a few GB/s, which whole numbers would show as 0 */
+const sig2 = v => nf(v, v >= 10 ? 0 : v >= 1 ? 1 : 2);
 function drawBench() {
   const mine = B.res && B.res.pts;
   if (mine) {
     const pts = B.res.pts;
-    bars($('bB'), KV.map((v, i) => { const p = pts[i] || {}; return {label: S_.ver[i], value: p.gb || 0, cls: v.copy ? 'ceil' : '', text: p.gb ? nf(p.gb, 0) + (p.ok === false ? ' ✗' : '') : p.na ? S_.noSg : '—'}; }));
+    bars($('bB'), KV.map((v, i) => { const p = pts[i] || {}; return {label: S_.ver[i], value: p.gb || 0, cls: v.copy ? 'ceil' : '', text: p.gb ? sig2(p.gb) + (p.ok === false ? ' ✗' : '') : p.na ? S_.noSg : '—'}; }));
     $('bL').innerHTML = `<span class="tag live">${G.t('live')}</span> ${S_.liveL(esc(B.res.name))}`;
     const red = pts.slice(0, 6).filter(p => p && p.gb), cp = pts[6] && pts[6].gb;
-    if (red.length && cp && pts[0].gb) { const best = Math.max(...red.map(p => p.gb)); $('bT').textContent = S_.liveT(nf(best / pts[0].gb, 1), nf(best), nf(best / cp * 100)) + (pts.some(p => p && p.ok === false) ? ' ✗ ' + S_.bad : ''); }
+    if (red.length && cp && pts[0].gb) { const best = Math.max(...red.map(p => p.gb)); $('bT').textContent = S_.liveT(nf(best / pts[0].gb, 1), sig2(best), nf(best / cp * 100)) + (pts.some(p => p && p.ok === false) ? ' ✗ ' + S_.bad : ''); }
     else $('bT').textContent = '';
   } else {
     bars($('bB'), MODEL.map((m, i) => ({label: S_.ver[i], value: m, cls: 'md', text: nf(m * 100) + '%'})));

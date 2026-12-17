@@ -2,33 +2,33 @@
    (mapping written by hand), a small element-wise code generator emitting CUDA and WGSL,
    its live run, and Triton's blocked layouts. */
 {
-const {$, esc, nf, safe, seg, rec, gpu, bars, lang} = G;
+const {$, esc, nf, safe, seg, rec, gpu, bars, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
-  ptxN: n => `${n} инструкций`, sassN: n => `${n} инструкций`,
   ex: {
-    sig: 'Вход в ядро. В PTX — <b>.entry</b> с четырьмя слотами <b>.param</b> и объявления виртуальных регистров. В SASS почти ничего: первая инструкция задаёт указатель стека R1, которым это ядро не пользуется.',
-    n: 'Параметр <b>n</b>. В PTX — <b>ld.param.u32</b> в %r2. SASS его вообще не загружает: сравнение читает его прямо из банка констант 0, <b>c[0x0][0x160]</b>.',
-    a: 'Параметр <b>a</b>. В PTX — <b>ld.param.f32</b>; в SASS инструкция FFMA берёт его операндом из <b>c[0x0][0x164]</b>.',
-    x: 'Указатель <b>x</b>. В PTX он читается из .param и переводится в глобальный адрес (<b>cvta.to.global</b>); в SASS это <b>c[0x0][0x168]</b>, к которому IMAD.WIDE прибавляет смещение.',
-    y: 'Указатель <b>y</b>: то же самое, слот 3 в PTX и <b>c[0x0][0x170]</b> в SASS.',
-    idx: 'Глобальный номер потока. PTX читает три специальных регистра и делает один <b>mad.lo</b> (умножение-сложение по младшим 32 битам). SASS читает два через <b>S2R</b>: blockDim.x — константа <b>c[0x0][0x0]</b>, и IMAD берёт её операндом.',
-    if: 'Проверка границы. PTX: <b>setp.ge</b> ставит предикат %p1, если i ≥ n, и <b>@%p1 bra</b> прыгает к возврату. SASS: <b>ISETP.GE</b> ставит P0, и <b>@P0 EXIT</b> завершает эти потоки, без прыжка.',
-    ldx: '<b>x[i]</b>: смещение i·4 (<b>mul.wide.s32</b> даёт 64 бита), сложение с базой, загрузка. <b>ld.global.nc</b> — потому что x объявлен const и __restrict__; в SASS это <b>LDG.E.CONSTANT</b>. MOV R5, 0x4 — константа 4 для обоих адресов.',
-    ldy: 'Чтение <b>y[i]</b>: то же смещение, другая база, обычные <b>ld.global</b> и <b>LDG.E</b>. Обе загрузки уходят подряд, прежде чем что-то их ждёт.',
+    sig: 'Вход в ядро. В PTX — <b>.entry</b> с четырьмя слотами <b>.param</b> и объявления виртуальных регистров. В SASS здесь почти ничего нет. Первая инструкция задаёт указатель стека R1, которым это ядро не пользуется.',
+    n: 'Параметр <b>n</b>. В PTX — <b>ld.param.u32</b> в %r2. SASS его не загружает: сравнение читает его прямо из банка констант 0, <b>c[0x0][0x160]</b>.',
+    a: 'Параметр <b>a</b>. В PTX его читает <b>ld.param.f32</b>, а в SASS инструкция FFMA берёт его операндом из <b>c[0x0][0x164]</b>.',
+    x: 'Указатель <b>x</b>. В PTX он читается из .param и переводится в глобальный адрес (<b>cvta.to.global</b>). В SASS это <b>c[0x0][0x168]</b>, к которому IMAD.WIDE прибавляет смещение.',
+    y: 'Указатель <b>y</b> устроен так же: слот 3 в PTX и <b>c[0x0][0x170]</b> в SASS.',
+    idx: 'Глобальный индекс потока. PTX читает три специальных регистра и делает один <b>mad.lo</b> (умножение-сложение по младшим 32 битам). SASS читает два через <b>S2R</b>: blockDim.x — константа <b>c[0x0][0x0]</b>, и IMAD берёт её операндом.',
+    if: 'Проверка границы. PTX: <b>setp.ge</b> ставит предикат %p1, если i ≥ n, и <b>@%p1 bra</b> прыгает к возврату. SASS: <b>ISETP.GE</b> ставит P0, и <b>@P0 EXIT</b> завершает эти потоки без прыжка.',
+    if0: 'Проверка границы. PTX: <b>setp.ge</b> ставит предикат %p1, если i ≥ n, и <b>@%p1 bra</b> прыгает к возврату. Во что это превращается в SASS, спрашивает прогноз ниже. SASS появится, когда вы на него ответите.',
+    ldx: 'Для <b>x[i]</b> код считает смещение i·4 (<b>mul.wide.s32</b> даёт 64 бита), прибавляет базу и загружает. Загрузка идёт через <b>ld.global.nc</b>, потому что x объявлен const и __restrict__, а в SASS она становится <b>LDG.E.CONSTANT</b>. MOV R5, 0x4 — константа 4 для обоих адресов.',
+    ldy: 'Чтение <b>y[i]</b> берёт то же смещение и другую базу, а загружает обычными <b>ld.global</b> и <b>LDG.E</b>. Обе загрузки уходят подряд, прежде чем что-то их ждёт.',
     fma: '<b>a * x[i] + y[i]</b> — одна инструкция: <b>fma.rn.f32</b> в PTX, <b>FFMA</b> в SASS, умножение и сложение с одним округлением. nvcc сливает их по умолчанию (--fmad=true).',
-    max: '<b>fmaxf(…, 0.0f)</b>: PTX кладёт константу 0 в регистр и берёт <b>max.f32</b>. SASS использует <b>FMNMX</b> с нулевым регистром RZ, так что константа ничего не стоит.',
-    st: 'Запись идёт по адресу, уже посчитанному для чтения y[i]: <b>st.global.f32</b> и <b>STG.E</b>.',
-    ret: 'Конец. PTX: <b>ret</b>. SASS: <b>EXIT</b>, затем <b>BRA</b> сам на себя, до которого дело не доходит.',
+    max: 'Для <b>fmaxf(…, 0.0f)</b> PTX кладёт константу 0 в регистр и берёт <b>max.f32</b>. SASS использует <b>FMNMX</b> с нулевым регистром RZ, поэтому константа ничего не стоит.',
+    st: 'Запись, <b>st.global.f32</b> в PTX и <b>STG.E</b> в SASS, идёт по адресу, уже посчитанному для чтения y[i].',
+    ret: 'Конец. В PTX это <b>ret</b>, в SASS <b>EXIT</b> и затем <b>BRA</b> сам на себя, до которого дело не доходит.',
   },
   hint: 'Наведите курсор или нажмите на подчёркнутую часть кода CUDA либо на строку PTX или SASS.',
   pk: ['инструкций PTX в теле', 'инструкций SASS, с BRA-заполнителем'],
   xk: ['виртуальных регистров объявлено в PTX', 'физических регистров в SASS', 'байт на инструкцию SASS'],
-  xT: (v, r) => `Посчитано этой страницей по записи. ptxas уложил ${v} виртуальных регистров в ${r} физических: у каждого значения короткая жизнь, и регистры используются повторно.`,
+  xT: (v, u, r) => `Посчитано этой страницей по записи. PTX объявляет ${v} ${pl(v, 'виртуальный регистр', 'виртуальных регистра', 'виртуальных регистров')} и использует ${u} из них, а ptxas уложил эти значения в ${r} ${pl(r, 'физический', 'физических', 'физических')}: у каждого значения короткая жизнь, и регистры используются повторно.`,
   presets: ['relu(a * x + y), записанное ядро', 'gelu(x * w + b), глава 8', 'SiLU, CSE и DCE'],
   views: ['IR', 'CUDA', 'WGSL'], fuse: ['вкл', 'выкл'],
   ok: (n, c, d, k, u) => `Разобрано: ${n} узлов; CSE убрал ${c}, DCE убрал ${d}. Ядер со слиянием: ${k}, без слияния: ${u}.`,
-  line: 'Строка', kernel: 'ядро', bpe: 'Б/эл.', total: (b, f) => `Всего ${b} байт на элемент${f ? '' : ': без слияния каждый промежуточный результат пишется в память и читается обратно'}.`,
+  line: 'Строка', kernel: 'ядро', bpe: 'Б/эл.', total: (b, f) => `Всего ${b} байт на элемент${f ? '' : '. Без слияния каждый промежуточный результат пишется в память и читается обратно'}.`,
   irK: k => `ядро ${k}`, irF: 'слито', irW: b => `пишется в ${b}`, input: 'вход', scalar: 'скаляр',
   err: {
     decl: 'форма — [] для скаляра или [N] для вектора', big: 'учебный предел — 16 млн чисел', line: 'ожидается «имя : [..]», «имя = выражение» или «return выражение»',
@@ -37,40 +37,41 @@ const S_ = RU ? {
     tail: t => `лишнее в конце: «${t}»`, sc: 'не больше трёх скаляров', vec: 'нужен хотя бы один вектор', same: 'все векторы должны быть одной длины',
   },
   run: 'Скомпилировать и запустить', st: ['<b>Готовлю данные и считаю эталон на процессоре…</b>', '<b>Запускаю версию со слиянием…</b>', '<b>Запускаю версию без слияния…</b>'],
-  done: n => `<b>Готово.</b> Замер на: ${n}.`, broke: '<b>Запуск прервался:</b> ', fixFirst: 'Сначала исправьте ошибку в программе.',
+  done: n => `<b>Готово.</b> Замер на: ${n}.`, broke: '<b>Запуск прервался</b> с ошибкой.', brokeMsg: 'Сообщение браузера', fixFirst: 'Сначала исправьте ошибку в программе.',
   bars: ['без слияния', 'со слиянием'], ms: 'мс', us: 'мкс',
   liveL: n => `Ваша видеокарта: ${n}, 2²² элементов`, modelL: 'Модель записанной видеокарты (константы из прогона главы 8), 2²² элементов, не замер',
   bk: ['быстрее со слиянием', 'ядер со слиянием / без', 'сверка с процессором'],
+  fb: ' Замер шёл на программном адаптере. Шейдеры на нём эмулирует процессор, поэтому эти времена ничего не говорят о видеокарте.',
   bT: (e1, e2) => `Наибольшая относительная ошибка: со слиянием ${e1}, без слияния ${e2}. Видеокарта считает в float32, эталон — в float64.`,
   bM: 'До запуска показана модель: запуски плюс байты, делённые на пропускную способность, с константами из записанного прогона главы 8.',
-  lt: (w, l, c, run, vec) => `Поток ${l} варпа ${w} держит ${c} ${c === 1 ? 'элемент' : c < 5 ? 'элемента' : 'элементов'}. В строке варп покрывает ${run} ${run === 1 ? 'число' : run < 5 ? 'числа' : 'чисел'} подряд — ${run * 4} байт${run * 4 >= 128 ? ', целую строку кэша' : ''}. ${vec > 1 ? `У потока по ${vec} ${vec < 5 ? 'числа' : 'чисел'} подряд: одна векторная загрузка на ${vec * 4} байт.` : 'У потока по одному числу в группе: векторных загрузок не будет.'}`,
+  lt: (w, l, c, run, vec) => `Поток ${l} варпа ${w} держит ${c} ${pl(c, 'элемент', 'элемента', 'элементов')}. В строке варп покрывает ${run} ${pl(run, 'число', 'числа', 'чисел')} подряд — ${run * 4} ${pl(run * 4, 'байт', 'байта', 'байт')}${run * 4 >= 128 ? ', целую строку кэша' : ''}. ${vec > 1 ? `У потока по ${vec} ${pl(vec, 'число', 'числа', 'чисел')} подряд, и он читает их ${vec * 4 > 16 ? `${vec * 4 / 16} ${pl(vec * 4 / 16, 'векторной загрузкой', 'векторными загрузками', 'векторными загрузками')} по 16 байт` : `одной векторной загрузкой на ${vec * 4} ${pl(vec * 4, 'байт', 'байта', 'байт')}`}.` : 'У потока по одному числу в группе, поэтому векторных загрузок не будет.'}`,
   lc: (t0, t1, cov) => `// один шаг раскладки покрывает ${t0} × ${t1}; тензор 16 × 32\n// ${cov ? 'шаг покрывает тензор ровно один раз' : 'тензор больше шага: раскладка повторяется, у потока несколько групп'}`,
   wl: 'варп', tl: 'поток',
 } : {
-  ptxN: n => `${n} instructions`, sassN: n => `${n} instructions`,
   ex: {
-    sig: 'The kernel\'s entry. In PTX: <b>.entry</b> with four <b>.param</b> slots, and the declarations of virtual registers. In SASS almost nothing: the first instruction sets up the stack pointer R1, which this kernel never uses.',
+    sig: 'The kernel\'s entry. In PTX: <b>.entry</b> with four <b>.param</b> slots, and the declarations of virtual registers. SASS has almost nothing here. Its first instruction sets up the stack pointer R1, which this kernel never uses.',
     n: 'Parameter <b>n</b>. In PTX, <b>ld.param.u32</b> into %r2. SASS never loads it: the comparison reads it straight from constant bank 0, <b>c[0x0][0x160]</b>.',
-    a: 'Parameter <b>a</b>. In PTX, <b>ld.param.f32</b>; in SASS the FFMA takes it as an operand from <b>c[0x0][0x164]</b>.',
-    x: 'Pointer <b>x</b>. PTX loads it from .param and converts it to a global address (<b>cvta.to.global</b>); in SASS it is <b>c[0x0][0x168]</b>, to which IMAD.WIDE adds the offset.',
-    y: 'Pointer <b>y</b>: the same, slot 3 in PTX and <b>c[0x0][0x170]</b> in SASS.',
+    a: 'Parameter <b>a</b>. PTX loads it with <b>ld.param.f32</b>, and in SASS the FFMA takes it as an operand from <b>c[0x0][0x164]</b>.',
+    x: 'Pointer <b>x</b>. PTX loads it from .param and converts it to a global address (<b>cvta.to.global</b>). In SASS it is <b>c[0x0][0x168]</b>, to which IMAD.WIDE adds the offset.',
+    y: 'Pointer <b>y</b> is handled the same way, through slot 3 in PTX and <b>c[0x0][0x170]</b> in SASS.',
     idx: 'The global thread index. PTX reads three special registers and does one <b>mad.lo</b> (multiply-add on the low 32 bits). SASS reads two with <b>S2R</b>: blockDim.x is a constant, <b>c[0x0][0x0]</b>, and IMAD takes it as an operand.',
-    if: 'The guard. PTX: <b>setp.ge</b> sets predicate %p1 when i ≥ n, and <b>@%p1 bra</b> jumps to the return. SASS: <b>ISETP.GE</b> sets P0, and <b>@P0 EXIT</b> ends those threads, with no jump.',
-    ldx: '<b>x[i]</b>: the offset i·4 (<b>mul.wide.s32</b> gives 64 bits), add the base, load. <b>ld.global.nc</b> because x is const and __restrict__; in SASS that is <b>LDG.E.CONSTANT</b>. MOV R5, 0x4 is the constant 4 for both addresses.',
-    ldy: 'Reading <b>y[i]</b>: the same offset, the other base, a plain <b>ld.global</b> and <b>LDG.E</b>. Both loads issue back to back before anything waits on them.',
+    if: 'The guard. In PTX, <b>setp.ge</b> sets predicate %p1 when i ≥ n, and <b>@%p1 bra</b> jumps to the return. In SASS, <b>ISETP.GE</b> sets P0, and <b>@P0 EXIT</b> ends those threads without a jump.',
+    if0: 'The guard. In PTX, <b>setp.ge</b> sets predicate %p1 when i ≥ n, and <b>@%p1 bra</b> jumps to the return. The prediction below asks what it becomes in SASS, and the SASS appears once you answer it.',
+    ldx: 'For <b>x[i]</b> the code computes the offset i·4 (<b>mul.wide.s32</b> gives 64 bits), adds the base and loads. The load is <b>ld.global.nc</b> because x is const and __restrict__, and in SASS it becomes <b>LDG.E.CONSTANT</b>. MOV R5, 0x4 is the constant 4 for both addresses.',
+    ldy: 'Reading <b>y[i]</b> takes the same offset and the other base, with a plain <b>ld.global</b> and <b>LDG.E</b>. Both loads issue back to back before anything waits on them.',
     fma: '<b>a * x[i] + y[i]</b> is one instruction: <b>fma.rn.f32</b> in PTX, <b>FFMA</b> in SASS, a multiply and an add with a single rounding. nvcc fuses them by default (--fmad=true).',
-    max: '<b>fmaxf(…, 0.0f)</b>: PTX moves the constant 0 into a register and takes <b>max.f32</b>. SASS uses <b>FMNMX</b> with the zero register RZ, so the constant costs nothing.',
-    st: 'The store uses the address already computed for reading y[i]: <b>st.global.f32</b> and <b>STG.E</b>.',
-    ret: 'The end. PTX: <b>ret</b>. SASS: <b>EXIT</b>, then a <b>BRA</b> to itself that is never reached.',
+    max: 'For <b>fmaxf(…, 0.0f)</b>, PTX moves the constant 0 into a register and takes <b>max.f32</b>. SASS uses <b>FMNMX</b> with the zero register RZ, so the constant costs nothing.',
+    st: 'The store, <b>st.global.f32</b> in PTX and <b>STG.E</b> in SASS, uses the address already computed for reading y[i].',
+    ret: 'The end. In PTX it is <b>ret</b>, in SASS an <b>EXIT</b> and then a <b>BRA</b> to itself that is never reached.',
   },
   hint: 'Point at, or tap, an underlined part of the CUDA code, or a line of PTX or SASS.',
   pk: ['PTX instructions in the body', 'SASS instructions, with the padding BRA'],
   xk: ['virtual registers declared in the PTX', 'physical registers in the SASS', 'bytes per SASS instruction'],
-  xT: (v, r) => `Counted by this page from the record. ptxas fitted ${v} virtual registers into ${r} physical ones: each value lives briefly, and registers are reused.`,
+  xT: (v, u, r) => `Counted by this page from the record. The PTX declares ${v} virtual registers and uses ${u} of them; ptxas fitted those values into ${r} physical ones: each value lives briefly, and registers are reused.`,
   presets: ['relu(a * x + y), the recorded kernel', 'gelu(x * w + b), chapter 8', 'SiLU, CSE and DCE'],
   views: ['IR', 'CUDA', 'WGSL'], fuse: ['on', 'off'],
   ok: (n, c, d, k, u) => `Parsed: ${n} nodes; CSE removed ${c}, DCE removed ${d}. Kernels with fusion: ${k}, without: ${u}.`,
-  line: 'Line', kernel: 'kernel', bpe: 'B/elem', total: (b, f) => `${b} bytes per element in all${f ? '' : ': without fusion every intermediate is written to memory and read back'}.`,
+  line: 'Line', kernel: 'kernel', bpe: 'B/elem', total: (b, f) => `${b} bytes per element in all${f ? '' : '. Without fusion every intermediate is written to memory and read back'}.`,
   irK: k => `kernel ${k}`, irF: 'fused', irW: b => `written to ${b}`, input: 'input', scalar: 'scalar',
   err: {
     decl: 'a shape is [] for a scalar or [N] for a vector', big: 'the limit here is 16 million values', line: 'expected "name : [..]", "name = expression" or "return expression"',
@@ -79,13 +80,14 @@ const S_ = RU ? {
     tail: t => `extra text at the end: "${t}"`, sc: 'at most three scalars', vec: 'declare at least one vector', same: 'all vectors must have the same length',
   },
   run: 'Compile and run', st: ['<b>Preparing inputs and the reference on the CPU…</b>', '<b>Running the fused version…</b>', '<b>Running the unfused version…</b>'],
-  done: n => `<b>Done.</b> Measured on: ${n}.`, broke: '<b>The run stopped:</b> ', fixFirst: 'Fix the error in the program first.',
+  done: n => `<b>Done.</b> Measured on: ${n}.`, broke: '<b>The run stopped</b> with an error.', brokeMsg: 'The browser\'s message', fixFirst: 'Fix the error in the program first.',
   bars: ['without fusion', 'with fusion'], ms: 'ms', us: 'µs',
   liveL: n => `Your GPU: ${n}, 2²² elements`, modelL: 'Model of the recorded GPU (constants from the chapter 8 run), 2²² elements, not a measurement',
-  bk: ['times faster with fusion', 'kernels with / without fusion', 'check against the CPU'],
+  bk: ['faster with fusion', 'kernels with / without fusion', 'check against the CPU'],
+  fb: ' This ran on a software adapter, where the CPU emulates the shaders, so these times say nothing about a GPU.',
   bT: (e1, e2) => `Largest relative error: ${e1} fused, ${e2} unfused. The GPU computes in float32, the reference in float64.`,
   bM: 'Before the run the bars show a model: launches plus bytes divided by bandwidth, with the constants from the recorded run of chapter 8.',
-  lt: (w, l, c, run, vec) => `Thread ${l} of warp ${w} holds ${c} element${c === 1 ? '' : 's'}. Along a row the warp covers ${run} consecutive values, ${run * 4} bytes${run * 4 >= 128 ? ', a whole cache line' : ''}. ${vec > 1 ? `Each thread holds ${vec} consecutive values: one vector load of ${vec * 4} bytes.` : 'Each thread holds one value per group: no vector loads.'}`,
+  lt: (w, l, c, run, vec) => `Thread ${l} of warp ${w} holds ${c} element${c === 1 ? '' : 's'}. Along a row the warp covers ${run} consecutive values, ${run * 4} bytes${run * 4 >= 128 ? ', a whole cache line' : ''}. ${vec > 1 ? `Each thread holds ${vec} consecutive values and reads them with ${vec * 4 > 16 ? `${vec * 4 / 16} vector loads of 16 bytes` : `one vector load of ${vec * 4} bytes`}.` : 'Each thread holds one value per group, so there are no vector loads.'}`,
   lc: (t0, t1, cov) => `// one step of the layout covers ${t0} × ${t1}; the tensor is 16 × 32\n// ${cov ? 'the step covers the tensor exactly once' : 'the tensor is larger than a step: the layout repeats, each thread holds several groups'}`,
   wl: 'warp', tl: 'thread',
 };
@@ -123,7 +125,8 @@ function drawMap(from) {
   document.querySelectorAll('#mP div').forEach(d => { const on = rp.test(d.dataset.t); d.classList.toggle('hl', on); if (on && !first[0]) first[0] = d; });
   document.querySelectorAll('#mS div').forEach(d => { const on = rs.test(d.dataset.t); d.classList.toggle('hl', on); if (on && !first[1]) first[1] = d; });
   first.forEach(d => { if (!d) return; const p = d.parentElement; if (p.id === from) return; const r = d.getBoundingClientRect(), q = p.getBoundingClientRect(); if (r.top < q.top || r.bottom > q.bottom) p.scrollTop += r.top - q.top - 40; });
-  $('mE').innerHTML = S_.ex[k] || S_.hint;
+  // until the Predict is answered the SASS pane is hidden, and so is the SASS half of the guard's explanation
+  $('mE').innerHTML = (k === 'if' && $('mSw').hidden ? S_.ex.if0 : S_.ex[k]) || S_.hint;
 }
 const keyOf = (t, i) => Object.keys(MAP).find(k => MAP[k][i].test(t));
 safe(() => {
@@ -149,13 +152,33 @@ safe(() => {
   const pr = new Set(); SASS.forEach(s => (s.ins.match(/\bR\d+\b/g) || []).forEach(r => pr.add(r)));
   const step = SASS.length > 1 ? parseInt(SASS[1].ad, 16) - parseInt(SASS[0].ad, 16) : 0;
   $('xK').innerHTML = [[String(vr), S_.xk[0]], [String(pr.size), S_.xk[1]], [String(step), S_.xk[2]]].map(a => `<div><b>${a[0]}</b>${tag}${a[1]}</div>`).join('');
-  $('xT').textContent = S_.xT(vr, pr.size);
+  const used = new Set(); PTX.filter(l => !/^\s*\.reg/.test(l)).forEach(l => (l.match(/%(?:rd|r|fd|f|p|h)\d+\b/g) || []).forEach(r => used.add(r)));
+  $('xT').textContent = S_.xT(vr, used.size, pr.size);
+  document.addEventListener('predicted', e => { if (e.detail === 'p-exit') drawMap(); });
+  new ResizeObserver(() => drawMap()).observe($('mSw'));
 });
 
 /* ================= a small element-wise compiler ================= */
 const FNS = ['relu', 'gelu', 'sigmoid', 'tanh', 'exp'];
 const E = S_.err;
-const PRE = [
+const PRE = RU ? [
+`# записанное ядро как программа
+x : [1048576]
+y : [1048576]
+a : []
+return relu(a * x + y)`,
+`# глава 8: y = gelu(x * w + b)
+x : [1048576]
+w : [1048576]
+b : [1048576]
+return gelu(x * w + b)`,
+`# SiLU: sigmoid(x) * x
+x : [1048576]
+s = sigmoid(x)
+u = s * x
+v = sigmoid(x) * x    # повтор: его убирает CSE
+dead = exp(x)         # не используется: его убирает DCE
+return u * 0.5 + v * 0.5 + s`] : [
 `# the recorded kernel, as a program
 x : [1048576]
 y : [1048576]
@@ -330,7 +353,7 @@ function drawLive() {
     bars($('bB'), [{label: S_.bars[0], value: r.tu, text: fmt(r.tu)}, {label: S_.bars[1], value: r.tf, cls: 'lo', text: fmt(r.tf)}]);
     const e = v => v.toExponential(1);
     $('bKV').innerHTML = [['×' + nf(r.tu / r.tf, 2), S_.bk[0]], [`${C.P.ks.length} / ${C.PU.ks.length}`, S_.bk[1]], [r.ef < 1e-4 && r.eu < 1e-4 ? '✓' : '✗', S_.bk[2]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-    $('bT').textContent = S_.bT(e(r.ef), e(r.eu));
+    $('bT').textContent = S_.bT(e(r.ef), e(r.eu)) + (r.fb ? S_.fb : '');
   } else if (CAL) {
     const tu = mT(C.PU), tf = mT(C.P);
     $('bL').innerHTML = `<span class="tag mod">${G.t('model')}</span> ${S_.modelL}`;
@@ -356,7 +379,7 @@ function reference(g, inp) {
     const f = F[n.op], A = n.args.map(a => v[a]);
     if (!n.shape.length) { v[n.id] = f(...A); return; }
     const o = new Float64Array(NL), get = (x, i) => typeof x === 'number' ? x : x[i];
-    for (let i = 0; i < NL; i++) o[i] = f(get(A[0], i), get(A[1], i));
+    for (let i = 0; i < NL; i++) o[i] = A.length > 1 ? f(get(A[0], i), get(A[1], i)) : f(get(A[0], i));
     v[n.id] = o;
   });
   return v[g.ret];
@@ -401,9 +424,9 @@ async function runLive() {
     $('bSt').innerHTML = S_.st[2]; $('bPr').style.width = '70%';
     const u = await runPlan(dev, C.PU, inp, ref);
     $('bPr').style.width = '100%';
-    L.res = {tf: f.t * 1e3, tu: u.t * 1e3, ef: f.err, eu: u.err};
+    L.res = {tf: f.t * 1e3, tu: u.t * 1e3, ef: f.err, eu: u.err, fb: !!(L.g.info && L.g.info.isFallbackAdapter)};
     $('bSt').innerHTML = S_.done(esc(L.g.short));
-  } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
+  } catch (e) { $('bSt').innerHTML = `${S_.broke}<details><summary>${S_.brokeMsg}</summary><code>${esc(e.message || e)}</code></details>`; $('bPr').style.width = '0'; }
   L.busy = false; safe(drawLive);
 }
 $('bRun').textContent = S_.run;

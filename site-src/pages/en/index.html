@@ -15,9 +15,11 @@
 .dk{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin-top:10px}.dk i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--te);margin-right:6px}
 #hook{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
 .hq{background:var(--s2);border:1px solid var(--ln);border-radius:6px;padding:16px 18px}.hq p{margin:0 0 10px}
-.hopts{display:flex;flex-wrap:wrap;gap:6px}.hopts .btn{font-size:14px;min-height:40px}.hopts .btn.right{border-color:var(--te);box-shadow:inset 0 -3px 0 var(--te)}.hopts .btn.wrong{border-color:var(--rd);box-shadow:inset 0 -3px 0 var(--rd)}
+.hopts{display:flex;flex-wrap:wrap;gap:6px}.hopts .btn{font-size:14px;min-height:44px}.hopts .btn.right::after{content:" ✓";font-weight:700;color:var(--te)}.hopts .btn.wrong::after{content:" ✗";font-weight:700;color:var(--rd)}.ha .hf{display:block;margin-top:4px;color:var(--mut);font-size:14px}.hopts .btn.right{border-color:var(--te);box-shadow:inset 0 -3px 0 var(--te)}.hopts .btn.wrong{border-color:var(--rd);box-shadow:inset 0 -3px 0 var(--rd)}
 .ha{margin-top:12px!important;font-size:15px}.hl{font-size:15px}
 .lg{display:grid;gap:10px;margin:0;padding:0;list-style:none}.lg li{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:12px;align-items:baseline}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media (forced-colors: active){#die .sm.nw::after,.dk i{forced-color-adjust:none;background:CanvasText}.hopts .btn.on{outline:3px solid Highlight;outline-offset:2px}.hopts .btn.right,.hopts .btn.wrong{border:2px solid CanvasText}}
 @media(max-width:900px){.ix,#hook{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){#die .pads{display:none}#die .gpc{grid-template-columns:repeat(2,minmax(0,1fr))}.lg li{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style>
@@ -26,20 +28,42 @@
 <div class="w ix">
   <div>
     <h1>GPU from the inside</h1>
-    <p class="lead">How a graphics processor actually runs your code: warps of 32 threads, memory that must be read in step, banks, tiles, tensor cores, fusion, streams, attention, and the compiler backend that produces it all. Thirteen chapters, each with a working model, a run recorded on a real GPU, and a measurement on yours.</p>
+    <p class="lead">How a GPU runs your code: warps of 32 threads, coalesced memory access, shared-memory banks, tiling, tensor cores, fusion, streams and attention, down to the PTX and SASS that a compiler backend emits. Each of the thirteen chapters has an interactive model and a run recorded on a real GPU, and twelve of them also have a benchmark you can run on your own GPU.</p>
     <div class="row" style="margin-top:22px"><a class="btn pri" href="workers.html" style="display:inline-flex;align-items:center;text-decoration:none">Start with chapter 1</a><a class="btn" href="#predict" style="display:inline-flex;align-items:center;text-decoration:none">Test your intuition first</a></div>
   </div>
   <div>
     <nav id="die" aria-label="Chapters, laid out as the streaming multiprocessors of a die"></nav>
-    <div class="dk"><span>Each block on this die is a chapter; the last three lead to the exercises, the glossary and the instructors' page.</span><span><i></i>new in this edition</span></div>
+    <div class="dk"><span>Each block on this die is a chapter. The last three lead to the exercises, the glossary and the instructors' page.</span><span><i></i>new in this edition</span></div>
   </div>
 </div>
 </header>
 
+<section class="band alt" id="plan-sec">
+<div class="w g2">
+  <div>
+    <h2 id="goals">What you will be able to do</h2>
+    <ol class="goals">
+      <li>Explain why a GPU needs tens of thousands of threads, and predict what a branch costs from the masks of each warp.</li>
+      <li>Count the sectors and bank conflicts of a memory access, and remove them by changing the access or the layout.</li>
+      <li>Write a block reduction and a tiled matrix multiply, and say what each step gains, against recorded runs.</li>
+      <li>Place a kernel on the roofline from its bytes, operations and time, and decide what limits it.</li>
+      <li>Choose the accumulation precision for tensor cores and estimate the error it brings.</li>
+      <li>Read the PTX and SASS of a small kernel, recognise a data race, and choose between a barrier and an atomic.</li>
+    </ol>
+    <p class="note">The objectives of each chapter are on the <a href="instructors.html#objectives">instructors' page</a>.</p>
+  </div>
+  <div>
+    <h2 id="contents">Contents</h2>
+    <!--contents-->
+    <p class="note">Minutes are estimated from the English text at 200 words a minute, plus 1.5 for each Predict, 3 for each Think it through, 2 for each interactive panel and 0.5 for each listing. The exercises take about 5 minutes each.</p>
+  </div>
+</div>
+</section>
+
 <section class="band" id="predict-sec">
 <div class="w">
   <h2 id="predict">Four questions, answered by a real GPU</h2>
-  <p>Pick an answer for each before you read the course. Every answer comes from a run recorded on an <span id="hookDev"></span> and stored with the course's source; nothing here is typed by hand.</p>
+  <p>Pick an answer for each before you read the course. The answers come from runs recorded on an <span id="hookDev"></span>, and the raw output is published with the course. None of these four is asked again in a chapter.</p>
   <div id="hook"><noscript><p class="noscript">These questions need JavaScript. The recorded results are in the chapters.</p></noscript></div>
 </div>
 </section>
@@ -48,21 +72,20 @@
 <div class="w g2">
   <div>
     <h2 id="how">How the course works</h2>
-    <p>Each chapter follows one loop: <b>predict</b> what the GPU will do, <b>watch</b> a model of the mechanism, <b>check</b> against a recorded run, then <b>measure</b> your own GPU in the browser through WebGPU.</p>
-    <p>The recorded runs come from CUDA programs in the repository's <code>programs/</code> folder, built for an NVIDIA GeForce RTX 2080 Ti (Turing) and run once; their raw output sits in <code>runs/</code> with checksums. The live benches are WGSL kernels that run on whatever GPU your browser finds: NVIDIA, AMD, Intel or Apple. Your numbers stay in your browser.</p>
-    <p>By the end you can explain why a kernel is slow, predict which of two versions is faster before running them, read PTX and SASS, place a kernel on a roofline, and say what a neural-network compiler must do to generate fast GPU code.</p>
+    <p>Each chapter follows one loop: <b>predict</b> what the GPU will do, <b>watch</b> a model of the mechanism, <b>check</b> against a recorded run, then <b>measure</b> your own GPU in the browser through WebGPU. Chapter 10 has no live measurement.</p>
+    <p>The recorded runs come from CUDA programs in the repository's <code>programs/</code> folder, built for an NVIDIA GeForce RTX 2080 Ti (Turing) and run once each. After a fix, the programs of chapters 6, 8 and 10 were rerun, and the README in <code>runs/</code> describes the change. The raw output of every run sits in <code>runs/</code> with checksums. The live benches are WGSL kernels that run on whatever GPU your browser finds, whether NVIDIA, AMD, Intel or Apple. Your numbers stay in your browser.</p>
   </div>
   <div>
     <h3 style="margin-top:0">What the marks mean</h3>
     <ul class="lg">
       <li><span><span class="tag rec">recorded</span></span><span>copied from a run in <code>runs/</code>, on the course's RTX 2080 Ti</span></li>
-      <li><span><span class="tag mod">model</span></span><span>computed by a formula or a simulator on the page, to explain</span></li>
+      <li><span><span class="tag mod">model</span></span><span>computed by a formula or a simulator on the page to explain a mechanism; not a measurement</span></li>
       <li><span><span class="tag live">live, your GPU</span></span><span>measured just now in your browser</span></li>
     </ul>
     <h3>What you need</h3>
-    <p>C or C++ and the idea of an array in memory. No GPU programming. For the live parts, a browser with WebGPU: Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. To rerun the recorded programs, an NVIDIA GPU and CUDA 12.</p>
+    <p>C or C++ and the idea of an array in memory. No GPU programming. The compiler sections at the end of each chapter, and chapter 12, assume a first course in compilers. The rest needs only C. For the live parts you need a browser with WebGPU: Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. To rerun the recorded programs you need an NVIDIA GPU and CUDA 12.</p>
     <h3>Where it fits</h3>
-    <p>This is the second part of a pair. The first part builds a small neural-network compiler by hand; this one explains the machine such a compiler targets. Chapters 8, 11 and 12 connect the two.</p>
+    <p>This course is the companion to <a href="https://apaznikov.github.io/compiling-neural-networks/">Compiling neural networks</a>, which builds a small neural-network compiler by hand. This course explains the machine such a compiler targets. Chapters 11 and 12 build on the companion course directly.</p>
   </div>
 </div>
 </section>

@@ -1,4 +1,4 @@
-<!--{"title":"Exercises","desc":"Auto-graded exercises for every group of chapters: divergence, sectors, banks, reductions, recorded timings, the roofline, pipelines, online softmax, PTX and SASS, and a race report; plus the predictions you made in the chapters.","js":["exercises.js"]}-->
+<!--{"title":"Exercises","desc":"One auto-graded exercise per chapter: blocks and waves, divergence, sectors, banks, a reduction, shared-memory tiles, tensor-core precision, the bytes of a fused chain, the roofline, pipelines, online softmax, PTX and SASS, and a race report; plus the predictions you made in the chapters.","js":["exercises.js"]}-->
 <style>
 .ex .q{font-size:16px;margin-bottom:12px}
 .ex .q code{font-size:.9em}
@@ -27,36 +27,42 @@
 .tl i{position:absolute;top:0;bottom:0;border-radius:2px;outline:1px solid var(--s2);font:600 11px/22px "IBM Plex Mono",monospace;font-style:normal;color:var(--on);text-align:center;overflow:hidden}
 #e6T table{font-size:14px}#e6T th{width:46%}
 #e6W{min-height:320px;margin-top:14px}
-.ps{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ln)}
+.ps{display:grid;grid-template-columns:minmax(0,1fr) auto 3.4em;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ln)}
+.ps .mk{font:600 13px "IBM Plex Mono",monospace;color:var(--mut)}.ps.good .mk{color:var(--te)}.ps.bad .mk{color:var(--rd)}
 .ps code{background:none;border:0;padding:0;font-size:13px;overflow-wrap:anywhere}
-.ps .btn{min-height:38px;font-size:13px;padding:0 10px}
+.ps .btn{min-height:44px;font-size:13px;padding:0 12px}
 .ps.good{box-shadow:inset 3px 0 0 var(--te);padding-left:8px}.ps.bad{box-shadow:inset 3px 0 0 var(--rd);padding-left:8px}
 .xi{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px}
 .xi li{max-width:none}.xi a{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);text-decoration:none;font-size:15px}
 .xi a:hover{border-color:var(--cu)}.xi .st{font:13px "IBM Plex Mono",monospace;color:var(--mut);white-space:nowrap}.xi a.done{border-color:var(--te)}.xi a.done .st{color:var(--te)}
 .pl{margin:6px 0 0;padding-left:1.2em;font-size:14px}.pl li.ok b{color:var(--te)}.pl li.no b{color:var(--rd)}
 .chs{font-size:14px;color:var(--cu);font-weight:500;margin-bottom:6px}
-@media(max-width:600px){.mrow{grid-template-columns:3.6em minmax(0,1fr);}.mrow span:last-child{grid-column:2}.cells{gap:1px}.ps{grid-template-columns:minmax(0,1fr)}}
+.fb[tabindex]:focus{outline:3px solid var(--te);outline-offset:2px}
+.chain code{white-space:nowrap}
+@media(max-width:600px){.mrow{grid-template-columns:3.6em minmax(0,1fr);}.mrow span:last-child{grid-column:2}.cells{gap:1px}.ps{grid-template-columns:minmax(0,1fr) 3.4em}.ps code{grid-column:1/-1}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Practice</div>
 <h1>Exercises</h1>
-<p class="lead">One exercise for each group of chapters. Each is checked on this page as soon as you answer, and most can generate a new variant. Answers that depend on a measurement are graded against the recorded run, never against a number typed into the page. Your progress stays in this browser.</p>
+<p class="lead">One exercise for each chapter, numbered as the chapters. Each is checked on this page as soon as you answer, and most can generate a new variant. An item counts as solved when you get it right before asking for the answer. A wrong try gets a hint, and Show the answer gives the worked answer. Answers that depend on a measurement are graded against the recorded run. Your progress stays in this browser.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="kv" id="xProg"></div>
   <ul class="xi">
-    <li><a href="#ex-warp" data-ex-mark="warp">1. Divergence<span class="st"></span></a></li>
-    <li><a href="#ex-memory" data-ex-mark="sectors">2. Sectors<span class="st"></span></a></li>
-    <li><a href="#ex-shared" data-ex-mark="bank degree">3. Banks<span class="st"></span></a></li>
-    <li><a href="#ex-reduction" data-ex-mark="fix order-red">4. Reduction<span class="st"></span></a></li>
-    <li><a href="#ex-tensor" data-ex-mark="order-ten err">5. Matrix multiply and precision<span class="st"></span></a></li>
-    <li><a href="#ex-roofline" data-ex-mark="roofline">6. Roofline<span class="st"></span></a></li>
-    <li><a href="#ex-async" data-ex-mark="pipe">7. Pipeline<span class="st"></span></a></li>
-    <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">8. Online softmax<span class="st"></span></a></li>
-    <li><a href="#ex-backend" data-ex-mark="ptx ffma">9. PTX and SASS<span class="st"></span></a></li>
-    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">10. A race report<span class="st"></span></a></li>
+    <li><a href="#ex-workers" data-ex-mark="grid">1. Blocks and waves<span class="st"></span></a></li>
+    <li><a href="#ex-warp" data-ex-mark="warp">2. Divergence<span class="st"></span></a></li>
+    <li><a href="#ex-memory" data-ex-mark="sectors">3. Sectors<span class="st"></span></a></li>
+    <li><a href="#ex-shared" data-ex-mark="bank degree">4. Banks<span class="st"></span></a></li>
+    <li><a href="#ex-reduction" data-ex-mark="fix order-red">5. Reduction<span class="st"></span></a></li>
+    <li><a href="#ex-matmul" data-ex-mark="tiles">6. Shared-memory tiles<span class="st"></span></a></li>
+    <li><a href="#ex-tensor" data-ex-mark="err order-ten">7. Tensor cores<span class="st"></span></a></li>
+    <li><a href="#ex-fusion" data-ex-mark="chain">8. Fusion<span class="st"></span></a></li>
+    <li><a href="#ex-profiling" data-ex-mark="roofline">9. Roofline<span class="st"></span></a></li>
+    <li><a href="#ex-async" data-ex-mark="pipe">10. Pipeline<span class="st"></span></a></li>
+    <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Online softmax<span class="st"></span></a></li>
+    <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX and SASS<span class="st"></span></a></li>
+    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">13. A race report<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">The exercises need JavaScript to check answers. The answer key is on the instructors page.</p></noscript>
@@ -67,10 +73,30 @@
 <section class="band">
 <div class="w g2">
 <div>
-  <div class="chs">Chapters 1–2</div>
-  <h2 id="ex-warp">1. Which warps diverge?</h2>
-  <p>A warp diverges when its 32 lanes do not all agree on a condition. Then it runs both branches, one after the other, with part of the lanes masked off each time. A warp whose lanes all agree runs only one branch.</p>
-  <p>Work out which of the four warps of the block contain both outcomes, then count the instructions: a uniform warp issues one branch, a diverging warp issues both.</p>
+  <div class="chs">Chapter 1</div>
+  <h2 id="ex-workers">1. Blocks, threads past the end, waves</h2>
+  <p>A kernel is launched as a grid of whole blocks. The block count is n divided by the block size, rounded up, so the last block can hold threads past the end of the array, and <code>if (i &lt; n)</code> switches them off. The blocks then pass through the SMs in waves. An RTX 2080 Ti has 68 SMs, and a Turing SM holds at most 16 blocks and 1024 threads at a time.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Blocks = ⌈n ÷ B⌉ for blocks of B threads. Threads past the end = blocks × B − n. For the waves, assume that only the two limits above apply, since saxpy needs few registers and no shared memory. An SM then holds min(16, 1024 ÷ B) blocks, a wave is 68 times that, and the number of waves is the block count divided by one wave, rounded up. See chapter 1: <a href="workers.html#kernel">How a GPU program is written</a> and <a href="workers.html#waves">Waves</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="g1Q"></div>
+  <label for="g1A">Blocks to launch</label><input type="text" inputmode="numeric" id="g1A" autocomplete="off">
+  <label for="g1B">Threads past the end of the array</label><input type="text" inputmode="numeric" id="g1B" autocomplete="off">
+  <label for="g1W">Waves on an RTX 2080 Ti</label><input type="text" inputmode="numeric" id="g1W" autocomplete="off">
+  <div class="row"><button class="btn pri" id="g1C">Check</button><button class="btn" id="g1N">Another one</button></div>
+  <div class="fb" id="g1F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 2</div>
+  <h2 id="ex-warp">2. Which warps diverge?</h2>
+  <p>A warp diverges when a condition is true for some of its 32 lanes and false for others. Then it runs both branches, one after the other, with part of the lanes masked off each time. A warp whose lanes all agree runs only one branch.</p>
+  <p>Work out which of the four warps of the block contain both outcomes, then count the instructions. A uniform warp issues one branch, and a diverging warp issues both.</p>
   <details class="reveal"><summary>How to work it out</summary>
   <p>Warp <i>w</i> holds threads 32<i>w</i> … 32<i>w</i> + 31. Evaluate the condition at both ends and at any point where it changes value inside that range. A condition on <code>blockIdx.x</code> or on <code>threadIdx.x &gt;&gt; 5</code> is the same for all lanes of a warp and never diverges. See <a href="warp.html#mask">chapter 2, the mask</a>.</p></details>
 </div>
@@ -85,14 +111,14 @@
 </div>
 </section>
 
-<section class="band alt">
+<section class="band">
 <div class="w g2">
 <div>
   <div class="chs">Chapter 3</div>
-  <h2 id="ex-memory">2. How many sectors does a warp touch?</h2>
+  <h2 id="ex-memory">3. How many sectors does a warp touch?</h2>
   <p>Global memory is read in 32-byte sectors. When the 32 threads of a warp load one element each, the memory system collects the distinct sectors their addresses fall into and moves each sector once. The fewer sectors, the better coalesced the access.</p>
   <details class="reveal"><summary>How to work it out</summary>
-  <p>The byte address of lane <i>i</i> is <code>sizeof(T) × index(i)</code>. Its sector is that address divided by 32, rounded down. Count the distinct sectors over the 32 lanes. A <code>float</code> warp reading 32 neighbours needs 4 sectors (128 bytes); with stride 8 or more, every lane needs a sector of its own. See <a href="memory.html">chapter 3</a>.</p></details>
+  <p>The byte address of lane <i>i</i> is <code>sizeof(T) × index(i)</code>. Its sector is that address divided by 32, rounded down. Count the distinct sectors over the 32 lanes. A <code>float</code> warp reading 32 neighbours needs 4 sectors (128 bytes). With stride 8 or more, every lane needs a sector of its own. The exercise counts 32-byte sectors, the unit of L1 and L2, and chapter 3 shows that the recorded GPU's DRAM behaves as if it moved 64 bytes at a time. See <a href="memory.html">chapter 3</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="q" id="e2Q"></div>
@@ -103,12 +129,12 @@
 </div>
 </section>
 
-<section class="band">
+<section class="band alt">
 <div class="w g2">
 <div>
   <div class="chs">Chapter 4</div>
-  <h2 id="ex-shared">3. Banks and conflicts</h2>
-  <p>Shared memory is split into 32 banks of 4-byte words: word <i>k</i> lives in bank <i>k</i> mod 32. In one pass each bank delivers one word. If lanes of a warp ask one bank for several different words, the request is split into as many passes; that number is the conflict degree. Lanes reading the <em>same</em> word get it by broadcast, without a conflict.</p>
+  <h2 id="ex-shared">4. Banks and conflicts</h2>
+  <p>Shared memory is split into 32 banks of 4-byte words, and word <i>k</i> lives in bank <i>k</i> mod 32. In one pass each bank delivers one word. If lanes ask one bank for several different words, the request is split into one pass per distinct word in the busiest bank. That count n is the conflict degree, and the access has an n-way bank conflict. Lanes reading the <em>same</em> word get it by broadcast, without a conflict.</p>
   <details class="reveal"><summary>How to work it out</summary>
   <p>Turn each address into a word index (bytes ÷ 4; for a 2-D array, row × row length + column). The bank is the index mod 32. For the degree, group the 32 word indices by bank, count the <em>distinct</em> words in each group, and take the largest count. For <code>s[lane * S]</code> the result is gcd(S, 32). See <a href="shared.html#banks">chapter 4, the rule</a>.</p></details>
 </div>
@@ -129,10 +155,10 @@
 </div>
 </section>
 
-<section class="band alt">
+<section class="band">
 <div class="w">
   <div class="chs">Chapter 5</div>
-  <h2 id="ex-reduction">4. Fix a reduction step, then order the kernels</h2>
+  <h2 id="ex-reduction">5. Fix a reduction step, then order the kernels</h2>
 <div class="g2">
 <div>
   <p>This is the tree step of a block reduction with sequential addressing (step 3 of chapter 5), but its barrier was lost. Every block of 256 threads now returns a wrong sum on some runs and a right one on others.</p>
@@ -140,7 +166,7 @@
   if (t &lt; k) s[t] += s[t + k];
 }</pre>
   <div class="co check mc" data-right="c" data-ex="fix">
-    <div class="h"><span>Which body is correct?</span></div>
+    <h3 class="h"><span>Which body is correct?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b><code>if (t &lt; k) { s[t] += s[t + k]; __syncthreads(); }</code></button>
       <button class="btn" data-o="b"><b>B</b><code>s[t] += s[t + k];
@@ -151,17 +177,36 @@ __syncthreads();</code></button>
 __syncwarp();</code></button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="a" hidden>A barrier inside a branch that only some threads take is undefined: threads with <code>t ≥ k</code> never arrive, and the block may hang or continue with half the writes unseen.</div>
-    <div class="why" data-o="b" hidden>Every thread reaches the barrier once per step, so all additions of one level are visible before the next level reads them.</div>
-    <div class="why" data-o="c" hidden>Without the condition, threads above <code>k</code> also add, and thread <code>t</code> reads <code>s[t + k]</code> while thread <code>t + k</code> writes it: a new race, and reads past the end of the array.</div>
+    <div class="why" data-o="a" hidden>A barrier inside a branch that only some threads take is undefined. Threads with <code>t ≥ k</code> never arrive, and the block may hang or continue with half the writes unseen.</div>
+    <div class="why" data-o="b" hidden>Without the condition, threads above <code>k</code> also add, and thread <code>t</code> reads <code>s[t + k]</code> while thread <code>t + k</code> writes it. That is a new race, and the code also reads past the end of the array.</div>
+    <div class="why" data-o="c" hidden>Every thread reaches the barrier once per step, so all additions of one level are visible before the next level reads them.</div>
     <div class="why" data-o="d" hidden><code>__syncwarp()</code> orders only the 32 threads of one warp. While <code>k ≥ 32</code>, a thread reads a value written by another warp, which this does not wait for.</div>
   </div>
 </div>
 <div class="panel">
   <h3 style="margin-top:0">Order four reduction kernels by recorded time</h3>
-  <p class="m" style="font-size:15px">Steps 1–4 of chapter 5, each summing the same 2²⁵ floats: interleaved addressing with a divergent branch, interleaved with a strided index, sequential addressing, and the first add done during the load.</p>
+  <p class="m" style="font-size:15px">Steps 1–4 of chapter 5 each sum the same 2²⁵ floats: interleaved addressing with a divergent branch, interleaved with a strided index, sequential addressing, and the first add done during the load.</p>
   <div class="ord" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
 </div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 6</div>
+  <h2 id="ex-matmul">6. What a shared-memory tile saves</h2>
+  <p>Without tiles, every thread of a matrix product reads a row of A and a column of B from global memory, which makes 2 loads for each fused multiply-add (FMA). With T × T tiles, a block copies a tile of A and a tile of B into shared memory once per step of k, and every thread then uses each copied number T times.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Loads per FMA = 2 ÷ T; a fraction such as 1/16 is accepted. For the DRAM traffic, assume no cache helps. Every number of A and of B is then read n ÷ T times, so the traffic is 2 · n² · (n ÷ T) · 4 bytes. Give it in GB (10⁹ bytes). See <a href="matmul.html#tiles">chapter 6, shared-memory tiles</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="t6Q"></div>
+  <label for="t6A">Global loads per FMA</label><input type="text" inputmode="decimal" id="t6A" autocomplete="off">
+  <label for="t6B">DRAM traffic with no cache, GB</label><input type="text" inputmode="decimal" id="t6B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="t6C">Check</button><button class="btn" id="t6N">Another one</button></div>
+  <div class="fb" id="t6F" hidden role="status"></div>
 </div>
 </div>
 </section>
@@ -169,11 +214,11 @@ __syncwarp();</code></button>
 <section class="band">
 <div class="w g2">
 <div>
-  <div class="chs">Chapters 6–7</div>
-  <h2 id="ex-tensor">5. Tensor cores: speed and precision</h2>
-  <p>The same 4096 × 4096 product four ways: FP32 on CUDA cores (cuBLAS), FP16 inputs on tensor cores with FP32 accumulation and with FP16 accumulation (cuBLAS), and a hand-written WMMA kernel in which each warp computes one 16 × 16 tile of C and reads its operands straight from global memory.</p>
+  <div class="chs">Chapter 7</div>
+  <h2 id="ex-tensor">7. Tensor cores: speed and precision</h2>
+  <p>The recorded program computes the same 4096 × 4096 product four ways: FP32 on CUDA cores (cuBLAS), FP16 inputs on tensor cores with FP32 accumulation and with FP16 accumulation (cuBLAS), and a hand-written WMMA kernel in which each warp computes one 16 × 16 tile of C and reads its operands straight from global memory.</p>
   <div class="co check mc" id="mcErr" data-right="" data-ex="err">
-    <div class="h"><span>How does the error of FP16 accumulation compare with FP32 accumulation, both with FP16 inputs?</span></div>
+    <h3 class="h"><span>How does the error of FP16 accumulation compare with FP32 accumulation, both with FP16 inputs?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>about the same</button>
       <button class="btn" data-o="b"><b>B</b>about 10 times larger</button>
@@ -181,7 +226,7 @@ __syncwarp();</code></button>
       <button class="btn" data-o="d"><b>D</b>about 1000 times larger</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> The largest relative error with FP16 accumulation is <b id="errX"></b> times that with FP32 accumulation. FP16 keeps 11 significant bits: once a running sum of 4096 products grows, each new product is rounded to the spacing of a large number. FP32 accumulation keeps 24 bits, so only the inputs carry FP16 rounding. See <a href="tensor.html">chapter 7</a>.</div>
+    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> The largest relative error with FP16 accumulation is <b id="errX"></b> times that with FP32 accumulation. FP16 keeps 11 significant bits, so once a running sum of 4096 products grows, each new product is rounded to the spacing of a large number. FP32 accumulation keeps 24 bits. The error that remains (<span id="err32"></span> here) comes from how the tensor core adds, not from the inputs, which the reference already rounds to FP16. See <a href="tensor.html">chapter 7</a>.</div>
   </div>
 </div>
 <div class="panel">
@@ -194,12 +239,31 @@ __syncwarp();</code></button>
 <section class="band alt">
 <div class="w g2">
 <div>
-  <div class="chs">Chapters 8–9</div>
-  <h2 id="ex-roofline">6. Place a kernel on the roofline</h2>
-  <p>The roofline says how fast a kernel can be at most: the lower of the compute peak and memory bandwidth × arithmetic intensity, where intensity is floating-point operations per byte moved to and from DRAM. For an RTX 2080 Ti the datasheet gives about 13.4 TFLOP/s in FP32 and 616 GB/s, so the ridge lies near 22 FLOP/byte.</p>
+  <div class="chs">Chapter 8</div>
+  <h2 id="ex-fusion">8. Count the bytes of a chain</h2>
+  <p>Run as one kernel per operation, a chain of element-wise operations writes every intermediate result to GPU memory and reads it back in the next kernel. Fused into one kernel, the intermediates stay in registers, and only the input arrays are read and the final result written.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Every array holds 4-byte floats. Run separately, each kernel reads each of its inputs (the previous result, and a second array if the operation has one) and writes one result, 4 bytes each per element, and you add up the kernels. Fused, the chain moves 4 bytes for each input array of the whole chain (<code>x</code> and every second array) and 4 for <code>y</code>. See <a href="fusion.html#chain">chapter 8, a model of any chain</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q chain" id="c8Q"></div>
+  <label for="c8A">Bytes per element, one kernel per operation</label><input type="text" inputmode="numeric" id="c8A" autocomplete="off">
+  <label for="c8B">Bytes per element, fused into one kernel</label><input type="text" inputmode="numeric" id="c8B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="c8C">Check</button><button class="btn" id="c8N">Another one</button></div>
+  <div class="fb" id="c8F" hidden role="status"></div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w g2">
+<div>
+  <div class="chs">Chapter 9</div>
+  <h2 id="ex-profiling">9. Place a kernel on the roofline</h2>
+  <p>The roofline gives the highest speed a kernel can reach, the lower of the compute peak and memory bandwidth × arithmetic intensity, where intensity is floating-point operations per byte moved to and from DRAM. For an RTX 2080 Ti the datasheet gives about 13.4 TFLOP/s in FP32 and 616 GB/s, so the ridge lies near 22 FLOP/byte.</p>
   <p>For each kernel the page gives the operation count and the minimum byte count derived from its code, and the recorded time. Compute the intensity, decide which roof is above the point, and the chart places the kernel.</p>
   <details class="reveal"><summary>How to work it out</summary>
-  <p>Intensity = FLOP ÷ bytes. Left of the ridge, the bandwidth roof is the lower one: the kernel is memory-bound. Right of it, the compute roof is. Achieved GFLOP/s = FLOP ÷ time; compare with the roof at that intensity. The recording host could not read GPU performance counters, so these byte counts come from the code, not from a profiler. See <a href="profiling.html">chapter 9</a>.</p></details>
+  <p>Intensity = FLOP ÷ bytes. Left of the ridge the bandwidth roof is the lower one, and the kernel is memory-bound. Right of it, the compute roof is the lower one. Achieved GFLOP/s = FLOP ÷ time. Compare it with the roof at that intensity. The recording host could not read GPU performance counters, so these byte counts come from the code, not from a profiler. See <a href="profiling.html">chapter 9</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="lbl">Kernel</div>
@@ -215,14 +279,14 @@ __syncwarp();</code></button>
 </div>
 </section>
 
-<section class="band">
+<section class="band alt">
 <div class="w g2">
 <div>
   <div class="chs">Chapter 10</div>
-  <h2 id="ex-async">7. How long does a pipeline take?</h2>
+  <h2 id="ex-async">10. How long does a pipeline take?</h2>
   <p>A buffer is split into chunks. Each chunk is copied to the GPU, processed by a kernel, and copied back. In one stream every operation waits for the previous one. In several streams, a copy of one chunk can run while another chunk is being processed, because copies in each direction and kernels use different engines.</p>
   <details class="reveal"><summary>How to work it out</summary>
-  <p>In order: chunks × (in + kernel + out). Pipelined, with one engine per stage: the first chunk takes in + kernel + out, and after that the slowest stage sets the pace, one chunk per its duration. Real GPUs fall short of this model; the recorded timeline in chapter 10 shows by how much. See <a href="async.html#streams">chapter 10, streams and engines</a>.</p></details>
+  <p>In order: chunks × (in + kernel + out). Pipelined, with one engine per stage, the first chunk takes in + kernel + out, and after that the slowest stage sets the pace, one chunk per its duration. Real GPUs fall short of this model, and the recorded timeline in chapter 10 shows by how much. See <a href="async.html#streams">chapter 10, streams and engines</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="q" id="e7Q"></div>
@@ -235,25 +299,25 @@ __syncwarp();</code></button>
 </div>
 </section>
 
-<section class="band alt">
+<section class="band">
 <div class="w g2">
 <div>
   <div class="chs">Chapter 11</div>
-  <h2 id="ex-attention">8. Run online softmax by hand</h2>
+  <h2 id="ex-attention">11. Run online softmax by hand</h2>
   <p>FlashAttention never stores a whole row of scores. It reads them tile by tile and keeps two numbers per row: the largest score so far, m, and the sum of exponentials relative to it, l. When a new score x arrives:</p>
 <pre data-lang="python" data-label="online softmax, one score at a time">m_new = max(m, x)
 l = l * exp(m - m_new) + exp(x - m_new)
 m = m_new</pre>
-  <p>Start with m = −∞ and l = 0. The result equals Σ exp(xⱼ − max x) computed with the whole row in hand.</p>
+  <p>Start with m = −∞ and l = 0. At the end, l equals Σ exp(xⱼ − max x), the same sum as computed over the whole row at once.</p>
   <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
-    <div class="h"><span>Why multiply the old sum by exp(m − m_new)?</span></div>
+    <h3 class="h"><span>Why multiply the old sum by exp(m − m_new)?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>to keep the sum below 1</button>
       <button class="btn" data-o="b"><b>B</b>its terms were taken relative to the old maximum and must be moved to the new one</button>
       <button class="btn" data-o="c"><b>C</b>to round the sum to FP16</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new): one multiplication rescales every term at once, which is what lets the row be processed tile by tile.</div>
+    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new). One multiplication rescales every term at once, and that lets the row be processed tile by tile.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -265,14 +329,14 @@ m = m_new</pre>
 </div>
 </section>
 
-<section class="band">
+<section class="band alt">
 <div class="w g2">
 <div>
   <div class="chs">Chapter 12</div>
-  <h2 id="ex-backend">9. PTX or SASS?</h2>
-  <p>The kernel <code>y = relu(a·x + y)</code> of chapter 12, compiled for sm_75, exists twice in the record: as PTX, the virtual instruction set that <code>nvcc</code> emits, and as SASS, the machine code that <code>ptxas</code> makes from it. The lines on the right come from both files.</p>
+  <h2 id="ex-backend">12. PTX or SASS?</h2>
+  <p>The kernel <code>y = relu(a·x + y)</code> of chapter 12, compiled for sm_75, exists twice in the record: as PTX, the virtual instruction set that <code>nvcc</code> emits, and as SASS, the machine code that <code>ptxas</code> makes from it. The lines in the exercise panel come from both files.</p>
   <div class="co check mc" data-right="a" data-ex="ffma">
-    <div class="h"><span>The PTX line <code>fma.rn.f32 %f4, %f2, %f1, %f3;</code> becomes which SASS instruction?</span></div>
+    <h3 class="h"><span>The PTX line <code>fma.rn.f32 %f4, %f2, %f1, %f3;</code> becomes which SASS instruction?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b><code>FFMA</code></button>
       <button class="btn" data-o="b"><b>B</b><code>IMAD</code></button>
@@ -280,7 +344,7 @@ m = m_new</pre>
       <button class="btn" data-o="d"><b>D</b><code>LDG.E.SYS</code></button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code>: a fused multiply-add in FP32. Note the third operand: <code>a</code> is not loaded into a register at all but read from the constant bank where kernel parameters live. <code>IMAD</code> is the integer multiply-add that computes the index, <code>FMNMX</code> the <code>max</code> of relu.</div>
+    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code> is a fused multiply-add in FP32. Its third operand, <code>c[0x0][0x164]</code>, reads <code>a</code> straight from the constant bank where kernel parameters live, so <code>a</code> is not loaded into a register at all. <code>IMAD</code> is the integer multiply-add that computes the index, and <code>FMNMX</code> is the <code>max</code> of relu.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -292,40 +356,40 @@ m = m_new</pre>
 </div>
 </section>
 
-<section class="band alt">
+<section class="band">
 <div class="w">
   <div class="chs">Chapter 13</div>
-  <h2 id="ex-races">10. Read a race report</h2>
+  <h2 id="ex-races">13. Read a race report</h2>
 <div class="g2">
 <div>
-  <p>The block reverse of chapter 13, launched without its barrier, under <code>compute-sanitizer --tool racecheck</code>. The first lines of the recorded report and the kernel:</p>
-  <runlog src="runs/2026-12-12/13-races_racecheck.txt" lines="1-4"/>
+  <p>The block reverse of chapter 13 was run without its barrier under <code>compute-sanitizer --tool racecheck</code>. Below are the first lines of the recorded report and the kernel.</p>
+  <runlog src="runs/latest/13-races_racecheck.txt" lines="1-4"/>
   <codefile src="programs/13-races/races.cu" lang="cuda" lines="7-13"/>
-  <p class="cap">The listing starts at line 7 of <code>races.cu</code>: line 10 writes <code>s[t]</code>, line 11 is the conditional barrier, line 12 reads <code>s[255 - t]</code>.</p>
+  <p class="cap">The listing starts at line 7 of <code>races.cu</code>.</p>
 </div>
 <div>
   <div class="co check mc" data-right="a" data-ex="race-line">
-    <div class="h"><span>Which source line performs the write in the reported pair?</span></div>
+    <h3 class="h"><span>Which source line performs the write in the reported pair?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>line 10, <code>s[t] = d[…]</code></button>
       <button class="btn" data-o="b"><b>B</b>line 12, <code>d[…] = s[255 - t]</code></button>
       <button class="btn" data-o="c"><b>C</b>line 11, the barrier</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>The report names the write at <code>races.cu:10</code> and the read at <code>races.cu:12</code>; <code>+0xa0</code> and <code>+0xc0</code> are the offsets of the two instructions in the kernel's SASS.</div>
+    <div class="why" data-o="*" hidden>The report names the write at <code>races.cu:10</code> and the read at <code>races.cu:12</code>. The offsets <code>+0xa0</code> and <code>+0xc0</code> are those of the two instructions in the kernel's SASS.</div>
   </div>
   <div class="co check mc" data-right="c" data-ex="race-mem">
-    <div class="h"><span>In which memory is the race?</span></div>
+    <h3 class="h"><span>In which memory is the race?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>global memory: line 12 writes <code>d</code></button>
       <button class="btn" data-o="b"><b>B</b>registers</button>
       <button class="btn" data-o="c"><b>C</b>shared memory: <code>s</code> is written by one thread and read by another</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>Thread <code>t</code> reads <code>s[255 − t]</code>, which thread <code>255 − t</code> writes, in another warp. racecheck tracks shared memory only; each thread writes its own element of <code>d</code>, so global memory has no conflict here.</div>
+    <div class="why" data-o="*" hidden>Thread <code>t</code> reads <code>s[255 − t]</code>, which thread <code>255 − t</code> writes, in another warp. racecheck tracks shared memory only. In global memory each thread writes its own element of <code>d</code>, so there is no conflict there.</div>
   </div>
   <div class="co check mc" data-right="c" data-ex="race-fix">
-    <div class="h"><span>What removes the race?</span></div>
+    <h3 class="h"><span>What removes the race?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>declare <code>s</code> as <code>volatile</code></button>
       <button class="btn" data-o="b"><b>B</b><code>__syncwarp()</code> between lines 10 and 12</button>
@@ -333,10 +397,10 @@ m = m_new</pre>
       <button class="btn" data-o="d"><b>D</b>an <code>atomicExch</code> on line 12</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>The read must happen after a write by another warp of the block, which only a block-wide barrier guarantees. <code>volatile</code> stops caching in registers but orders nothing between warps; <code>__syncwarp()</code> covers one warp; an atomic makes the single access indivisible but not ordered after the write. Line 11 does exactly C when the kernel is called with <code>barrier = true</code>.</div>
+    <div class="why" data-o="*" hidden>The read must happen after a write by another warp of the block, which only a block-wide barrier guarantees. <code>volatile</code> stops caching in registers but orders nothing between warps. <code>__syncwarp()</code> covers one warp. An atomic makes the single access indivisible but does not order it after the write. Line 11 does what C describes when the kernel is called with <code>barrier = true</code>.</div>
   </div>
   <div class="co check mc" id="mcCnt" data-right="" data-ex="counter">
-    <div class="h"><span>Each of 1,048,576 threads runs <code>*c += 1</code> on one counter. Where did the recorded runs end?</span></div>
+    <h3 class="h"><span>Each of 1,048,576 threads runs <code>*c += 1</code> on one counter. Where did the recorded runs end?</span></h3>
     <div class="opts">
       <button class="btn" data-o="a"><b>A</b>exactly at the number of threads</button>
       <button class="btn" data-o="b"><b>B</b>between a third of it and all of it</button>
@@ -350,10 +414,10 @@ m = m_new</pre>
 </div>
 </section>
 
-<section class="band">
+<section class="band alt">
 <div class="w">
   <h2 id="predictions">Your predictions</h2>
-  <p>Every chapter asks you to predict a result before it shows the measurement. The answers you gave are kept in this browser. Here they are by chapter, checked against the answer each chapter gives; follow a link to see the question again.</p>
+  <p>Every chapter asks you to predict a result before it shows the measurement. The answers you gave are kept in this browser. Below they are listed by chapter and checked against the answer each chapter gives. Follow a link to see the question again.</p>
   <div id="pS" role="status"></div>
 </div>
 </section>

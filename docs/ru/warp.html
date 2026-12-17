@@ -13,8 +13,8 @@
 </head>
 <body>
 <a class="skip" href="#main">К содержанию</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class="on"></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../warp.html" hreflang="en">EN</a> · RU</span></div></header>
-<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#split">Прежде чем читать дальше: важно ли, как разделились потоки?</a><a href="#mask">Маска и точка схождения</a><a href="#volta">Независимые потоки: что изменилось в Volta</a><a href="#shfl">Обмен внутри варпа: регистр соседа без памяти</a><a href="#recorded">Записано: расхождение на настоящей видеокарте</a><a href="#bench">Вживую: найдите ширину варпа своей видеокарты</a><a href="#compiler">Что компилятор делает с ветвлениями</a></div></nav>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="Главы"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class="on"></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Разделяемая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class=""></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../warp.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><span class="mins">Около 30 мин</span><a href="#split">Прежде чем читать дальше: важно ли, как разделились потоки?</a><a href="#mask">Маска и точка схождения</a><a href="#volta">Независимые потоки: что изменилось в Volta</a><a href="#shfl">Обмен внутри варпа: регистр соседа без памяти</a><a href="#recorded">Записано: расхождение на настоящей видеокарте</a><a href="#bench">Вживую: найдите ширину варпа своей видеокарты</a><a href="#compiler">Что компилятор делает с ветвлениями</a></div></nav>
 <main id="main">
 
 <style>
@@ -39,19 +39,21 @@
 .bo{font:14px/1.8 "IBM Plex Mono",monospace}.bo b{color:var(--cu)}
 #fF{min-height:330px}.prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.sg{grid-template-columns:minmax(0,1fr)}.sg .cdw{order:2}}
-@media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}}
+.nv{display:none;font:13px/1.6 "IBM Plex Mono",monospace;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}
+@media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}.nv{display:block}}
+@media(forced-colors:active){.dv i,.tc i,.bits i,.bal i,.key i,.cd div{forced-color-adjust:none}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Глава 2</div>
-<h1>Варп изнутри: 32 потока, одна инструкция</h1>
-<p class="lead">Глава 1 закончилась на варпе: 32 потока, которым планировщик выдаёт по одной инструкции на всех. Эта глава — о том, что происходит, когда коду нужно, чтобы потоки делали разное. Ниже варп выполняет программу шаг за шагом: каждый столбец — поток (<em>дорожка</em>), каждая строка — инструкция, которую выдал планировщик.</p>
+<h1>Варп изнутри: 32 потока, одна инструкция</h1>
+<p class="lead">Глава 1 закончилась на варпе: 32 потока, которым планировщик выдаёт по одной инструкции на всех. Эта глава о том, что делает варп, когда код требует от его потоков разных действий. В симуляторе ниже варп выполняет программу шаг за шагом: каждый столбец — поток, или <em>дорожка</em>, а каждая строка — инструкция, которую выдал планировщик.</p>
 <div class="panel chip" style="margin-top:24px">
   <div id="sN" style="margin-bottom:14px"></div>
   <div class="sg">
     <div class="cdw">
-      <div class="lbl">Код ядра; рядом с номером строки — сколько раз варп её выполнил</div>
+      <div class="lbl">Код ядра; рядом с номером строки — сколько раз варп её выполнил</div>
       <div class="cd" id="sC"></div>
       <div id="sX" style="margin-top:14px;display:grid;gap:10px"></div>
       <p class="cap" id="sT"></p>
@@ -61,8 +63,9 @@
       <div class="lbl" style="margin:16px 0 0 2.6em">дорожки варпа 0–31 →</div>
       <div class="lanes" style="margin-top:4px"><span>стр.</span><div class="lh" id="sH"></div></div>
       <div class="lanes" id="sDw" style="margin-top:4px" hidden><span id="sDl">x</span><div class="dv" id="sD"></div></div>
+      <p class="nv" id="sDn" hidden></p>
       <div class="tw"><div id="sR"></div></div>
-      <div class="key"><span><i style="background:var(--au)"></i>общий код</span><span><i style="background:var(--cu)"></i>ветка then</span><span><i style="background:var(--te)"></i>ветка else</span><span><i style="background:var(--vi)"></i>вложенная ветка</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>дорожка выключена маской</span></div>
+      <div class="key"><span><i style="background:var(--au)"></i>общий код</span><span><i style="background:var(--cu)"></i><span id="kA">ветка then</span></span><span><i style="background:var(--te)"></i>ветка else</span><span><i style="background:var(--vi)"></i>вложенная ветка</span><span><i style="background:repeating-linear-gradient(45deg,var(--off) 0 3px,transparent 3px 6px);outline:1px solid var(--off)"></i>дорожка выключена маской</span></div>
     </div>
   </div>
   <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.</p></noscript>
@@ -74,7 +77,7 @@
 <div class="w g2">
 <div>
 <h2 id="split">Прежде чем читать дальше: важно ли, как разделились потоки?</h2>
-<p>В симуляторе <code>if (lane &lt; 16)</code> отправляет по 16 потоков в каждую сторону. Пусть теперь в каждом варпе один поток идёт в <code>else</code>, а 31 — в <code>then</code>. Ядро ниже делает ровно это, по 4096 умножений-сложений в каждой ветке.</p>
+<p>В симуляторе <code>if (lane &lt; 16)</code> отправляет по 16 потоков в каждую сторону. Пусть теперь в каждом варпе один поток идёт в <code>else</code>, а 31 — в <code>then</code>. Ниже — такое ядро, в каждой его ветке 4096 умножений-сложений (FMA).</p>
 <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L17">programs/02-warp/divergence.cu · 17-27</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">one_out</span>(<span class="t">float</span>* buf, <span class="t">int</span> iters) {
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> x = buf[i];
@@ -89,13 +92,13 @@
 </div>
 <div class="co predict" id="p-split" data-right="b">
   <div class="h">Предскажите</div>
-  <p>По сравнению с разбиением 16:16 ядро с разбиением 31:1 работает:</p>
+  <p>По сравнению с разбиением 16:16 ядро с разбиением 31:1 работает:</p>
   <div class="opts">
-    <button class="btn" data-o="a"><b>A</b>примерно 1/16 времени: не в ногу идёт лишь один поток</button>
-    <button class="btn" data-o="b"><b>B</b>примерно столько же: обе ветки всё равно выполняются целиком</button>
-    <button class="btn" data-o="c"><b>C</b>примерно половину времени: половина работы в одной ветке</button>
+    <button class="btn" data-o="a"><b>A</b>примерно вдвое быстрее: ветка else идёт лишь для одной дорожки, это дёшево</button>
+    <button class="btn" data-o="b"><b>B</b>примерно столько же: варп всё равно выполняет обе ветки полностью</button>
+    <button class="btn" data-o="c"><b>C</b>примерно вдвое дольше: 31 дорожка в одной ветке стоит в очереди к вычислительным блокам</button>
   </div>
-  <div class="ans" hidden><p><b class="verdict"></b> У варпа один счётчик команд. Пока хотя бы одной дорожке нужен <code>else</code>, варп проходит <code>else</code>, а остальные 31 дорожка выключены маской. 31:1 и 16:16 стоят одинаково; ветку пропускает только 32:0, когда все дорожки согласны. Записанный прогон:</p>
+  <div class="ans" hidden><p><b class="verdict"></b> Варп выдаёт одну инструкцию сразу всем своим дорожкам. Пока хотя бы одной дорожке нужен <code>else</code>, варп выполняет <code>else</code>, а остальные 31 дорожка выключены маской. Разбиение 31:1 стоит столько же, сколько 16:16. Ветку пропускает только 32:0, когда все дорожки согласны. Записанный прогон:</p>
   <div class="kv" id="rS"></div></div>
 </div>
 </div>
@@ -105,24 +108,24 @@
 <div class="w g2">
   <div>
     <h2 id="mask">Маска и точка схождения</h2>
-    <p>У варпа один счётчик команд на все потоки, поэтому выполнить <code>then</code> и <code>else</code> одновременно он не может. Железо поступает так:</p>
+    <p>Варп выдаёт инструкцию сразу всем дорожкам, поэтому выполнить <code>then</code> и <code>else</code> в одном такте он не может. Вместо этого железо действует в четыре шага:</p>
     <ol>
-      <li>Вычисляет условие во всех 32 потоках и получает 32-битную <b>маску</b>: 1 — потоку в <code>then</code>, 0 — в <code>else</code>.</li>
-      <li>Выполняет <code>then</code> с этой маской: дорожки с нулём выключены, их результаты не записываются.</li>
+      <li>Вычисляет условие во всех 32 потоках и получает 32-битную <b>маску</b>: 1 — потоку в <code>then</code>, 0 — в <code>else</code>.</li>
+      <li>Выполняет <code>then</code> с этой маской. Дорожки с нулём выключены, и их результаты не записываются.</li>
       <li>Выполняет <code>else</code> с обратной маской.</li>
       <li>В <b>точке схождения</b>, сразу после закрывающей скобки, снова включает все дорожки.</li>
     </ol>
     <p>Отсюда три правила, и симулятор показывает каждое:</p>
     <ul>
-      <li>Цена расхождения не зависит от того, как разделились потоки: 16:16 и 31:1 платят за обе ветки целиком.</li>
-      <li>Расхождение бывает только внутри варпа. Если все 32 потока пошли в одну сторону, вторая ветка не выполняется вовсе, даже если в неё пойдёт соседний варп.</li>
-      <li>Цикл длится столько, сколько его самый медленный поток: один поток со 100 итерациями держит 31 соседа.</li>
+      <li>Цена расхождения не зависит от того, как разделились потоки. И при 16:16, и при 31:1 варп платит за обе ветки целиком.</li>
+      <li>Расхождение бывает только внутри варпа. Если все 32 потока пошли в одну сторону, вторая ветка не выполняется вовсе, даже если в неё пойдёт соседний варп.</li>
+      <li>Варп остаётся в цикле, пока из него не выйдет последний поток, поэтому один поток, которому нужно 100 итераций, задерживает остальные 31.</li>
     </ul>
   </div>
   <div class="panel">
     <div class="lbl">Маски для <code>if (lane &lt; 16) … else …</code>: стек, который железо ведёт для варпа</div>
     <div class="stk" id="mS"></div>
-    <p class="cap">Вложенные ветвления кладут на стек новые маски. На старых GPU это был буквально аппаратный стек масок; начиная с Volta устройство другое, но для программы всё выглядит так же.</p>
+    <p class="cap">Вложенные ветвления снова делят маску. До Volta железо хранило маски в стеке схождения, его ещё называют SIMT-стеком. Начиная с Volta у каждого потока свой счётчик команд, но разошедшийся варп по-прежнему выполняет ветки по очереди, и цена та же. Что изменилось, показывает следующий раздел.</p>
   </div>
 </div>
 </section>
@@ -131,20 +134,20 @@
 <div class="w g2">
   <div>
     <h2 id="volta">Независимые потоки: что изменилось в Volta</h2>
-    <p>До 2017 года у варпа был единственный счётчик команд, и пока варп шёл по ветке <code>then</code>, потоки из <code>else</code> ждали точки схождения. Из-за этого спин-блокировка между потоками одного варпа зависала навсегда: поток, взявший замок, ждал схождения, а остальные крутились в цикле, ожидая, когда он замок отпустит.</p>
-    <p>Начиная с Volta (V100, 2017) у каждого потока свой счётчик команд и свой стек вызовов — это <b>независимое планирование потоков</b>. Выполнение по-прежнему идёт варпами и с масками, но планировщик может переключиться между ветками, не дожидаясь, пока одна из них закончится. Блокировка справа теперь работает.</p>
-    <p>Цена: потоки варпа больше не обязаны идти в ногу. Код, который на это полагался и обменивался данными через общую память без барьера, теперь ошибочен. Ему нужен явный <code>__syncwarp()</code>, а операции варпа принимают маску участников, как <code>__shfl_xor_sync(0xffffffff, …)</code> в следующем разделе.</p>
+    <p>До 2017 года у варпа был единственный счётчик команд, и пока варп шёл по ветке <code>then</code>, потоки из <code>else</code> ждали точки схождения. Поэтому спин-блокировка между потоками одного варпа могла зависнуть навсегда, в зависимости от того, как компилятор расположил ветки. Если варп первым шёл по пути ожидания, поток, захвативший блокировку, ждал точки схождения, а остальные крутились в цикле и ждали, когда он её освободит.</p>
+    <p>Начиная с Volta (V100, 2017) у каждого потока свой счётчик команд и свой стек вызовов. Такую схему называют <b>независимым планированием потоков</b>. Выполнение по-прежнему идёт варпами и с масками, но планировщик может переключиться между ветками, не дожидаясь, пока одна из них закончится. Блокировка из примера теперь работает.</p>
+    <p>Платой стало то, что потоки варпа больше не обязаны идти в ногу. Код, который в расчёте на это обменивался данными через разделяемую память без барьера, теперь ошибочен. Ему нужен явный <code>__syncwarp()</code>, а операции варпа принимают маску участников, как <code>__shfl_xor_sync(0xffffffff, …)</code> в следующем разделе.</p>
   </div>
   <div>
-<div class="codebox"><div class="bar"><span>зависает до Volta, работает начиная с Volta</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__device__</span> <span class="t">int</span> lock = <span class="n">0</span>;
+<div class="codebox"><div class="bar"><span>может зависнуть до Volta, работает начиная с Volta</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__device__</span> <span class="t">int</span> lock = <span class="n">0</span>;
 </span><span class="ln" style="--i:0">
 </span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">k</span>(<span class="t">int</span>* counter) {
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">bool</span> done = <span class="k">false</span>;
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">while</span> (!done) {
-</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (<span class="f">atomicCAS</span>(&amp;lock, <span class="n">0</span>, <span class="n">1</span>) == <span class="n">0</span>) {   <span class="c">// взял замок</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (<span class="f">atomicCAS</span>(&amp;lock, <span class="n">0</span>, <span class="n">1</span>) == <span class="n">0</span>) {   <span class="c">// захватил блокировку</span>
 </span><span class="ln" style="--i:6"><span class="in">      </span>*counter += <span class="n">1</span>;
 </span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">__threadfence</span>();
-</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">atomicExch</span>(&amp;lock, <span class="n">0</span>);              <span class="c">// отпустил</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">atomicExch</span>(&amp;lock, <span class="n">0</span>);              <span class="c">// освободил</span>
 </span><span class="ln" style="--i:6"><span class="in">      </span>done = <span class="k">true</span>;
 </span><span class="ln" style="--i:4"><span class="in">    </span>}
 </span><span class="ln" style="--i:2"><span class="in">  </span>}
@@ -155,7 +158,7 @@
 </span><span class="ln" style="--i:0">smem[lane] = v;
 </span><span class="ln" style="--i:0"><span class="f">__syncwarp</span>();
 </span><span class="ln" style="--i:0">v += smem[lane ^ <span class="n">1</span>];</span></code></pre></div>
-    <p class="cap">Первый пример всё равно плох: 32 потока стоят в очереди к одному замку. Зато он хорошо показывает разницу между моделями. Ко второму глава 13 вернётся как к гонке данных.</p>
+    <p class="cap">Спин-блокировка, общая для потоков одного варпа, всё равно плохая практика, потому что 32 потока стоят в очереди к одной блокировке. В примере она лишь показывает, чем различаются две модели планирования. Глава 13 считает гонкой данных код, который полагается на синхронность варпа без <code>__syncwarp()</code>, как во втором примере.</p>
   </div>
 </div>
 </section>
@@ -165,8 +168,8 @@
 <h2 id="shfl">Обмен внутри варпа: регистр соседа без памяти</h2>
 <div class="g2">
   <div>
-    <p>В главе 1 говорилось, что регистры потока не видит никто. Есть одно исключение. Раз 32 потока варпа и так выполняют одну инструкцию, железо умеет переложить значение из регистра одного потока в регистр другого за одну инструкцию, минуя память. Это <b>shuffle</b>.</p>
-    <p>Классический пример — сумма 32 чисел. Каждый поток прибавляет значение потока, номер которого отличается от его собственного одним битом: на 16, затем на 8, 4, 2, 1. Через 5 шагов (log₂ 32) сумма лежит в каждом потоке. Через общую память каждый шаг потребовал бы записи, барьера и чтения.</p>
+    <p>Регистры потока принадлежат только ему (глава 1), но есть одно исключение. Все 32 потока варпа и так выполняются вместе, поэтому одна инструкция может переложить значение из регистра одной дорожки в регистр другой, минуя память. Такая инструкция называется <b>shuffle</b>.</p>
+    <p>Классический пример — сумма 32 чисел. Каждая дорожка прибавляет значение дорожки, чей индекс отличается от её собственного одним битом, на расстоянии 16, затем 8, 4, 2, 1. Через 5 шагов (log₂ 32) сумма лежит в каждом потоке. Через разделяемую память каждый шаг потребовал бы записи, барьера и чтения.</p>
     <div id="fM" style="margin:14px 0 10px"></div>
 <div id="fC0"><div class="codebox"><div class="bar"><span>бабочка</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="t">float</span> v = data[i];
 </span><span class="ln" style="--i:0"><span class="c">// обмен с дорожкой lane ^ offset</span>
@@ -178,13 +181,14 @@
 </span><span class="ln" style="--i:0"><span class="k">for</span> (<span class="t">int</span> offset = <span class="n">16</span>; offset &gt; <span class="n">0</span>; offset /= <span class="n">2</span>)
 </span><span class="ln" style="--i:2"><span class="in">  </span>v += <span class="f">__shfl_down_sync</span>(<span class="n">0xffffffff</span>, v, offset);
 </span><span class="ln" style="--i:0"><span class="c">// правильная сумма только в дорожке 0</span></span></code></pre></div></div>
-    <p class="cap">В WGSL это одна функция, <code>subgroupAdd(v)</code>; внутри браузер и драйвер делают те же шаги. Глава 5 использует этот обмен как последний шаг редукции.</p>
+    <p class="cap">В WGSL такая сумма — одна функция, <code>subgroupAdd(v)</code>, и браузер с драйвером выполняют её теми же шагами. Глава 5 использует этот обмен как последний шаг редукции.</p>
   </div>
   <div class="panel">
     <h3 style="margin-top:0">Голосование: ballot, any, all</h3>
-    <p>Другая частая операция варпа собирает по биту от каждого потока: кто из нас прошёл условие? Получается та же маска, что в разделе о ветвлениях, только теперь она в руках программы.</p>
+    <p>Голосование варпа собирает от каждой дорожки по биту, и бит установлен, если предикат дорожки истинен. <code>__ballot_sync</code> возвращает все 32 бита одной маской. Маска та же, что в разделе о ветвлениях, но теперь с ней работает программа.</p>
     <div id="vP"></div>
     <div class="bal" id="vB"></div>
+    <p class="nv" id="vN"></p>
     <div class="bo" id="vO"></div>
   </div>
 </div>
@@ -200,7 +204,7 @@
 <div class="w g2">
   <div>
     <h2 id="recorded">Записано: расхождение на настоящей видеокарте</h2>
-    <p>Ядро из предсказания, где ветку выбирает <code>(threadIdx.x / G) &amp; 1</code>. При <code>G = 1</code> соседние потоки чередуются: A, B, A, B, — и в каждом варпе есть обе ветки. При <code>G = 32</code> варп состоит из 32 потоков A, следующий — из 32 потоков B. Как только <code>G</code> дорастает до ширины варпа, каждый варп выполняет одну ветку, и время должно упасть вдвое.</p>
+    <p>Ядро взято из вопроса выше, а ветку в нём выбирает <code>(threadIdx.x / G) &amp; 1</code>. При <code>G = 1</code> соседние потоки чередуются как A, B, A, B, поэтому в каждом варпе есть обе ветки. При <code>G = 32</code> один варп состоит из 32 потоков A, а следующий — из 32 потоков B. Как только <code>G</code> дорастает до ширины варпа, каждый варп выполняет одну ветку, и время должно упасть вдвое.</p>
     <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/02-warp/divergence.cu#L1">programs/02-warp/divergence.cu · 1-15</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="c">// Chapter 2: branch divergence. Threads take branch A or B by (lane / G) &amp; 1.</span>
 </span><span class="ln" style="--i:0"><span class="c">// While G is below the warp width, every warp runs both branches.</span>
 </span><span class="ln" style="--i:0"><span class="p">#include &quot;../common/bench.cuh&quot;</span>
@@ -216,7 +220,7 @@
 </span><span class="ln" style="--i:2"><span class="in">  </span>buf[i] = x;
 </span><span class="ln" style="--i:0">}
 </span><span class="ln" style="--i:0"></span></code></pre></div>
-    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/02-warp_divergence.tsv">сырая запись: 02-warp_divergence.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> на NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/02-warp_divergence.tsv">сырая запись: 02-warp_divergence.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
 # clock_mhz	1545
@@ -254,7 +258,7 @@ split	ms
   <div>
     <h2 id="bench">Вживую: найдите ширину варпа своей видеокарты</h2>
     <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
-    <p>Тот же опыт на WGSL: браузер запускает его на вашей видеокарте. У NVIDIA и Apple ступенька будет на 32; у AMD — на 32 или 64; у Intel — на 8, 16 или 32.</p>
+    <p>Тот же опыт, только на WGSL, браузер запускает на вашей видеокарте. У NVIDIA и Apple ступенька будет на 32; у AMD — на 32 или 64; у Intel — на 8, 16 или 32.</p>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
     <div class="prog"><i id="bPr"></i></div>
 <div class="codebox"><div class="bar"><span>kernel.wgsl</span><button class="copy" type="button">Копировать</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="k">struct</span> P { g: <span class="t">u32</span>, iters: <span class="t">u32</span> }
@@ -286,12 +290,13 @@ split	ms
 <div class="w g2">
   <div>
     <h2 id="compiler">Что компилятор делает с ветвлениями</h2>
-    <p>Если обе ветки короткие, компилятор может обойтись без расхождения вовсе. Он вычисляет <b>обе</b> ветки во всех потоках и одной инструкцией выбирает нужный результат. Это <b>if-conversion</b>, или предикация. Работы столько же, сколько при расхождении, но нет стека масок и точки схождения, а значит, и накладных расходов. Для длинных веток это невыгодно, и компилятор оставляет настоящий переход.</p>
-    <p>В Triton ветвления по данным почти не пишут: программа описывает работу над целым блоком, а выбор делается через <code>tl.where(cond, a, b)</code> — ту же предикацию, только видимую программисту. Аргумент <code>mask=</code> у <code>tl.load</code> и <code>tl.store</code> — тоже предикация.</p>
-    <p>В MLIR это переписывание <code>scf.if</code> в <code>arith.select</code>. Компилятор нейросетей делает его, когда спускается от циклов к векторным и SIMT-диалектам. А ещё он старается избежать расхождения совсем — например, раскладывает данные так, чтобы граница между краевыми и полными тайлами проходила по границам варпов.</p>
+    <p>Если обе ветки короткие, компилятор может обойтись без расхождения вовсе. Он вычисляет обе ветки во всех потоках и одной инструкцией выбирает нужный результат. Такой приём называют <b>if-conversion</b>, или предикацией. Работы столько же, сколько при расхождении, но нет ни стека масок, ни точки схождения, а с ними и накладных расходов. Для длинных веток это невыгодно, и компилятор оставляет настоящий переход.</p>
+    <p>В Triton ветвления по данным почти не пишут. Программа на Triton описывает работу над блоком элементов и выбирает между значениями через <code>tl.where(cond, a, b)</code> — ту же предикацию, только видимую программисту. Аргумент <code>mask=</code> у <code>tl.load</code> и <code>tl.store</code> — тоже предикация.</p>
+    <p>Компилятор нейросетей тоже старается избежать расхождения совсем, например раскладывает данные так, чтобы граница между краевыми и полными тайлами проходила по границам варпов.</p>
+    <details class="reveal"><summary>Для тех, кто пишет компиляторы</summary><p>В MLIR if-conversion — это переписывание <code>scf.if</code> в <code>arith.select</code>. Компилятор нейросетей выполняет его при понижении от циклов к векторным и SIMT-диалектам.</p></details>
     <div class="co think"><div class="h">Подумайте</div>
-    <p>Ядро обрабатывает изображение 1000 × 1000 блоками 32 × 8, и потоки за пределами изображения сразу выходят. Сколько варпов расходятся на этой проверке и как изменить форму блока, чтобы их стало меньше?</p>
-    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Расходятся только варпы, которые пересекают правый край: при строках шириной 32 варп — это одна строка блока, и правый край режет варпы на x = 992…1023, по одному варпу на строку, то есть 1000 варпов примерно из 32 000. Чтобы их не было, выберите ширину блока, на которую делится 1000: с блоками 8 × 32 ни один варп не пересекает край. Каждый варп тогда охватывает 4 строки по 8 потоков, и его загрузки задевают четыре 32-байтных куска в четырёх строках вместо одного отрезка в 128 байт — столько же секторов (глава 3). А при раннем выходе цена и так невелика: потоки за краем изображения просто простаивают.</p></details>
+    <p>Ядро обрабатывает изображение 1000 × 1000 блоками 32 × 8, и потоки за пределами изображения сразу выходят. Сколько варпов расходятся на этой проверке и как изменить форму блока, чтобы их стало меньше?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Расходятся только варпы, которые пересекают правый край. При строках шириной 32 варп — одна строка блока, и правый край режет варпы, покрывающие x = 992…1023, по одному варпу на строку, поэтому расходятся 1000 варпов примерно из 32 000. Чтобы их не было, выберите ширину блока, на которую делится 1000: с блоками 8 × 32 ни один варп не пересекает край. Каждый варп тогда охватывает 4 строки по 8 потоков, и его загрузки затрагивают четыре 32-байтных сектора в четырёх строках вместо одного непрерывного отрезка в 128 байт; секторов при этом столько же (глава 3). При раннем выходе цена и так невелика, потому что потоки за краем изображения простаивают.</p></details>
     </div>
   </div>
   <div>
@@ -307,15 +312,16 @@ split	ms
 </span><span class="ln" style="--i:13"><span class="in">             </span>x * x,
 </span><span class="ln" style="--i:13"><span class="in">             </span>x * <span class="n">0.5</span>)</span></code></pre></div>
     </div>
-    <p class="cap">PTX — промежуточный ассемблер NVIDIA. Префикс <code>@%p</code> означает «выполнить только там, где предикат истинен»: выключенные дорожки просто не записывают результат. В главе 12 мы прочтём настоящий PTX собственного ядра курса.</p>
+    <p class="cap">PTX — промежуточный ассемблер NVIDIA. Префикс <code>@%p</code> означает «выполнить только там, где предикат истинен», поэтому выключенные дорожки не записывают результат. Глава 12 разбирает настоящий PTX собственного ядра курса.</p>
   </div>
 </div>
 </section>
 
+<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-warp">Упражнение 2 к этой главе →</a></p></div></div>
 </main>
-<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="workers.html"><span>Назад</span>Тысяча медленных рабочих</a><a class="nx" href="memory.html"><span>Дальше</span>Как варп читает память</a></div></nav>
-<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://apaznikov.github.io/memory-safety-in-hardware/ru/">Безопасность памяти в аппаратуре</a> · <a href="https://apaznikov.github.io/#teaching">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти в аппаратуре"}};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<nav class="band pn-wrap" aria-label="Предыдущая и следующая страница"><div class="w pn"><a href="workers.html"><span>Назад</span>Тысяча медленных рабочих</a><a class="nx" href="memory.html"><span>Дальше</span>Как варп читает память</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="fnav"><a href="exercises.html">Упражнения</a> · <a href="glossary.html">Словарь</a> · <a href="instructors.html">Преподавателям</a></p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/ru/">Безопасность памяти с аппаратными мандатами</a> · <a href="https://apaznikov.github.io/teaching/">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша видеокарта", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "на {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти с аппаратными мандатами"}, "notQuiteIs": "Не совсем: верный ответ — {0}.", "firstAnswer": "Ваш первый ответ, он и засчитан: {0}.", "gateNote": "Здесь виден ответ на {0}; сначала ответьте на него.", "gatePredict": "вопрос «Предскажите»", "showAnyway": "Показать всё равно", "navChapters": "Главы", "navPages": "Предыдущая и следующая страница", "contents": "Содержание", "storageBlocked": "Браузер запрещает сайту хранить данные: ответы проверяются, но прогресс сохранится, только пока страница открыта.", "exFor": "Упражнение {0} к этой главе →"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
 <script src="../data.js"></script>
 <script src="../js/common.js"></script>
 <script src="../js/warp.js"></script>

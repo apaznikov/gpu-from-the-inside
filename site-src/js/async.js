@@ -1,62 +1,64 @@
 /* Chapter 10, Asynchrony: stream/copy-engine timeline simulator beside the recorded timeline,
    host/device timelines, pinned vs pageable copies, recorded totals, double buffering model. */
 {
-const {$, esc, nf, safe, seg, rec, recMeta, bars, lang} = G;
+const {$, esc, nf, safe, seg, rec, recMeta, bars, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
   lanes: ['H2D', 'SM', 'D2H'], laneNames: ['копирование на GPU', 'ядра', 'копирование обратно'],
-  orders: ['по кускам', 'по этапам'], mems: ['закреплённая', 'страничная'], st: n => n === 1 ? '1 поток' : `${n} потока`,
-  k: ['всего, мс', 'быстрее, чем один поток', 'времени SM заняты'],
-  modelL: (n, s) => `Симуляция: ${n} ${n === 1 ? 'кусок' : n < 5 ? 'куска' : 'кусков'}, ${s} ${s === 1 ? 'поток' : s < 5 ? 'потока' : 'потоков'}`,
-  recL: (s, dev) => `8 кусков, ${s === 1 ? '1 поток' : s + ' потока'} · ${dev}`, recSeg: ['1 поток', '4 потока'],
+  orders: ['по частям', 'по этапам'], mems: ['закреплённая', 'выгружаемая'],
+  k: ['всего, мс', 'быстрее, чем один поток команд', 'времени SM заняты', 'медленнее, чем один поток команд'],
+  modelL: (n, s) => `Симуляция: ${n} ${pl(n, 'часть', 'части', 'частей')}, ${s} ${pl(s, 'поток', 'потока', 'потоков')} команд`,
+  recL: (s, dev) => `8 частей, ${s} ${pl(s, 'поток', 'потока', 'потоков')} команд · ${dev}`, recSeg: ['1 поток команд', '4 потока команд'],
   ms: 'мс', time: 'время',
-  tPage: r => `Страничная память: хост ждёт конца каждого копирования, поэтому следующие команды уходят в очередь только после него. Ничего не перекрывается, и сами копирования медленнее: модель умножает их время на записанное отношение страничной памяти к закреплённой, ×${r}. Для копирования обратно это отношение не записано, модель берёт то же.`,
-  t1: 'Один поток: каждая операция ждёт предыдущую, и в любой момент занята только одна из трёх дорожек.',
-  tN1: 'Один кусок: перекрывать нечего, каждый этап ждёт весь буфер целиком.',
-  tE1: 'Один копирующий движок и порядок по кускам: копирование обратно каждого куска стоит в единственной очереди копирований перед копированием на GPU следующего куска и ждёт своё ядро. Переключите порядок на «по этапам».',
-  tOK: (tot, lane, busy) => `Вся работа занимает ${tot} мс; самая загруженная дорожка — ${lane} — занята ${busy} мс из них. Больше потоков не опустят время ниже этой дорожки; больше кусков укорачивают разгон в начале и хвост в конце.`,
-  pk: ['1 поток, мс', '4 потока, мс', 'ускорение'],
-  host: ['cudaMemcpy', 'cudaMemcpyAsync, закреплённая', 'cudaMemcpyAsync, страничная'], hostL: 'хост', devL: 'GPU',
-  hostLbl: ['Синхронные вызовы', 'Асинхронные вызовы и закреплённая память', 'Асинхронные вызовы, но страничная память'],
+  tPage: r => `С выгружаемой памятью хост ждёт конца каждого копирования, поэтому следующие команды уходят в очередь только после него. Ничего не перекрывается, и копирования к тому же медленнее. Модель умножает их время на записанное отношение выгружаемой памяти к закреплённой, ×${r}. Для копирования обратно это отношение не записано, и модель берёт то же.`,
+  t1: 'С одним потоком команд каждая операция ждёт предыдущую, и в любой момент занята только одна из трёх дорожек.',
+  tN1: 'С одной частью перекрывать нечего, потому что каждый этап ждёт весь буфер.',
+  tE1: 'При одном копирующем движке и порядке по частям копирование обратно каждой части стоит в единственной очереди копирований перед копированием на GPU следующей части и ждёт своё ядро. Переключите порядок на «по этапам».',
+  tOK: (tot, lane, busy, shown) => `Вся работа занимает ${tot} мс, а самая загруженная дорожка, ${lane}, занята ${busy} мс из них.${shown ? ' Дополнительные потоки команд не опустят время ниже времени этой дорожки.' : ''} Дополнительные части укорачивают разгон в начале и хвост в конце.`,
+  wait: 'после ответа на прогноз ниже', tGate: 'С тремя и более потоками команд числа появятся после ответа на прогноз ниже.',
+  pk: ['1 поток команд, мс', '4 потока команд, мс', 'ускорение'],
+  host: ['cudaMemcpy', 'cudaMemcpyAsync, закреплённая', 'cudaMemcpyAsync, выгружаемая'], hostL: 'хост', devL: 'GPU', devOps: ['H2D', 'ядро', 'D2H'],
+  hostLbl: ['Синхронные вызовы', 'Асинхронные вызовы и закреплённая память', 'Асинхронные вызовы, но выгружаемая память'],
   own: 'своя работа', sync: 'sync',
   hostT: ['Хост стоит, пока идёт каждое копирование, а второе копирование ждёт ещё и ядро. Свою работу хост начинает только в конце.',
-          'Три вызова ставят работу в очередь и сразу возвращаются. Хост делает свою работу, пока GPU копирует и считает, и ждёт только в cudaStreamSynchronize. Та же работа занимает меньше времени.',
-          'Те же асинхронные вызовы, но со страничной памятью: хост ждёт копирования так же, как при cudaMemcpy. Асинхронность требует закреплённой памяти.'],
-  cL: dev => `Копирование 64 МБ, ГБ/с · ${dev}`, cRows: ['страничная → GPU', 'закреплённая → GPU', 'GPU → закреплённая'], gbs: 'ГБ/с',
-  cT: (x, p) => `Из закреплённой памяти копирование на GPU идёт в ${x} раза быстрее, чем из страничной. Оно достигает ${p}% от примерно 15,75 ГБ/с по спецификации PCIe 3.0 x16; заметная часть остального уходит на служебные данные протокола.`,
-  rL: dev => `Время всей работы, мс · ${dev}`, rRows: ['записано, 1 поток', 'записано, 4 потока', 'модель, 4 потока'],
-  rK: ['ускорение, записано', 'копирование куска на GPU в одиночку, мс', 'то же рядом с копированием обратно, мс'],
-  rT: (x, m, r, a, b) => `Четыре потока заканчивают в ${x} раза быстрее. Модель, в которой каждое копирование идёт столько же, сколько в одиночку, даёт ${m} мс против записанных ${r} мс. Разница в копированиях: кусок копировался на GPU в среднем ${a} мс, когда по PCIe больше ничего не шло, и ${b} мс, когда рядом шло копирование обратно. Запись показывает замедление, но не его причину.`,
+          'Три вызова ставят работу в очередь и сразу возвращаются. Хост делает свою работу, пока GPU копирует и считает, и ждёт только в cudaStreamSynchronize. Программа заканчивается раньше.',
+          'При тех же асинхронных вызовах с выгружаемой памятью хост ждёт копирования так же, как при cudaMemcpy. Асинхронность требует закреплённой памяти.'],
+  cL: dev => `Копирование 64 МБ, ГБ/с · ${dev}`, cRows: ['выгружаемая → GPU', 'закреплённая → GPU', 'GPU → закреплённая'], gbs: 'ГБ/с',
+  cT: (x, p) => `Из закреплённой памяти копирование на GPU идёт в ${x} раза быстрее, чем из выгружаемой. Оно достигает ${p}% от примерно 15,75 ГБ/с по спецификации PCIe 3.0 ×16. Куда уходит остальное, запись не показывает.`,
+  rL: dev => `Время всей работы, мс · ${dev}`, rRows: ['записано, 1 поток команд', 'записано, 4 потока команд', 'модель, 4 потока команд'],
+  rK: ['ускорение, записано', 'копирование части на GPU в одиночку, мс', 'то же рядом с копированием обратно, мс'],
+  rT: (x, m, r, a, b) => `Четыре потока команд заканчивают в ${x} раза быстрее. Модель, в которой каждое копирование идёт столько же, сколько в одиночку, даёт ${m} мс против записанных ${r} мс. Разница возникает в копированиях. Часть копировалась на GPU в среднем ${a} мс, когда по PCIe больше ничего не шло, и ${b} мс, когда рядом шло копирование обратно. Запись показывает замедление, но не его причину.`,
   bN: ['один буфер', 'два буфера'], bLane: ['загрузка', 'счёт'], bL: ['Загрузить, подождать, посчитать', 'Двойная буферизация'], units: 'ед.',
-  bT1: t => `Загрузка, ожидание, счёт, и так по кругу: ${t} единиц времени на 6 тайлов. Загрузки и арифметика не перекрываются.`,
-  bT2: (t, s) => `С двумя буферами следующий тайл приходит, пока считается текущий: ${t} единиц вместо ${s}. Теперь цикл ограничен только счётом и первой загрузкой.`,
+  bT1: t => `Ядро по кругу загружает тайл, ждёт и считает. На 6 тайлов уходит ${nf(t, 1)} ${pl(t, 'единица', 'единицы', 'единиц')} времени. Загрузки и арифметика не перекрываются.`,
+  bT2: (t, s) => `С двумя буферами следующий тайл приходит, пока считается текущий, и на тот же цикл уходит ${nf(t, 1)} ${pl(t, 'единица', 'единицы', 'единиц')} вместо ${nf(s, 1)}. Теперь цикл ограничен только счётом и первой загрузкой.`,
 } : {
   lanes: ['H2D', 'SM', 'D2H'], laneNames: ['copy in', 'kernels', 'copy out'],
-  orders: ['by chunk', 'by stage'], mems: ['pinned', 'pageable'], st: n => n === 1 ? '1 stream' : `${n} streams`,
-  k: ['total, ms', 'faster than one stream', 'of the time the SMs are busy'],
+  orders: ['by chunk', 'by stage'], mems: ['pinned', 'pageable'],
+  k: ['total, ms', 'faster than one stream', 'of the time the SMs are busy', 'slower than one stream'],
   modelL: (n, s) => `Simulated: ${n} chunk${n === 1 ? '' : 's'}, ${s} stream${s === 1 ? '' : 's'}`,
   recL: (s, dev) => `8 chunks, ${s} stream${s === 1 ? '' : 's'} · ${dev}`, recSeg: ['1 stream', '4 streams'],
   ms: 'ms', time: 'time',
-  tPage: r => `Pageable memory: the host waits for every copy to finish, so nothing after it is queued until then. Nothing overlaps, and the copies themselves are slower: the model scales them by the recorded pageable-to-pinned ratio, ×${r}. For copies out that ratio was not recorded, and the model assumes the same.`,
-  t1: 'One stream: every operation waits for the one before it, and at any moment only one of the three lanes is busy.',
-  tN1: 'One chunk: there is nothing to overlap, each step needs the whole buffer before the next can start.',
-  tE1: 'One copy engine, issued by chunk: the copy out of each chunk sits in the single copy queue ahead of the next chunk\'s copy in, and it waits for its kernel. Switch the order of issue to "by stage".',
-  tOK: (tot, lane, busy) => `The run takes ${tot} ms; the busiest lane, ${lane}, is busy for ${busy} ms of it. More streams cannot go below that lane's time; more chunks shorten the fill at the start and the drain at the end.`,
+  tPage: r => `With pageable memory the host waits for every copy to finish, so nothing after it is queued until then. Nothing overlaps, and the copies are slower too. The model scales them by the recorded pageable-to-pinned ratio, ×${r}. For copies out that ratio was not recorded, and the model assumes the same.`,
+  t1: 'With one stream every operation waits for the one before it, and at any moment only one of the three lanes is busy.',
+  tN1: 'With one chunk there is nothing to overlap, because each step needs the whole buffer before the next can start.',
+  tE1: 'With one copy engine and issue by chunk, the copy out of each chunk sits in the single copy queue ahead of the next chunk\'s copy in, and it waits for its kernel. Switch the order of issue to "by stage".',
+  tOK: (tot, lane, busy, shown) => `The run takes ${tot} ms, and the busiest lane, ${lane}, is busy for ${busy} ms of it.${shown ? " More streams cannot go below that lane's time." : ''} More chunks shorten the fill at the start and the drain at the end.`,
+  wait: 'once you answer the Predict below', tGate: 'With three or more streams the numbers appear once you answer the Predict below.',
   pk: ['1 stream, ms', '4 streams, ms', 'speedup'],
-  host: ['cudaMemcpy', 'cudaMemcpyAsync, pinned', 'cudaMemcpyAsync, pageable'], hostL: 'host', devL: 'GPU',
+  host: ['cudaMemcpy', 'cudaMemcpyAsync, pinned', 'cudaMemcpyAsync, pageable'], hostL: 'host', devL: 'GPU', devOps: ['H2D', 'kernel', 'D2H'],
   hostLbl: ['Synchronous calls', 'Asynchronous calls and pinned memory', 'Asynchronous calls, but pageable memory'],
   own: 'own work', sync: 'sync',
   hostT: ['The host stands still during each copy, and the second copy also waits for the kernel. The host starts its own work only at the end.',
-          'The three calls queue the work and return at once. The host does its own work while the GPU copies and computes, and waits only in cudaStreamSynchronize. The same work takes less time.',
-          'The same asynchronous calls, but with pageable memory: the host waits for the copies just as with cudaMemcpy. Asynchrony needs pinned memory.'],
+          'The three calls queue the work and return at once. The host does its own work while the GPU copies and computes, and waits only in cudaStreamSynchronize. The program finishes sooner.',
+          'With the same asynchronous calls and pageable memory, the host waits for the copies just as with cudaMemcpy. Asynchrony needs pinned memory.'],
   cL: dev => `Copy of 64 MB, GB/s · ${dev}`, cRows: ['pageable → GPU', 'pinned → GPU', 'GPU → pinned'], gbs: 'GB/s',
-  cT: (x, p) => `From pinned memory the copy in is ${x} times as fast as from pageable memory. It reaches ${p}% of the PCIe 3.0 x16 specification's figure of about 15.75 GB/s; much of the rest is protocol overhead.`,
+  cT: (x, p) => `From pinned memory the copy in is ${x} times as fast as from pageable memory. It reaches ${p}% of the PCIe 3.0 ×16 specification's figure of about 15.75 GB/s. The record does not show where the rest goes.`,
   rL: dev => `Time for the whole job, ms · ${dev}`, rRows: ['recorded, 1 stream', 'recorded, 4 streams', 'model, 4 streams'],
   rK: ['speedup, recorded', 'copy in of a chunk, alone, ms', 'the same next to a copy out, ms'],
-  rT: (x, m, r, a, b) => `Four streams finish ${x} times faster. The model, in which every copy takes as long as it does alone, predicts ${m} ms against the recorded ${r} ms. The difference is in the copies: a chunk's copy in took ${a} ms on average with nothing else on PCIe, and ${b} ms with copies out running beside it. The record shows the slowdown, not its cause.`,
+  rT: (x, m, r, a, b) => `Four streams finish ${x} times faster. The model, in which every copy takes as long as it does alone, predicts ${m} ms against the recorded ${r} ms. The difference lies in the copies. A chunk's copy in took ${a} ms on average with nothing else on PCIe, and ${b} ms with copies out running beside it. The record shows the slowdown but not its cause.`,
   bN: ['one buffer', 'two buffers'], bLane: ['load', 'compute'], bL: ['Load, wait, compute', 'Double buffering'], units: 'units',
-  bT1: t => `Load, wait, compute, repeat: ${t} units of time for 6 tiles. The loads and the arithmetic never overlap.`,
-  bT2: (t, s) => `With two buffers the next tile arrives while this one is computed: ${t} units instead of ${s}. The loop is now limited by the compute alone, plus the first load.`,
+  bT1: t => `The kernel loads a tile, waits and computes, over and over, and 6 tiles take ${nf(t, 1)} units of time. The loads and the arithmetic never overlap.`,
+  bT2: (t, s) => `With two buffers the next tile arrives while this one is computed, so the loop takes ${nf(t, 1)} units instead of ${nf(s, 1)}. The loop is now limited by the compute alone, plus the first load.`,
 };
 
 const LC = ['var(--cu)', 'var(--te)', 'var(--vi)'];
@@ -64,7 +66,7 @@ let uid = 0;
 
 /* One drawing routine for every timeline on the page.
    rects: [{lane, a, b, fill | hatch, txt}], T: right end of the axis. */
-function drawTL(svg, labels, rects, T, unit) {
+function drawTL(svg, labels, rects, T, unit, noScale) {  // noScale: no tick labels, so no time can be read off
   const W = svg.clientWidth || svg.parentNode.clientWidth; if (!W) return;
   const narrow = W < 520, ml = Math.max(narrow ? 40 : 64, Math.max(...labels.map(l => String(l).length)) * 7.9 + 8), lh = narrow ? 24 : 28, gp = 6, top = 2, n = labels.length;
   const H = top + n * (lh + gp) + 22;
@@ -82,9 +84,9 @@ function drawTL(svg, labels, rects, T, unit) {
   for (let t = 0; t <= T + 1e-9; t += step) {
     if (unit && X(t) > W - 10 - unit.length * 7.5 - 14) continue;
     g += `<line x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${yA}" stroke="var(--ln)" stroke-width="1"/>`;
-    g += `<text class="ax" x="${X(t)}" y="${yA + 15}" text-anchor="middle">${nf(t, step < 1 ? 1 : 0)}</text>`;
+    if (!noScale) g += `<text class="ax" x="${X(t)}" y="${yA + 15}" text-anchor="middle">${nf(t, step < 1 ? 1 : 0)}</text>`;
   }
-  if (unit) g += `<text class="ax" x="${W - 10}" y="${yA + 15}" text-anchor="end">${esc(unit)}</text>`;
+  if (unit && !noScale) g += `<text class="ax" x="${W - 10}" y="${yA + 15}" text-anchor="end">${esc(unit)}</text>`;
   [...rects.filter(r => r.hatch), ...rects.filter(r => !r.hatch)].forEach(r => {
     const y = top + r.lane * (lh + gp), x0 = X(r.a), w = Math.max(1, X(r.b) - x0);
     if (r.hatch) g += `<rect x="${x0}" y="${y + lh * .3}" width="${w}" height="${lh * .4}" fill="url(#${id})"/>`;
@@ -131,21 +133,25 @@ function sim(p) {
 const toRects = ops => ops.flatMap(o => [...(o.start - o.ready > 1e-6 ? [{lane: o.lane, a: o.ready, b: o.start, hatch: 1}] : []), {lane: o.lane, a: o.start, b: o.end, fill: LC[o.lane], txt: o.chunk}]);
 
 const NS = [1, 2, 4, 8, 16, 32], SS = [1, 2, 3, 4, 8];
-const P = {n: 8, ns: 4, kx: 1, order: 0, eng: 2, page: 0, rs: 1};
+const P = {n: 8, ns: 2, kx: 1, order: 0, eng: 2, page: 0, rs: 1};  // not the Predict's 4 streams
 function drawSim() {
   const ops = sim(P), tot = total(ops), serial = H0 + K0 * P.kx + D0;
-  const rops = P.rs ? R4 : R1, T = Math.max(tot, total(rops), 1e-3);
-  $('aKV').innerHTML = [[nf(tot, 2), S_.k[0]], ['×' + nf(serial / tot, 2), S_.k[1]], [nf(K0 * P.kx / tot * 100) + '%', S_.k[2]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  // the recorded timeline stays behind the Predict's gate; while it is hidden the axis follows the model alone
+  const rops = P.rs ? R4 : R1, shown = !$('aRw').hidden, T = Math.max(tot, shown ? total(rops) : 0, 1e-3), sp = serial / tot;
+  /* with 3 or more streams the model gives the Predict's answer, so those numbers wait for it */
+  const ans = G.answered('p-async'), hide = !ans && P.ns >= 3;
+  $('aKV').innerHTML = (hide ? [['—', `${S_.k[0]}, ${S_.wait}`], ['—', S_.k[1]], ['—', S_.k[2]]] : [[nf(tot, 2), S_.k[0]], sp >= .995 ? ['×' + nf(sp, 2), S_.k[1]] : ['×' + nf(1 / sp, 2), S_.k[3]], [nf(K0 * P.kx / tot * 100) + '%', S_.k[2]]]).map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   $('aL').innerHTML = `<span class="tag mod">${G.t('model')}</span> ${S_.modelL(P.n, P.ns)}`;
-  drawTL($('aG'), S_.lanes, toRects(ops), T, S_.ms);
+  drawTL($('aG'), S_.lanes, toRects(ops), T, S_.ms, hide);
   $('aRL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.recL(P.rs ? 4 : 1, esc(meta.device))}`;
-  if (rops.length) drawTL($('aRG'), S_.lanes, toRects(rops), T, S_.ms);
+  if (rops.length && shown) drawTL($('aRG'), S_.lanes, toRects(rops), T, S_.ms);
   let txt;
   if (P.page) txt = S_.tPage(nf(PG, 2));
   else if (P.n === 1) txt = S_.tN1;
   else if (P.ns === 1) txt = S_.t1;
   else if (P.eng === 1 && P.order === 0) txt = S_.tE1;
-  else { const b = [0, 1, 2].map(l => sumLane(ops, l)), i = b.indexOf(Math.max(...b)); txt = S_.tOK(nf(tot, 2), S_.laneNames[i], nf(b[i], 2)); }
+  else if (hide) txt = S_.tGate;
+  else { const b = [0, 1, 2].map(l => sumLane(ops, l)), i = b.indexOf(Math.max(...b)); txt = S_.tOK(nf(tot, 2), S_.laneNames[i], nf(b[i], 2), ans); }
   $('aT').textContent = txt;
 }
 const recSeg = () => seg($('aRS'), S_.recSeg, P.rs, i => { P.rs = i; drawSim(); });
@@ -154,11 +160,12 @@ seg($('aS'), SS.map(String), SS.indexOf(P.ns), i => { P.ns = SS[i]; P.rs = P.ns 
 seg($('aO'), S_.orders, P.order, i => { P.order = i; drawSim(); });
 seg($('aE'), ['1', '2'], 1, i => { P.eng = i + 1; drawSim(); });
 seg($('aM'), S_.mems, 0, i => { P.page = i; drawSim(); });
-const kSet = () => { P.kx = 2 ** +$('aK').value; $('aKv').textContent = '×' + nf(P.kx, P.kx < 1 ? 2 : P.kx % 1 ? 2 : 0); };
+const kSet = () => { P.kx = 2 ** +$('aK').value; const v = '×' + nf(P.kx, P.kx < 1 ? 2 : P.kx % 1 ? 2 : 0); $('aKv').textContent = v; $('aK').setAttribute('aria-valuetext', v); };
 $('aK').addEventListener('input', () => { kSet(); drawSim(); });
 kSet(); recSeg();
 safe(drawSim);
-new ResizeObserver(() => safe(drawSim)).observe($('aF'));
+const roSim = new ResizeObserver(() => safe(drawSim)); roSim.observe($('aF')); roSim.observe($('aRF'));
+document.addEventListener('predicted', e => { if (e.detail === 'p-async') safe(drawSim); });
 
 /* ---------- predict answer ---------- */
 safe(() => {
@@ -171,7 +178,7 @@ safe(() => {
 const HS = (() => {
   const call = (a, b, txt) => ({lane: 0, a, b, fill: 'var(--mut)', txt}), wait = (a, b) => ({lane: 0, a, b, hatch: 1});
   const own = (a, b) => ({lane: 0, a, b, fill: 'var(--au)', txt: S_.own});
-  const dev = (o, a, b) => ({lane: 1, a, b, fill: LC[o], txt: ['H2D', 'kernel', 'D2H'][o]});
+  const dev = (o, a, b) => ({lane: 1, a, b, fill: LC[o], txt: S_.devOps[o]});
   const blocking = [call(0, .4), wait(.4, 3.4), dev(0, .4, 3.4), call(3.4, 3.8), dev(1, 3.8, 6.8), call(3.8, 4.2), wait(4.2, 9.8), dev(2, 6.8, 9.8), own(9.8, 14.8)];
   return [blocking,
     [call(0, .4), dev(0, .4, 3.4), call(.4, .8), dev(1, 3.4, 6.4), call(.8, 1.2), dev(2, 6.4, 9.4), own(1.2, 6.2), call(6.2, 6.6, S_.sync), wait(6.6, 9.4)],
@@ -226,7 +233,7 @@ function drawBuf() {
   const one = bufSim(false), two = bufSim(true), cur = bI ? two : one;
   drawTL($('bG'), S_.bLane, cur.r, one.t, S_.units);
   $('bL').textContent = S_.bL[bI];
-  $('bT').textContent = bI ? S_.bT2(nf(two.t, 1), nf(one.t, 1)) : S_.bT1(nf(one.t, 1));
+  $('bT').textContent = bI ? S_.bT2(two.t, one.t) : S_.bT1(one.t);
 }
 seg($('bN'), S_.bN, bI, i => { bI = i; drawBuf(); });
 new ResizeObserver(() => safe(drawBuf)).observe($('bF'));

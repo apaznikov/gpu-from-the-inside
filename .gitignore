@@ -14,3 +14,5 @@ programs/12-backend/*.ptx
 programs/12-backend/*.cubin
 __pycache__/
 .leak-patterns
+.docs-build/
+.docs-old/

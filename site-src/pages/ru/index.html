@@ -15,9 +15,11 @@
 .dk{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--mut);margin-top:10px}.dk i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--te);margin-right:6px}
 #hook{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
 .hq{background:var(--s2);border:1px solid var(--ln);border-radius:6px;padding:16px 18px}.hq p{margin:0 0 10px}
-.hopts{display:flex;flex-wrap:wrap;gap:6px}.hopts .btn{font-size:14px;min-height:40px}.hopts .btn.right{border-color:var(--te);box-shadow:inset 0 -3px 0 var(--te)}.hopts .btn.wrong{border-color:var(--rd);box-shadow:inset 0 -3px 0 var(--rd)}
+.hopts{display:flex;flex-wrap:wrap;gap:6px}.hopts .btn{font-size:14px;min-height:44px}.hopts .btn.right::after{content:" ✓";font-weight:700;color:var(--te)}.hopts .btn.wrong::after{content:" ✗";font-weight:700;color:var(--rd)}.ha .hf{display:block;margin-top:4px;color:var(--mut);font-size:14px}.hopts .btn.right{border-color:var(--te);box-shadow:inset 0 -3px 0 var(--te)}.hopts .btn.wrong{border-color:var(--rd);box-shadow:inset 0 -3px 0 var(--rd)}
 .ha{margin-top:12px!important;font-size:15px}.hl{font-size:15px}
 .lg{display:grid;gap:10px;margin:0;padding:0;list-style:none}.lg li{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:12px;align-items:baseline}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media (forced-colors: active){#die .sm.nw::after,.dk i{forced-color-adjust:none;background:CanvasText}.hopts .btn.on{outline:3px solid Highlight;outline-offset:2px}.hopts .btn.right,.hopts .btn.wrong{border:2px solid CanvasText}}
 @media(max-width:900px){.ix,#hook{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){#die .pads{display:none}#die .gpc{grid-template-columns:repeat(2,minmax(0,1fr))}.lg li{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style>
@@ -26,20 +28,42 @@
 <div class="w ix">
   <div>
     <h1>GPU изнутри</h1>
-    <p class="lead">Как видеокарта на самом деле выполняет ваш код: варпы по 32 потока, память, которую надо читать согласованно, банки, тайлы, тензорные ядра, слияние, потоки команд, attention и бэкенд компилятора, который всё это порождает. Тринадцать глав, и в каждой — работающая модель, прогон, записанный на настоящей видеокарте, и замер на вашей.</p>
+    <p class="lead">Как видеокарта выполняет ваш код: варпы по 32 потока, объединение (коалесцирование) обращений к памяти, банки разделяемой памяти, тайлы, тензорные ядра, слияние, потоки команд (streams) и attention — вплоть до PTX и SASS, которые порождает бэкенд компилятора. В каждой из тринадцати глав есть интерактивная модель и прогон, записанный на настоящей видеокарте, а в двенадцати из них — ещё и замер, который можно запустить на вашей.</p>
     <div class="row" style="margin-top:22px"><a class="btn pri" href="workers.html" style="display:inline-flex;align-items:center;text-decoration:none">Начать с главы 1</a><a class="btn" href="#predict" style="display:inline-flex;align-items:center;text-decoration:none">Сначала проверить интуицию</a></div>
   </div>
   <div>
     <nav id="die" aria-label="Главы, разложенные как потоковые мультипроцессоры кристалла"></nav>
-    <div class="dk"><span>Каждый блок на этом кристалле — глава; последние три ведут к упражнениям, словарю и странице для преподавателей.</span><span><i></i>новое в этом издании</span></div>
+    <div class="dk"><span>Каждый блок на этом кристалле — глава. Последние три ведут к упражнениям, словарю и странице для преподавателей.</span><span><i></i>новое в этом издании</span></div>
   </div>
 </div>
 </header>
 
+<section class="band alt" id="plan-sec">
+<div class="w g2">
+  <div>
+    <h2 id="goals">Чему вы научитесь</h2>
+    <ol class="goals">
+      <li>Объяснять, зачем видеокарте десятки тысяч потоков, и предсказывать цену ветвления по маскам варпов.</li>
+      <li>Считать секторы и конфликты банков при обращении к памяти и устранять их, меняя обращение или раскладку.</li>
+      <li>Писать редукцию в блоке и умножение матриц с тайлами и объяснять по записанным прогонам, что даёт каждый шаг.</li>
+      <li>Ставить ядро на модель roofline по его байтам, операциям и времени и определять, что его ограничивает.</li>
+      <li>Выбирать точность накопления для тензорных ядер и оценивать ошибку, которую она вносит.</li>
+      <li>Читать PTX и SASS небольшого ядра, узнавать гонку данных и выбирать между барьером и атомарной операцией.</li>
+    </ol>
+    <p class="note">Цели каждой главы — на <a href="instructors.html#objectives">странице для преподавателей</a>.</p>
+  </div>
+  <div>
+    <h2 id="contents">Содержание</h2>
+    <!--contents-->
+    <p class="note">Минуты оценены по английскому тексту: 200 слов в минуту, плюс 1,5 минуты на вопрос «Предскажите», 3 на «Подумайте», 2 на интерактивную панель и 0,5 на листинг. Упражнения занимают около 5 минут каждое.</p>
+  </div>
+</div>
+</section>
+
 <section class="band" id="predict-sec">
 <div class="w">
   <h2 id="predict">Четыре вопроса, на которые ответила настоящая видеокарта</h2>
-  <p>Выберите ответ на каждый, прежде чем читать курс. Каждый ответ взят из прогона, записанного на <span id="hookDev"></span> и хранящегося вместе с исходниками курса; ничего здесь не набрано вручную.</p>
+  <p>Выберите ответ на каждый, прежде чем читать курс. Ответы взяты из прогонов, записанных на <span id="hookDev"></span>, а сырой вывод опубликован вместе с курсом. В главах эти вопросы больше не встретятся.</p>
   <div id="hook"><noscript><p class="noscript">Этим вопросам нужен JavaScript. Записанные результаты есть в главах.</p></noscript></div>
 </div>
 </section>
@@ -48,21 +72,20 @@
 <div class="w g2">
   <div>
     <h2 id="how">Как устроен курс</h2>
-    <p>Каждая глава проходит один цикл: <b>предскажите</b>, что сделает видеокарта, <b>посмотрите</b> на модель механизма, <b>сверьтесь</b> с записанным прогоном и <b>измерьте</b> свою видеокарту в браузере через WebGPU.</p>
-    <p>Записанные прогоны получены из программ на CUDA в папке <code>programs/</code> репозитория: они собраны для NVIDIA GeForce RTX 2080 Ti (Turing) и запущены один раз; их сырой вывод лежит в <code>runs/</code> вместе с контрольными суммами. Живые замеры — это ядра на WGSL, которые выполняются на любой видеокарте, какую найдёт браузер: NVIDIA, AMD, Intel или Apple. Ваши числа остаются в вашем браузере.</p>
-    <p>В конце вы сможете объяснить, почему ядро медленное, предсказать, какая из двух версий быстрее, до того как их запустить, прочитать PTX и SASS, поставить ядро на roofline и сказать, что должен сделать компилятор нейросетей, чтобы породить быстрый код для GPU.</p>
+    <p>Каждая глава устроена одинаково: <b>предскажите</b>, что сделает видеокарта, <b>посмотрите</b> на модель механизма, <b>сверьтесь</b> с записанным прогоном и <b>измерьте</b> свою видеокарту в браузере через WebGPU. В главе 10 живого замера нет.</p>
+    <p>Записанные прогоны получены из программ на CUDA в папке <code>programs/</code> репозитория, которые собраны для NVIDIA GeForce RTX 2080 Ti (Turing) и запущены по одному разу. Программы глав 6, 8 и 10 после исправления запустили ещё раз, изменение описано в README в <code>runs/</code>. Сырой вывод всех прогонов лежит в <code>runs/</code> вместе с контрольными суммами. Живые замеры запускают ядра на WGSL на той видеокарте, которую найдёт браузер, будь то NVIDIA, AMD, Intel или Apple. Ваши числа остаются в вашем браузере.</p>
   </div>
   <div>
     <h3 style="margin-top:0">Что значат метки</h3>
     <ul class="lg">
       <li><span><span class="tag rec">записано</span></span><span>скопировано из прогона в <code>runs/</code> на RTX 2080 Ti курса</span></li>
-      <li><span><span class="tag mod">модель</span></span><span>посчитано формулой или симулятором на странице, чтобы объяснить</span></li>
-      <li><span><span class="tag live">вживую, ваша GPU</span></span><span>только что измерено в вашем браузере</span></li>
+      <li><span><span class="tag mod">модель</span></span><span>посчитано формулой или симулятором на странице для объяснения, это не замер</span></li>
+      <li><span><span class="tag live">вживую, ваша видеокарта</span></span><span>только что измерено в вашем браузере</span></li>
     </ul>
     <h3>Что понадобится</h3>
-    <p>C или C++ и представление о массиве в памяти. Программировать видеокарты уметь не нужно. Для живых замеров нужен браузер с WebGPU: Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Чтобы повторить записанные прогоны, нужна видеокарта NVIDIA и CUDA 12.</p>
+    <p>C или C++ и представление о массиве в памяти. Программировать видеокарты уметь не нужно. Разделы о компиляторах в конце глав и глава 12 рассчитаны на тех, кто прошёл вводный курс по компиляторам. Для остального хватит C. Для живых замеров нужен браузер с WebGPU: Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Чтобы повторить записанные прогоны, нужна видеокарта NVIDIA и CUDA 12.</p>
     <h3>Место в серии</h3>
-    <p>Это вторая часть пары. Первая часть вручную строит небольшой компилятор нейросетей; эта объясняет машину, для которой такой компилятор пишет код. Главы 8, 11 и 12 связывают их.</p>
+    <p>У этого курса есть курс-спутник, <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">«Компиляция нейросетей»</a>, в котором вручную строится небольшой компилятор нейросетей. Этот курс объясняет машину, для которой такой компилятор пишет код. Главы 11 и 12 прямо опираются на курс-спутник.</p>
   </div>
 </div>
 </section>

@@ -1,70 +1,72 @@
 /* Chapter 8, Fusion: step-through of three kernels against one, the recorded run,
    a calibrated model of element-wise chains, five softmax versions and their live bench. */
 {
-const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, bars, store, lang} = G;
+const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
-  modes: ['Три ядра', 'Одно слитое ядро'], step: 'Шаг', play: 'Проиграть', pause: 'Пауза', reset: 'Сброс',
+  modes: ['Три ядра', 'Одно слитое ядро'], step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на прогноз ниже',
   mem: 'память GPU (DRAM)', sm: 'ядра на SM', tmp: 'не записан',
   k: ['запусков ядер', 'байт прочитано на элемент', 'байт записано на элемент', 'время на 2²⁶ элементах'],
   h0: m => m ? 'Одно ядро читает x, w и b, считает всю цепочку в регистрах и пишет только y. Нажмите «Шаг».' : 'Три ядра, по одному на операцию. Нажмите «Шаг», чтобы запустить первое.',
-  hk: ['mul читает x и w и пишет t: 12 байт на элемент. t нужен только следующему ядру.',
+  hk: ['mul читает x и w и пишет t, перемещая 12 байт на элемент. t нужен только следующему ядру.',
        'add читает t обратно и b, пишет u. t прошёл через DRAM туда и обратно ради одного сложения.',
-       'gelu читает u и пишет y. Итог: 32 байта и три запуска на элемент, из них 16 байт — промежуточные t и u.'],
-  hf: 'Готово за один запуск: 12 байт чтения и 4 записи. t и u не покидали регистров, байтов вдвое меньше.',
-  pk: ['три ядра', 'одно ядро', 'во столько раз быстрее слитое'], ms: 'мс', us: 'мкс',
+       'gelu читает u и пишет y. Всего выходит 32 байта на элемент и три запуска, и 16 из этих байт приходятся на промежуточные t и u.'],
+  hf: 'Один запуск читает 12 байт и пишет 4 на элемент. t и u не покидали регистров, поэтому трафик вдвое меньше, чем у трёх ядер.',
+  pk: ['три ядра', 'одно ядро', 'слитое быстрее'], ms: 'мс', us: 'мкс',
   rL: 'Время и пропускная способность в зависимости от размера', rM: ['время, мс', 'ГБ/с'],
   peak: 'пик DRAM около 616 ГБ/с, по спецификации', elems: 'элементов', gbs: 'ГБ/с',
-  rT: (sm, r0, mid, big, rb, bwf) => `На ${sm} элементах обе версии упираются в запуск: ${r0}. В середине, на ${mid} элементах, массивы помещаются в L2, и слитое ядро даёт ${bwf} ГБ/с. На ${big} элементах слитое быстрее в ${rb} раза — почти ровно во столько, во сколько меньше байт.`,
-  note: (k) => `Столбец unfused_bytes программы считает ${k} обращений на элемент; по коду их 8 (mul читает 2 и пишет 1, add — 2 и 1, gelu — 1 и 1). Байты на этой странице посчитаны по коду.`,
-  cO: ['унарные (gelu, exp, …)', 'с ещё одним входом (* w, + b)'],
+  rT: (sm, r0, mid, big, rb, bwm, bwb) => `На ${sm} элементах обе версии упираются в запуск: ${r0}. В середине, на ${mid} элементах, массивы слитого ядра помещаются в L2, и оно уже даёт ${bwm} ГБ/с против ${bwb} ГБ/с на ${big} элементах. На ${big} элементах слитое быстрее в ${rb} раза — почти ровно во столько, во сколько меньше байт.`,
+  note: (k) => `Столбец unfused_bytes программы считает ${k} обращений на элемент. По коду их 8: mul читает 2 и пишет 1, add — 2 и 1, gelu — 1 и 1. Байты на этой странице посчитаны по коду.`,
+  cO: ['как в записи: mul, add, затем унарные', 'унарные (gelu, exp, …)', 'с ещё одним входом (* w, + b)'],
   cL: 'Модель, откалиброванная по записанному прогону',
   bars: ['раздельно', 'слито'],
   ck: ['слитое быстрее', 'байт на элемент раздельно', 'байт на элемент слито', 'доля запусков во времени раздельно'],
   cT: (l0, l1, bw) => `Константы взяты из записи: первый запуск ${l0} мкс, каждый следующий в цепочке ещё ${l1} мкс, пропускная способность ${bw} ГБ/с (байты большого слитого ядра, делённые на его время).`,
-  vn: ['1. Пять ядер', '2. Три ядра', '3. Одно ядро, три прохода', '4. Онлайн-softmax', '5. Строка в регистрах'],
-  vd: ['как в наивном коде: max, вычитание, exp, сумма, деление', 'max; exp и сумма вместе; деление', 'читает строку трижды, но за один запуск', 'максимум и сумма за один проход (глава 11)', 'прочитать один раз, записать один раз'],
+  vn: ['1. Пять ядер', '2. Три ядра', '3. Одно ядро, три прохода', '4. Строка в регистрах'],
+  vd: ['как в наивном коде: max, вычитание, exp, сумма, деление', 'max; exp и сумма вместе; деление', 'читает строку трижды, но за один запуск', 'прочитать один раз, записать один раз'],
   trip: {k: 'запуск', r: 'чтение', w: 'запись'},
-  launches: n => n === 1 ? '1 запуск' : n < 5 ? `${n} запуска` : `${n} запусков`, traffic: t => `трафик ${t} × матрица`,
+  launches: n => `${n} ${pl(n, 'запуск', 'запуска', 'запусков')}`, traffic: t => `трафик ${t} × матрица`,
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался:</b> ',
+  done: n => `<b>Готово.</b> Замер сделан на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   ok: 'проверено', bad: 'неверный результат', model: 'модель',
   liveL: (n, c) => `Ваша видеокарта: ${n}, 4096 × ${c}`, modelL: c => `Модель записанной видеокарты, 4096 × ${c}, не замер`,
-  bk: ['версия 5 быстрее версии 1', 'полезная пропускная способность лучшей версии', 'размер матрицы'],
-  bT: 'Пунктир — модель: трафик, делённый на пропускную способность, плюс запуски, с константами из записанного прогона. Отношение времён близко к отношению трафика на большой матрице; на маленькой заметнее цена запусков.',
+  bk: ['версия 4 быстрее версии 1', 'полезная пропускная способность лучшей версии', 'размер матрицы'],
+  bT: 'Пунктир показывает модель: трафик, делённый на пропускную способность, плюс запуски, с константами из записанного прогона. На большой матрице отношение времён близко к отношению трафика, а на маленькой заметнее цена запусков.',
   bTl: 'Каждая версия сверена по 8 строкам с расчётом на процессоре. Сравните отношение времён с отношением трафика.',
-  mb: 'МБ',
+  mb: 'МиБ',
+  wc: {max: '// максимум по рабочей группе', sum: '// сумма по рабочей группе', rmax: '// максимум строки -> aux[row]', rsum: '// сумма строки y -> aux[r + row]', es: '// y = exp(x - max), сумма строки -> aux[r + row]', f3: '// одно ядро, три прохода по строке', reg: e => `// одно ядро, строка в регистрах: ${e} значений на поток`},
 } : {
-  modes: ['Three kernels', 'One fused kernel'], step: 'Step', play: 'Play', pause: 'Pause', reset: 'Reset',
+  modes: ['Three kernels', 'One fused kernel'], step: 'Step', play: 'Play', pause: 'Pause', reset: 'Reset', wait: 'once you answer the Predict below',
   mem: 'GPU memory (DRAM)', sm: 'kernels on the SMs', tmp: 'not written',
   k: ['kernel launches', 'bytes read per element', 'bytes written per element', 'time on 2²⁶ elements'],
   h0: m => m ? 'One kernel reads x, w and b, computes the whole chain in registers and writes only y. Press Step.' : 'Three kernels, one per operation. Press Step to launch the first.',
-  hk: ['mul reads x and w and writes t: 12 bytes per element. Only the next kernel needs t.',
+  hk: ['mul reads x and w and writes t, which moves 12 bytes per element. Only the next kernel needs t.',
        'add reads t back, and b, and writes u. t went to DRAM and back for a single addition.',
-       'gelu reads u and writes y. Total: 32 bytes and three launches per element, 16 of those bytes for the intermediates t and u.'],
-  hf: 'Done in one launch: 12 bytes read and 4 written. t and u never left the registers, and the bytes halved.',
-  pk: ['three kernels', 'one kernel', 'times faster, fused'], ms: 'ms', us: 'µs',
+       'gelu reads u and writes y. The total is 32 bytes per element and three launches, and 16 of those bytes carry the intermediates t and u.'],
+  hf: 'One launch reads 12 bytes and writes 4 per element. t and u never left the registers, so the traffic is half that of three kernels.',
+  pk: ['three kernels', 'one kernel', 'faster, fused'], ms: 'ms', us: 'µs',
   rL: 'Time and bandwidth against size', rM: ['time, ms', 'GB/s'],
   peak: 'DRAM peak about 616 GB/s, by specification', elems: 'elements', gbs: 'GB/s',
-  rT: (sm, r0, mid, big, rb, bwf) => `On ${sm} elements both versions are bound by launches: ${r0}. In the middle, at ${mid} elements, the arrays fit in L2 and the fused kernel reaches ${bwf} GB/s. On ${big} elements the fused kernel is ${rb} times faster, almost exactly the ratio of bytes.`,
-  note: (k) => `The program's unfused_bytes column counts ${k} accesses per element; the code makes 8 (mul reads 2 and writes 1, add 2 and 1, gelu 1 and 1). This page counts bytes from the code.`,
-  cO: ['unary (gelu, exp, …)', 'with one more input (* w, + b)'],
+  rT: (sm, r0, mid, big, rb, bwm, bwb) => `On ${sm} elements both versions are bound by launches: ${r0}. In the middle, at ${mid} elements, the fused kernel's arrays fit in L2, and it already reaches ${bwm} GB/s, against ${bwb} GB/s on ${big} elements. On ${big} elements the fused kernel is ${rb} times faster, almost exactly the ratio of bytes.`,
+  note: (k) => `The program's unfused_bytes column counts ${k} accesses per element. The code makes 8: mul reads 2 and writes 1, add 2 and 1, gelu 1 and 1. This page counts bytes from the code.`,
+  cO: ['as recorded: mul, add, then unary', 'unary (gelu, exp, …)', 'with one more input (* w, + b)'],
   cL: 'Model calibrated on the recorded run',
   bars: ['separate', 'fused'],
-  ck: ['times faster, fused', 'bytes per element, separate', 'bytes per element, fused', 'share of launches in the separate time'],
+  ck: ['faster, fused', 'bytes per element, separate', 'bytes per element, fused', 'share of launches in the separate time'],
   cT: (l0, l1, bw) => `The constants come from the record: the first launch ${l0} µs, each further launch in a chain ${l1} µs more, bandwidth ${bw} GB/s (the bytes of the large fused kernel divided by its time).`,
-  vn: ['1. Five kernels', '2. Three kernels', '3. One kernel, three passes', '4. Online softmax', '5. Row in registers'],
-  vd: ['as naive code does it: max, subtract, exp, sum, divide', 'max; exp and sum together; divide', 'reads the row three times, but in one launch', 'max and sum in one pass (chapter 11)', 'read once, write once'],
+  vn: ['1. Five kernels', '2. Three kernels', '3. One kernel, three passes', '4. Row in registers'],
+  vd: ['as naive code does it: max, subtract, exp, sum, divide', 'max; exp and sum together; divide', 'reads the row three times, but in one launch', 'read once, write once'],
   trip: {k: 'launch', r: 'read', w: 'write'},
   launches: n => n === 1 ? '1 launch' : `${n} launches`, traffic: t => `traffic ${t} × matrix`,
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The measurement stopped:</b> ',
+  done: n => `<b>Done.</b> Measured on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   ok: 'checked', bad: 'wrong result', model: 'model',
   liveL: (n, c) => `Your GPU: ${n}, 4096 × ${c}`, modelL: c => `Model of the recorded GPU, 4096 × ${c}, not a measurement`,
-  bk: ['version 5 against version 1', 'useful bandwidth of the best version', 'matrix size'],
-  bT: 'Dashed bars are a model: traffic divided by bandwidth, plus launches, with the constants from the recorded run. On a large matrix the ratio of times follows the ratio of traffic; on a small one launches show more.',
+  bk: ['version 4 against version 1', 'useful bandwidth of the best version', 'matrix size'],
+  bT: 'Dashed bars are a model that divides traffic by bandwidth and adds the launches, with the constants from the recorded run. On a large matrix the ratio of times follows the ratio of traffic, and on a small one the launches weigh more.',
   bTl: 'Each version was checked on 8 rows against a computation on the CPU. Compare the ratio of times with the ratio of traffic.',
-  mb: 'MB',
+  mb: 'MiB',
+  wc: {max: '// max over the workgroup', sum: '// sum over the workgroup', rmax: '// row max -> aux[row]', rsum: '// row sum of y -> aux[r + row]', es: '// y = exp(x - max), row sum -> aux[r + row]', f3: '// one kernel, three passes over the row', reg: e => `// one kernel, the row in registers: ${e} values per thread`},
 };
 const sup = k => '2' + String(k).split('').map(d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join('');
 
@@ -115,8 +117,10 @@ function drawHero() {
   s.innerHTML = g;
   const rd = done.reduce((a, k) => a + k.r.length * 4, 0), wb = done.reduce((a, k) => a + k.w.length * 4, 0);
   const last = R.length ? R[R.length - 1] : null, fin = H.s === ks.length;
-  const tRec = last && fin ? nf(H.m ? last.fused_ms : last.unfused_ms, 2) + ' ' + S_.ms : '—';
-  $('hK').innerHTML = [[String(H.s), S_.k[0]], [String(rd), S_.k[1]], [String(wb), S_.k[2]], [tRec, `<span class="tag rec">${G.t('recorded')}</span> ${S_.k[3]}`]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  /* the recorded time answers the Predict below, so it waits for that answer */
+  const shown = G.answered('p-fuse');
+  const tRec = last && fin && shown ? nf(H.m ? last.fused_ms : last.unfused_ms, 2) + ' ' + S_.ms : '—';
+  $('hK').innerHTML = [[String(H.s), S_.k[0]], [String(rd), S_.k[1]], [String(wb), S_.k[2]], [tRec, `<span class="tag rec">${G.t('recorded')}</span> ${S_.k[3]}${shown ? '' : ', ' + S_.wait}`]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   $('hT').textContent = H.s === 0 ? S_.h0(H.m) : H.m ? S_.hf : S_.hk[H.s - 1];
 }
 const hStop = () => { clearInterval(H.tm); H.tm = null; $('hP').textContent = S_.play; };
@@ -133,6 +137,7 @@ $('hP').addEventListener('click', () => {
 });
 seg($('hM'), S_.modes, 0, i => { hStop(); H.m = i; H.s = 0; safe(drawHero); });
 new ResizeObserver(() => safe(drawHero)).observe($('hF'));
+document.addEventListener('predicted', e => { if (e.detail === 'p-fuse') safe(drawHero); });
 
 /* ---------- predict answer ---------- */
 safe(() => {
@@ -178,8 +183,10 @@ safe(() => {
   $('rL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.rL} · ${esc(meta.device)}`;
   seg($('rM'), S_.rM, 0, i => { RC.m = i; safe(drawRec); });
   const a = R[0], z = R[R.length - 1];
-  const bwf = R.map(p => BYTES.f * p.n / (p.fused_ms * 1e-3) / 1e9), im = bwf.indexOf(Math.max(...bwf));
-  $('rT').textContent = S_.rT(sup(Math.log2(a.n)), `${nf(a.unfused_ms * 1e3, 1)} ${S_.us} / ${nf(a.fused_ms * 1e3, 1)} ${S_.us}`, sup(Math.log2(R[im].n)), sup(Math.log2(z.n)), nf(z.unfused_ms / z.fused_ms, 2), nf(bwf[im]));
+  const bwf = R.map(p => BYTES.f * p.n / (p.fused_ms * 1e-3) / 1e9);
+  /* the middle: the largest size whose fused traffic fits in the 5.5 MiB L2 */
+  const L2 = 5.5 * 1048576, fit = R.map((p, i) => i).filter(i => BYTES.f * R[i].n <= L2), im = fit.length ? fit[fit.length - 1] : 0;
+  $('rT').textContent = S_.rT(sup(Math.log2(a.n)), `${nf(a.unfused_ms * 1e3, 1)} ${S_.us} / ${nf(a.fused_ms * 1e3, 1)} ${S_.us}`, sup(Math.log2(R[im].n)), sup(Math.log2(z.n)), nf(z.unfused_ms / z.fused_ms, 2), nf(bwf[im]), nf(bwf[bwf.length - 1]));
   const k = Math.round(z.unfused_bytes / z.n / 4);
   if (k !== 8) $('rNote').textContent = S_.note(k);
   new ResizeObserver(() => safe(drawRec)).observe($('rF'));
@@ -190,7 +197,11 @@ const C = {t: 0};
 function drawChain() {
   const k = +$('cK').value, e = +$('cN').value, n = 2 ** e;
   $('cKv').textContent = String(k); $('cNv').textContent = sup(e);
-  const bu = C.t === 0 ? 8 * k : 12 * k, bf = C.t === 0 ? 8 : 4 * (k + 1) + 4;
+  $('cK').setAttribute('aria-valuetext', String(k)); $('cN').setAttribute('aria-valuetext', `2^${e}, ${nf(n)}`);
+  /* bytes per element: an op with a second input reads 2 and writes 1 (12 B), a unary one reads 1 and writes 1 (8 B);
+     the recorded chain is two ops with a second input (mul, add), then unary ones */
+  const nb = C.t === 0 ? Math.min(k, 2) : C.t === 2 ? k : 0;
+  const bu = 12 * nb + 8 * (k - nb), bf = 4 * (1 + nb) + 4;
   const tu = mT(k, bu * n), tf = mT(1, bf * n), lu = CAL.l0 + (k - 1) * CAL.l1;
   const fmt = v => v < 1 ? nf(v * 1e3, 1) + ' ' + S_.us : nf(v, 2) + ' ' + S_.ms;
   $('cL').innerHTML = `<span class="tag mod">${G.t('model')}</span> ${S_.cL}`;
@@ -210,7 +221,7 @@ const HDR = `struct P { r: u32, c: u32 }
 @group(0) @binding(3) var<uniform> p: P;
 var<workgroup> red: array<f32, 256>;
 
-fn rmax(t: u32, v: f32) -> f32 {                 // max over the workgroup
+fn rmax(t: u32, v: f32) -> f32 {                 ${S_.wc.max}
   red[t] = v;
   workgroupBarrier();
   for (var k = 128u; k > 0u; k >>= 1u) {
@@ -221,7 +232,7 @@ fn rmax(t: u32, v: f32) -> f32 {                 // max over the workgroup
   workgroupBarrier();
   return r;
 }
-fn rsum(t: u32, v: f32) -> f32 {                 // sum over the workgroup
+fn rsum(t: u32, v: f32) -> f32 {                 ${S_.wc.sum}
   red[t] = v;
   workgroupBarrier();
   for (var k = 128u; k > 0u; k >>= 1u) {
@@ -245,7 +256,7 @@ fn main(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: ve
     ${body}
 }`;
 const K_MAX = `${HDR}
-// row max -> aux[row]
+${S_.wc.rmax}
 ${ROW}
   var m = -3.4e38;
   for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
@@ -253,7 +264,7 @@ ${ROW}
   if (t == 0u) { aux[row] = r; }
 }`;
 const K_SUM = `${HDR}
-// row sum of y -> aux[r + row]
+${S_.wc.rsum}
 ${ROW}
   var s = 0.0;
   for (var j = t; j < p.c; j += 256u) { s += y[base + j]; }
@@ -261,7 +272,7 @@ ${ROW}
   if (t == 0u) { aux[p.r + row] = r; }
 }`;
 const K_EXPSUM = `${HDR}
-// y = exp(x - max), row sum -> aux[r + row]
+${S_.wc.es}
 ${ROW}
   let m = aux[row];
   var s = 0.0;
@@ -275,7 +286,7 @@ ${ROW}
 }`;
 const K_DIV = EW('y[i] = y[i] / aux[p.r + i / p.c];');
 const K_F3 = `${HDR}
-// one kernel, three passes over the row
+${S_.wc.f3}
 ${ROW}
   var m = -3.4e38;
   for (var j = t; j < p.c; j += 256u) { m = max(m, x[base + j]); }
@@ -285,22 +296,8 @@ ${ROW}
   let S = rsum(t, s);
   for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / S; }
 }`;
-const K_ON = `${HDR}
-// one kernel, online softmax: two passes over the row
-${ROW}
-  var m = -3.4e38;
-  var l = 0.0;
-  for (var j = t; j < p.c; j += 256u) {
-    let v = x[base + j];
-    if (v > m) { l = l * exp(m - v) + 1.0; m = v; }
-    else { l += exp(v - m); }
-  }
-  let M = rmax(t, m);
-  let L = rsum(t, l * exp(m - M));
-  for (var j = t; j < p.c; j += 256u) { y[base + j] = exp(x[base + j] - M) / L; }
-}`;
 const K_REG = E => `${HDR}
-// one kernel, the row in registers: ${E} values per thread
+${S_.wc.reg(E)}
 ${ROW}
   var v: array<f32, ${E}>;
   var m = -3.4e38;
@@ -315,7 +312,6 @@ const VER = [
   {tr: 8, ln: 5, trips: 'k r k r w k r w k r k r w', ks: () => [['row', K_MAX], ['ew', EW('y[i] = x[i] - aux[i / p.c];')], ['ew', EW('y[i] = exp(y[i]);')], ['row', K_SUM], ['ew', K_DIV]]},
   {tr: 5, ln: 3, trips: 'k r k r w k r w', ks: () => [['row', K_MAX], ['row', K_EXPSUM], ['ew', K_DIV]]},
   {tr: 4, ln: 1, trips: 'k r r r w', ks: () => [['row', K_F3]]},
-  {tr: 3, ln: 1, trips: 'k r r w', ks: () => [['row', K_ON]]},
   {tr: 2, ln: 1, trips: 'k r w', ks: C => [['row', K_REG(C / 256)]]}];
 safe(() => {
   $('vV').innerHTML = VER.map((v, i) => `<div class="panel"><h3>${esc(S_.vn[i])}</h3><p>${esc(S_.vd[i])}</p><div class="trips">${v.trips.split(' ').map(s => `<i class="${s}">${S_.trip[s]}</i>`).join('')}</div></div>`).join('');
@@ -327,7 +323,8 @@ safe(() => {
 
 /* ---------- live softmax bench ---------- */
 const CS = [256, 1024, 4096], ROWS = 4096;
-const B = {c: 1, res: store('fusion.sm'), busy: false, g: null, bgl: null, pl: null};
+/* results are stored under a new key: the old one held five versions, one of which (online softmax) moved to chapter 11 */
+const B = {c: 1, res: store('fusion.sm4'), busy: false, g: null, bgl: null, pl: null};
 function drawBench() {
   const mine = B.res && B.res.pts, C = mine ? B.res.c : CS[B.c], RCn = ROWS * C;
   const pts = mine ? B.res.pts : VER.map(v => ({t: mT(v.ln, v.tr * RCn * 4) * 1e-3, ok: null}));
@@ -388,7 +385,7 @@ async function runBench() {
       pts[i] = {t, ok}; $('bPr').style.width = ((i + 1) / VER.length * 100) + '%';
       B.res = {pts: pts.slice(), c: C, name: B.g.short}; safe(drawBench);
     }
-    store('fusion.sm', B.res);
+    store('fusion.sm4', B.res);
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
   [bx, by, ba, bu].forEach(b => b && b.destroy());

@@ -3,7 +3,7 @@
 {
 const {$, nf, lang} = G;
 const RU = lang === 'ru';
-const S = RU ? {all: n => `${n} терминов`, some: (k, n) => `${k} из ${n}`} : {all: n => `${n} terms`, some: (k, n) => `${k} of ${n}`};
+const S = RU ? {all: n => `${nf(n)} ${G.pl(n, 'термин', 'термина', 'терминов')}`, some: (k, n) => `${nf(k)} из ${nf(n)}`} : {all: n => `${nf(n)} ${G.pl(n, 'term', 'terms')}`, some: (k, n) => `${nf(k)} of ${nf(n)}`};
 const q = $('gQ'), N = $('gN'), E = $('gE');
 const items = [...document.querySelectorAll('.ge')].map(el => {
   const dt = el.querySelector('dt'), p = el.querySelector('dd p');
@@ -25,7 +25,7 @@ function run() {
     else { it.dt.innerHTML = it.dtH; it.p.innerHTML = it.pH; }
   });
   groups.forEach(g => { g.hidden = !g.querySelector('.ge:not([hidden])'); });
-  N.textContent = words.length ? S.some(nf(k), nf(items.length)) : S.all(nf(items.length));
+  N.textContent = words.length ? S.some(k, items.length) : S.all(items.length);
   E.hidden = k > 0;
   const h = words.length ? '#q=' + encodeURIComponent(q.value.trim()) : '';
   if (location.hash.startsWith('#q=') || h) history.replaceState(null, '', h || location.pathname);

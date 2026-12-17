@@ -10,20 +10,20 @@
 .fr .vl{font:13px "IBM Plex Mono",monospace;overflow-wrap:anywhere}
 .fr .er{text-align:right;font:13px "IBM Plex Mono",monospace}.fr .er small{display:block;color:var(--mut);font:13px var(--sans)}
 .fr .hw{font-size:13px;line-height:1.35}.hw.y{color:var(--te);font-weight:600}.hw.n{color:var(--mut)}
-.fr.off .bt{opacity:.55}
+.fr.off .bt i.s{background:color-mix(in srgb,var(--ink) 22%,var(--s2));color:var(--ink)}.fr.off .bt i.e{background:color-mix(in srgb,var(--te) 30%,var(--s2));color:var(--ink)}.fr.off .bt i.m{background:color-mix(in srgb,var(--cu) 30%,var(--s2));color:var(--ink)}
 .ov{color:var(--rd);font-weight:500;font-family:var(--sans);font-size:13px}
 .key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:10px}.key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
 .inrow{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin-bottom:14px}
 .inrow input{width:12em;font-family:"IBM Plex Mono",monospace}
-#xP .btn{font-family:"IBM Plex Mono",monospace;font-size:14px;min-height:40px;padding:0 10px}
+#xP .btn{font-family:"IBM Plex Mono",monospace;font-size:14px;min-height:44px;padding:0 10px}
 #uF{min-height:300px}#aF{min-height:340px}
 .mg{display:grid;grid-template-columns:auto auto;grid-template-areas:". b" "a c";gap:10px;justify-content:start}
 .mx{display:grid;gap:1px}
 .mx i{width:var(--cs,20px);height:var(--cs,20px);border-radius:2px;font:600 9.5px/var(--cs,20px) "IBM Plex Mono",monospace;text-align:center;font-style:normal;color:var(--mut);background:var(--off);cursor:pointer}
 .mx i.on{background:var(--cu);color:var(--on)}.mx i.g{background:color-mix(in srgb,var(--cu) 25%,var(--off));color:var(--ink)}
-.ln{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin:10px 0}
-.ln button{min-height:32px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);font:13px "IBM Plex Mono",monospace;cursor:pointer;padding:0}
-.ln button.on{background:var(--cu);color:var(--on);border-color:var(--cu)}
+.lanes{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin:10px 0}
+.lanes button{min-height:44px;border:1px solid var(--ln);border-radius:4px;background:var(--s2);color:var(--ink);font:13px "IBM Plex Mono",monospace;cursor:pointer;padding:0}
+.lanes button.on{background:var(--cu);color:var(--on);border-color:var(--cu)}
 .hold{font:13px/1.7 "IBM Plex Mono",monospace;overflow-wrap:anywhere}
 .gt{display:grid;gap:6px;margin-top:12px}
 .gr{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:center;font-size:13px;color:var(--mut)}
@@ -34,14 +34,16 @@
 .kv.sm b{font-size:clamp(20px,2.2vw,26px)}
 .prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 @media(max-width:900px){.fhd,.fr{grid-template-columns:minmax(0,6.5em) minmax(0,1fr) minmax(0,6.5em)}.fhd span:nth-child(n+4){display:none}.fr .vl{grid-column:2}.fr .er{grid-column:3}.fr .hw{grid-column:1/-1}.fr .bt{grid-column:2/-1;grid-row:1}}
-@media(max-width:560px){.fhd{display:none}.fr{grid-template-columns:minmax(0,1fr) max-content}.fr .nm,.fr .bt,.fr .hw{grid-column:1/-1;grid-row:auto}.fr .vl{grid-column:1}.fr .er{grid-column:2}.bt i{font-size:0;height:16px}.mg{--cs:14px}.mx i{font-size:0}.ln{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(max-width:560px){.fhd{display:none}.fr{grid-template-columns:minmax(0,1fr) max-content}.fr .nm,.fr .bt,.fr .hw{grid-column:1/-1;grid-row:auto}.fr .vl{grid-column:1}.fr .er{grid-column:2}.bt i{font-size:0;height:16px}.mg{--cs:14px}.mx i{font-size:0}.lanes{grid-template-columns:repeat(8,minmax(0,1fr))}}
+details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);font-weight:500;min-height:44px;display:flex;align-items:center}details.cr[open]>summary{margin-bottom:10px}details.cr>summary{list-style:none}details.cr>summary::-webkit-details-marker{display:none}details.cr>summary::before{content:"▸";margin-right:8px}details.cr[open]>summary::before{content:"▾"}
+@media (forced-colors: active){.bt i,.mx i,.key i,.lanes button.on{forced-color-adjust:none}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Chapter 7</div>
 <h1>Tensor cores and precision</h1>
-<p class="lead">A tensor core is a unit inside each SM partition that multiplies small matrices in one warp-wide instruction. On the RTX 2080 Ti it is several times faster than the ordinary FP32 lanes, but only for short numbers: 16 bits instead of 32 (the vendor also lists 8- and 4-bit integers). So start with what a number loses when it gets shorter. Type any number.</p>
+<p class="lead">A tensor core is a unit inside each SM sub-partition that multiplies small matrices in one warp-wide instruction. On the RTX 2080 Ti it is several times faster than the ordinary FP32 lanes, but only for low-precision numbers of 16 bits instead of 32. The vendor also lists 8- and 4-bit integers. To start, type any number below and see what the value loses when it is stored in fewer bits.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="inrow"><div><label class="lbl" for="xIn">Number</label><input type="text" id="xIn" value="3.14159265" inputmode="decimal" autocomplete="off" spellcheck="false"></div><div id="xP"></div></div>
   <div class="fhd"><span>format</span><span>bits</span><span>stored</span><span>error</span><span>tensor cores on this GPU (Turing, sm_75)</span></div>
@@ -57,7 +59,7 @@
 <div class="w g2">
 <div>
 <h2 id="acc16">Before reading on: accumulate in what?</h2>
-<p>A tensor core computes <code>D = A·B + C</code> on small tiles. On Turing, A and B are FP16, and the sum C, D can be FP32 or FP16. The recorded program multiplies two 4096 × 4096 matrices of numbers in [0, 1) both ways through cuBLAS, and measures the error of 64 sampled elements against a reference in double precision computed from the same FP16 inputs. So the error comes from the accumulation (and, for an FP16 result, from its final rounding), not from the rounding of the inputs.</p>
+<p>A tensor core computes <code>D = A·B + C</code> on small tiles. On Turing, A and B are FP16, and the sum C, D can be FP32 or FP16. The recorded program multiplies two 4096 × 4096 matrices of numbers in [0, 1) both ways through cuBLAS, and measures the error of 64 sampled elements against a reference in double precision computed from the same FP16 inputs. The error therefore measures the accumulation and, for an FP16 result, its final rounding. Input rounding is excluded. The speed to expect comes from the vendor's figures. For GeForce Turing, NVIDIA's Turing architecture whitepaper lists FP16 tensor throughput with FP32 accumulation at half the rate of FP16 accumulation, about 53.8 against 107.6 TFLOP/s.</p>
 <codefile src="programs/07-tensor/tensor.cu" lang="cuda" lines="71-76"/>
 </div>
 <div class="co predict" id="p-acc" data-right="a">
@@ -68,7 +70,7 @@
     <button class="btn" data-o="b"><b>B</b>same speed, larger error: only the output gets shorter</button>
     <button class="btn" data-o="c"><b>C</b>twice as fast, same error: products are exact either way</button>
   </div>
-  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> GeForce Turing runs FP16 accumulation at the full tensor rate and FP32 accumulation at half rate (vendor documentation), and the record follows that. The products of two FP16 numbers are exact in both cases; what costs accuracy is adding thousands of them into a 16-bit sum whose step near 1000 is 0.5.</p>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> The speed follows the documented rates. The products of two FP16 numbers are exact in both cases. Accuracy is lost when thousands of them are added into a 16-bit accumulator, in which neighbouring values near 1000 are 0.5 apart.</p>
   <div class="kv sm" id="pKV1"></div></div>
 </div>
 </div>
@@ -79,14 +81,14 @@
   <div>
     <h2 id="range">Exponent against mantissa: what to spend 16 bits on</h2>
     <p>A floating-point number is a sign, an exponent (where the point goes) and a mantissa (the significant digits). Exponent bits buy <b>range</b>; mantissa bits buy <b>precision</b>. The step between neighbouring numbers is the value times 2<sup>−mantissa bits</sup>, so the relative error of one rounding is at most half of that, whatever the magnitude, until the number leaves the range.</p>
-    <p><b>FP16</b> gives the mantissa 10 bits: about three decimal digits, but the largest number is 65&nbsp;504 and normal numbers stop at 6·10⁻⁵. Training gradients fall out of that range in both directions, hence loss scaling. <b>BF16</b> keeps FP32's 8 exponent bits and leaves 7 for the mantissa: two to three digits, FP32's range, and conversion is cutting off the low 16 bits. It needs Ampere or later; this GPU has no BF16 tensor cores. <b>TF32</b> is FP32 with the mantissa cut to 10 bits inside the tensor core, also Ampere and later.</p>
-    <p>FP8 (e4m3, e5m2) arrived with Ada and Hopper, FP4 with Blackwell. In practice they are used with scale factors: per tensor for FP8 on Hopper and Ada, per small block of numbers for FP4 on Blackwell. FP4 e2m1 has only 15 distinct values.</p>
+    <p>In <b>FP16</b> the mantissa gets 10 bits, or 11 with the implicit leading bit, which is about three decimal digits. The largest FP16 number is 65&nbsp;504, and normal numbers stop at 6·10⁻⁵. Training gradients fall out of that range in both directions, which is why training uses loss scaling. <b>BF16</b> keeps FP32's 8 exponent bits and leaves 7 for the mantissa. That gives two to three digits with FP32's range, and a BF16 number is the upper 16 bits of an FP32 one. <b>TF32</b> is FP32 with the mantissa cut to 10 bits inside the tensor core. Tensor cores for BF16 and TF32 both need Ampere or later, so this GPU has neither.</p>
+    <p>FP8 (e4m3, e5m2) arrived with Ada and Hopper, and FP4 with Blackwell. In practice both are used with scale factors: per tensor for FP8 on Hopper and Ada, per small block of numbers for FP4 on Blackwell. FP4 e2m1 has only 15 distinct values.</p>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">model</span> Step between neighbouring numbers, against the value</div>
     <div class="fig" id="uF"><svg id="uG" role="img" aria-label="Spacing of representable numbers in FP32, BF16 and FP16 against magnitude"></svg></div>
     <div class="key" id="uK"></div>
-    <p class="cap">Log scales on both axes. Each line is a staircase: the step doubles at every power of two. FP16 stops at 65&nbsp;504 and turns subnormal (fixed step) below 6·10⁻⁵; BF16 covers FP32's range with FP16's coarser cousin of a mantissa.</p>
+    <p class="cap">Both axes are logarithmic. Each line is a staircase: the step doubles at every power of two. FP16 stops at 65&nbsp;504 and below 6·10⁻⁵ turns subnormal, with a fixed step. BF16 covers FP32's range with a 7-bit mantissa, three bits fewer than FP16's.</p>
   </div>
 </div>
 </section>
@@ -95,9 +97,9 @@
 <div class="w g2">
   <div>
     <h2 id="accumulation">Why the sum is kept in FP32</h2>
-    <p>A matrix product is dot products: thousands of terms in a row. Kept in FP16, the running sum grows until the next term is smaller than half the step between FP16 numbers near the sum, and from then on terms are rounded away or rounded up unevenly. With terms around 0.25 and a sum past 512, every addition is mostly rounding.</p>
-    <p>The order of addition matters as much as the format. A tensor core does not add one product at a time: it adds a group of products inside the unit and only then adds the group into the accumulator. NVIDIA does not document the grouping or the internal rounding. The model on the right adds the same random vectors three ways, using groups of 8 (the k of one <code>m16n8k8</code> instruction) as a stand-in, and compares with the record at K = 4096.</p>
-    <div class="row" style="margin-top:10px"><button class="btn" id="aR">Other random vectors</button></div>
+    <p>A matrix product is made of dot products, each a sum of thousands of terms. Kept in FP16, the running sum grows until the next term is smaller than half the step between FP16 numbers near the sum, and from then on terms are rounded away or rounded up unevenly. With terms around 0.25 and a sum above 512, where FP16 values are 0.5 apart, each term is at most half a step, so rounding rather than the term decides every addition.</p>
+    <p>The order of addition matters too. A tensor core does not add one product at a time. It sums a group of products inside the unit and only then adds the group into the accumulator. NVIDIA does not document the grouping or the internal rounding. The chart in this section adds the same random vectors three ways, using groups of 8 (the k of one <code>m16n8k8</code> instruction) as a stand-in, and compares with the record at K = 4096.</p>
+    <div class="row" style="margin-top:10px"><button class="btn" id="aR">New random vectors</button></div>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">model</span> <span class="tag rec">recorded</span> Relative error of a dot product of length K, the largest of 16</div>
@@ -112,21 +114,21 @@
 <div class="w g2">
   <div>
     <h2 id="fragments">Fragments: how 32 threads hold one matrix</h2>
-    <p>A tensor core executes a <b>warp</b> instruction. <code>mma.sync.m16n8k8</code>, the FP16 shape Turing has, multiplies a 16 × 8 tile of A by an 8 × 8 tile of B and adds a 16 × 8 tile of C: 1024 multiply-adds per instruction. The data sits in the registers of individual threads, so the tiles are spread over the 32 threads. Each holds a <b>fragment</b>: 4 numbers of A, 2 of B and 4 of C.</p>
-    <p>The layout is fixed by the hardware. Click a thread: its elements light up. The threads form 8 groups of 4; a group owns rows g and g + 8, and a thread inside the group owns a pair of neighbouring columns, because two 16-bit numbers share one 32-bit register. The recorded WMMA kernel never sees this: <code>wmma::fragment</code> hides the layout, and on sm_75 one 16 × 16 × 16 <code>wmma::mma_sync</code> is compiled into four of these instructions (<code>HMMA.1688</code> in SASS), as published disassembly of Turing code shows. The record does not include the SASS of the WMMA kernel.</p>
-    <p class="m">Ampere added <code>m16n8k16</code> (<code>ldmatrix</code>, which loads fragments from shared memory, already exists on Turing), Hopper <code>wgmma</code> for groups of 4 warps that reads B, and optionally A, from shared memory, Blackwell <code>tcgen05</code>. Every generation changes the layouts, and the compiler with them.</p>
+    <p>A tensor core executes a <b>warp</b> instruction. <code>mma.sync.m16n8k8</code>, the FP16 shape Turing runs at full speed, multiplies a 16 × 8 tile of A by an 8 × 8 tile of B and adds a 16 × 8 tile of C, which makes 1024 multiply-adds per instruction. The data sits in the registers of individual threads, so the tiles are spread over the 32 threads. Each holds a <b>fragment</b>: 4 numbers of A, 2 of B and 4 of C.</p>
+    <p>The hardware fixes the layout. Tap or click a thread to light up its elements. The threads form 8 groups of 4. A group owns rows g and g + 8, and a thread inside the group owns a pair of neighbouring columns, because two 16-bit numbers share one 32-bit register. The recorded WMMA kernel never sees this layout, because <code>wmma::fragment</code> hides it. On sm_75 one 16 × 16 × 16 <code>wmma::mma_sync</code> is compiled into four of these instructions (<code>HMMA.1688</code> in SASS), as the SASS listed in "Dissecting the NVIDIA Turing T4 GPU via Microbenchmarking" (arXiv:1903.07486, 2019) shows. The record does not include the SASS of the WMMA kernel.</p>
+    <p class="m">Ampere added <code>m16n8k16</code>. The <code>ldmatrix</code> instruction, which loads fragments from shared memory, already exists on Turing. Hopper added <code>wgmma</code>, issued by a group of 4 warps, which reads B, and optionally A, directly from shared memory. Blackwell added <code>tcgen05</code>. Every generation changes the layouts, and the compiler with them.</p>
   </div>
   <div class="panel">
     <div id="mS" style="margin-bottom:10px"></div>
     <div class="lbl">Thread of the warp</div>
-    <div class="ln" id="mL"></div>
+    <div class="lanes" id="mL"></div>
     <div class="scroll"><div class="mg">
       <div style="grid-area:b"><div class="lbl" id="mBl"></div><div class="mx" id="mB"></div></div>
       <div style="grid-area:a"><div class="lbl" id="mAl"></div><div class="mx" id="mA"></div></div>
       <div style="grid-area:c"><div class="lbl" id="mCl"></div><div class="mx" id="mC"></div></div>
     </div></div>
     <div class="hold" id="mH"></div>
-    <p class="cap">The number in a cell is the thread that holds it; lighter cells belong to the rest of its group of four. Layouts from the PTX ISA documentation for <code>.f16</code> inputs and <code>.f32</code> accumulators.</p>
+    <p class="cap">The number in a cell is the thread that holds it, and lighter cells belong to the rest of its group of four. Layouts from the PTX ISA documentation for <code>.f16</code> inputs and <code>.f32</code> accumulators.</p>
   </div>
 </div>
 </section>
@@ -136,7 +138,7 @@
 <h2 id="recorded">Recorded: one product, four ways</h2>
 <div class="g2">
   <div>
-    <p>Four ways to compute the same 4096 × 4096 product: cuBLAS SGEMM in FP32 on the CUDA cores, cuBLAS on tensor cores with FP32 and with FP16 accumulation, and a hand-written WMMA kernel in which one warp computes one 16 × 16 tile of C, loading its fragments straight from global memory.</p>
+    <p>The program computes the same 4096 × 4096 product four ways: cuBLAS SGEMM in FP32 on the CUDA cores, cuBLAS on tensor cores with FP32 and with FP16 accumulation, and a hand-written WMMA kernel in which one warp computes one 16 × 16 tile of C, loading its fragments straight from global memory.</p>
     <codefile src="programs/07-tensor/tensor.cu" lang="cuda" lines="11-24"/>
     <div class="co predict" id="p-wmma" data-right="c">
       <div class="h">Predict</div>
@@ -146,11 +148,12 @@
         <button class="btn" data-o="b"><b>B</b>about as fast</button>
         <button class="btn" data-o="c"><b>C</b>several times slower</button>
       </div>
-      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Each warp reads a 16 × 16 tile of A and of B from global memory for every 4096 multiply-adds, and no warp shares what it loaded: the same mistake as the naive kernel of chapter 6, now with arithmetic that is several times faster, so the wait for memory is all that is left. A tensor core is only as fast as the shared-memory tiles and the pipeline that feed it.</p></div>
+      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Each warp reads a 16 × 16 tile of A and of B from global memory for every 4096 multiply-adds, and no warp shares what it loaded. The naive kernel of chapter 6 made the same mistake. Here the arithmetic is several times faster, so waiting for memory is all that remains. A tensor core can only work as fast as the shared-memory tiles and the pipeline deliver its data.</p></div>
     </div>
-    <runlog src="runs/latest/07-tensor_tensor.tsv"/>
+    <div data-gate="p-wmma"><runlog src="runs/latest/07-tensor_tensor.tsv"/></div>
+    <p>To feed tensor cores in time, a kernel needs a pipeline of several buffers in shared memory, with the loads for the next tiles issued before the current tile is computed. <a href="async.html#ampere">Chapter 10</a> builds it, with the copy instructions that Ampere (<code>cp.async</code>) and Hopper (TMA) added for the purpose. Turing has neither, so a kernel on this GPU double-buffers through registers.</p>
   </div>
-  <div>
+  <div data-gate="p-wmma">
     <div class="panel">
       <div class="lbl" id="rL"></div>
       <div id="rB"></div>
@@ -167,32 +170,12 @@
 </div>
 </section>
 
-<section class="band alt" id="pipe-sec">
-<div class="w g2">
-  <div>
-    <h2 id="pipeline">Feeding the tensor cores: a pipeline of tiles</h2>
-    <p>The WMMA kernel shows the problem: tensor cores compute so fast that the whole question is bringing data in time. The tiled kernel of chapter 6 loads a tile into shared memory, waits at a barrier, computes, waits again. While the tile loads, the arithmetic units stand idle.</p>
-    <p>The fix is a <b>pipeline</b>: several buffers in shared memory, and requests for tiles k + 1, k + 2 … issued before tile k is computed. Ampere added <code>cp.async</code>, a copy from global to shared memory that does not pass through registers; Hopper added <b>TMA</b>, a unit that copies a whole rectangle of a matrix on one request. Turing has neither, so a kernel on this GPU double-buffers through registers: load the next tile into registers, compute the current one, then store the registers to shared memory.</p>
-    <p>In Triton the number of buffers is <code>num_stages</code>. With one stage, loads and computation alternate; with enough stages the arithmetic is busy all the time.</p>
-  </div>
-  <div class="panel">
-    <div class="lbl"><span class="tag mod">model</span> Eight tiles through a pipeline</div>
-    <div class="sl">
-      <div><label class="lbl" for="pS"><span>Stages (buffers in shared memory)</span><b id="pSv"></b></label><input type="range" id="pS" min="1" max="5" value="1"></div>
-      <div><label class="lbl" for="pL"><span>A load takes longer than a compute step by</span><b id="pLv"></b></label><input type="range" id="pL" min="1" max="6" step=".5" value="3"></div>
-    </div>
-    <div class="gt" id="pG"></div>
-    <div class="kv sm" id="pK" style="margin-top:14px"></div>
-  </div>
-</div>
-</section>
-
-<section class="band" id="bench-sec">
+<section class="band alt" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Live: FP16 rounding on your GPU</h2>
     <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
-    <p>WebGPU does not expose tensor cores, so this bench does not measure their speed. It checks the arithmetic instead: your GPU computes 64 dot products of length 4096 from the same kind of inputs as the recorded program, three ways, and the page compares each with a reference in double precision. FP16 rounding is done with <code>pack2x16float</code>, which every WebGPU implementation has.</p>
+    <p>WebGPU does not expose tensor cores, so this bench does not measure their speed. It checks the arithmetic instead. Your GPU computes 64 dot products of length 4096 from the same kind of inputs as the recorded program, three ways, and the page compares each with a reference in double precision. FP16 rounding is done with <code>pack2x16float</code>, which every WebGPU implementation has.</p>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
 <pre id="bK" data-lang="wgsl" data-label="dot.wgsl">@group(0) @binding(0) var&lt;storage, read&gt; a: array&lt;f32&gt;;   // FP16 values, stored as f32
 @group(0) @binding(1) var&lt;storage, read&gt; b: array&lt;f32&gt;;
@@ -206,8 +189,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   var s32 = 0.0;  var s16 = 0.0;  var s8 = 0.0;
   for (var k = 0u; k &lt; 4096u; k++) {
     let p = a[o + k] * b[o + k];      // exact: 11 bits x 11 bits
-    s32 = s32 + p;                     // FP32 sum
-    s16 = h(s16 + p);                  // FP16 sum, one product at a time
+    s32 = s32 + p;                     // FP32 accumulation
+    s16 = h(s16 + p);                  // FP16 accumulation, one product at a time
   }
   for (var k = 0u; k &lt; 4096u; k += 8u) {
     var q = 0.0;                       // 8 products, as in one m16n8k8 step
@@ -225,23 +208,25 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
 </div>
 </section>
 
-<section class="band alt" id="comp-sec">
-<div class="w g2">
+<section class="band" id="comp-sec">
+<div class="w">
+<h2 id="compiler">How compilers target tensor cores</h2>
+<div style="max-width:80ch">
+<p>A compiler picks the tensor-core instruction for each GPU, lays the tiles out over the threads and pipelines the loads. The accumulator type stays a choice the program states.</p>
+</div>
+<details class="cr"><summary>For compiler readers</summary>
+<div class="g2">
   <div>
-    <h2 id="compiler">What the compiler does with all this</h2>
-    <p>In Triton a tile product is one line, <code>acc += tl.dot(a, b)</code>, with <code>acc</code> declared FP32. The compiler picks the instruction for the target (<code>mma</code> on Turing and Ampere, <code>wgmma</code> on Hopper, <code>tcgen05</code> on Blackwell, MFMA on AMD), lays the tiles out over threads (the <code>#nvidia_mma</code> and <code>#dot_op</code> layouts of the TritonGPU dialect), and turns the k loop into a pipeline of <code>num_stages</code> buffers. <code>input_precision="tf32"</code> or <code>"ieee"</code> decides whether FP32 inputs may be cut to TF32.</p>
+    <p>In Triton a tile product is one line, <code>acc += tl.dot(a, b)</code>, with <code>acc</code> declared FP32. The compiler picks the instruction for each target. It emits <code>mma</code> on Ampere, and older Triton releases emitted it on Turing too. Hopper gets <code>wgmma</code>, Blackwell <code>tcgen05</code> and AMD MFMA. The compiler lays the tiles out over threads with the <code>#nvidia_mma</code> and <code>#dot_op</code> layouts of the TritonGPU dialect and turns the k loop into a pipeline of <code>num_stages</code> buffers. <code>input_precision="tf32"</code> or <code>"ieee"</code> decides whether FP32 inputs may be cut to TF32.</p>
     <p>In MLIR the same instructions appear in the <code>nvgpu</code> dialect (<code>nvgpu.mma.sync</code>, <code>nvgpu.ldmatrix</code>, <code>nvgpu.warpgroup.mma</code>) and in <code>amdgpu.mfma</code> for AMD. The choice of accumulator type is not the compiler's to make silently: it changes the answer, as the record shows. Frameworks expose it as a policy (mixed precision, "allow TF32"), and the compiler carries it down to the instruction.</p>
-    <div class="co think"><div class="h">Think it through</div>
-    <p>The record's inputs are in [0, 1), so every product is positive and the sums grow. Would FP16 accumulation do better or worse on inputs in [−1, 1), and why is that not a reason to use it?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>Better, usually: with mixed signs the running sum grows like √K instead of K, so it stays where the FP16 step is small, and the error drops by a large factor. But the error is relative to the result, and a sum of mixed signs can be close to zero while the terms are not: then the absolute error, set by the largest partial sums, can be large compared with the answer. The safe choice depends on the data, which the kernel cannot see; FP32 accumulation is the default because it is safe for any data at half the peak.</p></details>
-    </div>
   </div>
   <div>
 <pre data-lang="python" data-label="Triton: the precision lives in two lines">acc = tl.zeros((BM, BN), dtype=tl.float32)   # accumulator: FP32
 for k in range(0, K, BK):
     a = tl.load(a_ptrs)                        # tiles: FP16
     b = tl.load(b_ptrs)
-    acc += tl.dot(a, b)                        # lowered to mma on sm_75
+    acc += tl.dot(a, b)                        # lowered to mma (Ampere and newer;
+                                               # current Triton does not support sm_75)
     a_ptrs += BK * stride_ak
     b_ptrs += BK * stride_bk
 tl.store(c_ptrs, acc.to(tl.float16))           # round once, at the end
@@ -252,5 +237,11 @@ tl.store(c_ptrs, acc.to(tl.float16))           # round once, at the end
     {%r2},                    // B: 2 halves in 1 register
     {%f0, %f1, %f2, %f3};     // C</pre>
   </div>
+</div>
+</details>
+<div class="co think" style="max-width:80ch"><div class="h">Think it through</div>
+    <p>The record's inputs are in [0, 1), so every product is positive and the sums grow. Would FP16 accumulation do better or worse on inputs in [−1, 1), and why is that not a reason to use it?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>Usually better. With mixed signs the running sum grows like √K instead of K, so it stays where the FP16 step is small, and the error drops by a large factor. But the error is relative to the result, and a sum of mixed signs can be close to zero while the terms are not. The absolute error, set by the largest partial sums, can then be large compared with the answer. The safe choice depends on the data, which the kernel cannot see. FP32 accumulation is the default because it is much safer for most data, at half the peak.</p></details>
+    </div>
 </div>
 </section>

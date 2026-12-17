@@ -20,14 +20,19 @@ import re
 import shutil
 import sys
 
+import contents
+import gates
 from highlight import WRAP, highlight, wrap_lines
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "site-src"
-OUT = pathlib.Path(os.environ["OUT_DIR"]).resolve() if os.environ.get("OUT_DIR") else ROOT / "docs"
+# The site is built into a temporary folder beside its destination, checked there, and swapped in only when every
+# check has passed: a refused build leaves the published folder exactly as it was.
+FINAL = pathlib.Path(os.environ["OUT_DIR"]).resolve() if os.environ.get("OUT_DIR") else ROOT / "docs"
+OUT = FINAL.with_name("." + FINAL.name + "-build")
 REPO = "https://github.com/apaznikov/gpu-from-the-inside"
 LANGS = ["en", "ru"]
-EXTRA = ["exercises", "instructors", "glossary"]
+EXTRA = ["exercises", "glossary", "instructors"]
 FONTS = ("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700"
          "&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap")
 # Host-specific patterns stay out of the repository: one regex per line in .leak-patterns.
@@ -43,19 +48,20 @@ PARTIAL = os.environ.get("PARTIAL") == "1"  # skip missing pages while chapters 
 # The footer's line to the author's other courses and homepage. The same list is in every course's
 # build.py (gpu-from-the-inside, compiling-neural-networks, memory-safety-in-hardware): a new course
 # goes into all of them, with its name in i18n "courseNames". The homepage's Teaching section is the
-# full list.
+# full list (HOME + teaching/).
 HOME = "https://apaznikov.github.io/"
-COURSES = [("gpu-from-the-inside", "GPU from the inside"),
-           ("compiling-neural-networks", "Compiling neural networks"),
-           ("memory-safety-in-hardware", "Memory safety in hardware")]
+COURSES = [("gpu-from-the-inside", HOME + "gpu-from-the-inside/", "GPU from the inside"),
+           ("compiling-neural-networks", HOME + "compiling-neural-networks/", "Compiling neural networks"),
+           ("memory-safety-in-hardware", "https://edu.kisp-lab.org/memory-safety-in-hardware/",
+            "Memory Safety with Hardware Capabilities")]
 ME = "gpu-from-the-inside"
 
 
 def more_courses(T, lang):
     sub = "ru/" if lang == "ru" else ""
     names = T.get("courseNames", {})
-    links = " · ".join(f'<a href="{HOME}{slug}/{sub}">{names.get(slug, en)}</a>' for slug, en in COURSES if slug != ME)
-    return '<p class="more">' + T["moreCourses"].format(links=links, all=HOME + "#teaching", home=HOME) + "</p>"
+    links = " · ".join(f'<a href="{url}{sub}">{names.get(slug, en)}</a>' for slug, url, en in COURSES if slug != ME)
+    return '<p class="more">' + T["moreCourses"].format(links=links, all=HOME + "teaching/", home=HOME) + "</p>"
 
 
 def fail(msg):
@@ -109,6 +115,8 @@ def slice_lines(text, spec, gap="…"):
     out = []
     for part in spec.split(","):
         a, _, b = part.partition("-")
+        if not 1 <= int(a) <= int(b or a) <= len(lines):
+            raise ValueError(f"lines {part} are outside the file's {len(lines)} lines")
         if out:
             out.append(gap)
         out += lines[int(a) - 1:int(b or a)]
@@ -140,7 +148,11 @@ def expand(body, T, page):
         if not p.exists():
             fail(f"{page}: codefile {a['src']} missing")
             return ""
-        code = slice_lines(p.read_text(), a.get("lines"), "# …" if a.get("lang") in ("python", "py") else "// …")
+        try:
+            code = slice_lines(p.read_text(), a.get("lines"), "# …" if a.get("lang") in ("python", "py") else "// …")
+        except ValueError as e:
+            fail(f"{page}: codefile {a['src']}: {e}")
+            return ""
         label = a["src"] + (f' · {a["lines"]}' if a.get("lines") else "")
         href = f'{REPO}/blob/main/{a["src"]}' + (f'#L{a["lines"].split("-")[0]}' if a.get("lines") else "")
         return codebox(code, a.get("lang", "cuda"), label, href, T)
@@ -160,7 +172,11 @@ def expand(body, T, page):
         if not p.exists():
             fail(f"{page}: runlog {src} missing")
             return ""
-        text = slice_lines(p.read_text(), a.get("lines"))
+        try:
+            text = slice_lines(p.read_text(), a.get("lines"))
+        except ValueError as e:
+            fail(f"{page}: runlog {src}: {e}")
+            return ""
         meta, _ = parse_tsv(p) if p.suffix == ".tsv" else ({}, {})
         dev = meta.get("device", a.get("device", ""))
         date = src.split("/")[1]
@@ -212,13 +228,16 @@ def build_lang(lang, chapters):
         next_ = order[i + 1] if i + 1 < len(order) else None
         pn = ""
         if prev_ or next_:
-            pn = '<nav class="band pn-wrap" aria-label="pages"><div class="w pn">'
+            pn = f'<nav class="band pn-wrap" aria-label="{T.get("navPages", "pages")}"><div class="w pn">'
             pn += f'<a href="{prev_}.html"><span>{T["prev"]}</span>{html.escape(titles[prev_])}</a>' if prev_ else "<span></span>"
             pn += f'<a class="nx" href="{next_}.html"><span>{T["next"]}</span>{html.escape(titles[next_])}</a>' if next_ else ""
             pn += "</div></nav>"
         scripts = "".join(f'<script src="{pre}js/{s}"></script>' for s in meta.get("js", []))
         title = meta.get("title", titles[slug])
         full_title = T["site"] if slug == "index" else f'{title} · {T["site"]}'
+        num = {c["slug"]: c["n"] for c in chapters}
+        exlink = (f'<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-{slug}">'
+                  f'{T["exFor"].format(num[slug])}</a></p></div></div>\n') if slug in num else ""
         doc = f"""<!DOCTYPE html>
 <html lang="{lang}">
 <head>
@@ -234,13 +253,13 @@ def build_lang(lang, chapters):
 </head>
 <body>
 <a class="skip" href="#main">{T["skip"]}</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">{T["site"]}</a><nav class="die" aria-label="chapters">{die}</nav><a href="exercises.html" class="lang">{T["exercises"]}</a><a href="glossary.html" class="lang">{T["glossary"]}</a>{langsw}</div></header>
+<header class="top"><div class="w"><a class="brand" href="index.html">{T["site"]}</a><nav class="die" aria-label="{T.get("navChapters", "chapters")}">{die}</nav><a href="exercises.html" class="lang">{T["exercises"]}</a><a href="glossary.html" class="lang">{T["glossary"]}</a>{langsw}</div></header>
 {toc(body, T)}
 <main id="main">
 {body}
-</main>
+{exlink}</main>
 {pn}
-<footer class="band ft"><div class="w"><p>{T["footer"]}</p><p>{T["license"]} <a href="{REPO}">{T["repo"]}</a>.</p>{more_courses(T, lang)}</div></footer>
+<footer class="band ft"><div class="w"><p>{T["footer"]}</p><p>{T["license"]} <a href="{REPO}">{T["repo"]}</a>.</p><p class="fnav"><a href="exercises.html">{T["exercises"]}</a> · <a href="glossary.html">{T["glossary"]}</a> · <a href="instructors.html">{T["instructors"]}</a></p>{more_courses(T, lang)}</div></footer>
 <script>window.I18N={json.dumps({k: T[k] for k in T}, ensure_ascii=False)};window.CHAPTERS={json.dumps(chapters, ensure_ascii=False)};</script>
 <script src="{pre}data.js"></script>
 <script src="{pre}js/common.js"></script>
@@ -251,16 +270,32 @@ def build_lang(lang, chapters):
         for rx in LEAKS:
             if rx.search(doc):
                 fail(f"{lang}/{slug}: output contains a local name matching {rx.pattern}")
+        if lang == "ru":
+            doc = gates.ru_typography(doc)
         (out / f"{slug}.html").write_text(doc)
+
+
+def swap():
+    """Replace FINAL with the checked build; a CNAME file carries over."""
+    keep = ["CNAME"]
+    for name in keep:
+        if (FINAL / name).exists() and not (OUT / name).exists():
+            shutil.move(str(FINAL / name), str(OUT / name))
+    old = FINAL.with_name("." + FINAL.name + "-old")
+    if old.exists():
+        shutil.rmtree(old)
+    if FINAL.exists():
+        FINAL.rename(old)
+    OUT.rename(FINAL)
+    if old.exists():
+        shutil.rmtree(old)
 
 
 def main():
     chapters = json.loads((SRC / "chapters.json").read_text())
     if OUT.exists():
-        for p in OUT.iterdir():
-            if p.name not in (".nojekyll", "CNAME"):
-                shutil.rmtree(p) if p.is_dir() else p.unlink()
-    OUT.mkdir(exist_ok=True)
+        shutil.rmtree(OUT)
+    OUT.mkdir(parents=True)
     (OUT / ".nojekyll").write_text("")
     shutil.copy(SRC / "css" / "site.css", OUT / "site.css")
     shutil.copytree(SRC / "js", OUT / "js")
@@ -271,10 +306,19 @@ def main():
     ru = {p.name for p in (SRC / "pages/ru").glob("*.html")}
     if en != ru and not PARTIAL:
         fail(f"pages differ between languages: {sorted(en ^ ru)}")
+    contents.apply(OUT, chapters)  # minutes under each chapter's title and the contents table on the front page
+    # checks over everything the build wrote: leaks in every file, links and anchors, scripts, Predict ids
+    # and answers in both languages, and the published run's checksums and exit statuses
+    errors.extend(gates.check_site(OUT, LEAKS, gates.js_string_ids(SRC / "js")))
+    errors.extend(gates.check_records(latest_run()))
+    if not _local.exists():
+        print("note: no .leak-patterns file; only the generic leak patterns ran", file=sys.stderr)
     if errors:
         print("build refused:\n  " + "\n  ".join(errors), file=sys.stderr)
+        shutil.rmtree(OUT, ignore_errors=True)
         sys.exit(1)
-    print(f"built {len(en)} pages x {len(LANGS)} languages into {OUT}/")
+    swap()
+    print(f"built {len(en)} pages x {len(LANGS)} languages into {FINAL}/")
 
 
 if __name__ == "__main__":

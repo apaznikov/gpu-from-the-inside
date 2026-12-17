@@ -1,73 +1,67 @@
 /* Chapter 3, How a warp reads memory: the coalescing analyser (lanes wired to 32-byte sectors),
-   AoS against SoA, the matrix mapping table, the recorded stride and offset runs against two
-   sector models, and the live stride bench. */
+   AoS against SoA, the recorded stride and offset runs against two access-size models, and the
+   live stride bench. */
 {
-const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang} = G;
+const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
   pat: ['соседние потоки — соседние числа', 'то же, но со сдвигом на одно число', 'с шагом s между соседними потоками', 'поле x в структуре из 4 float', 'столбец матрицы 1024 × 1024', 'случайные адреса', 'одно и то же число для всех', 'float4: 16 байт на поток'],
-  hk: ['байт нужно программе', 'секторов по 32 байта', 'байт привезено', 'строк кэша по 128 байт'],
+  hk: [n => `${pl(n, 'байт', 'байта', 'байт')} нужно программе`, n => `${pl(n, 'сектор', 'сектора', 'секторов')} по 32 байта`, n => `${pl(n, 'байт', 'байта', 'байт')} загружено`, n => `${pl(n, 'строка', 'строки', 'строк')} кэша по 128 байт`],
   ht: s => [
-    'Идеал: 32 потока × 4 байта = 128 байт, ровно 4 сектора, пригодилось всё.',
-    'Сдвиг на одно число задевает пятый сектор: 160 байт вместо 128. Потеря 20%, а часто и её нет: лишний сектор нужен соседнему варпу, и кэш L2 отдаст его второй раз без похода в память.',
-    e => `Каждому потоку нужно одно число из ${s >= 8 ? 'своего сектора' : 'каждых ' + s}. Полезно ${e}%; с шагом 8 и больше — по сектору на поток, 12,5%.`,
-    'Из каждой структуры нужно 4 байта из 16: шестнадцать секторов, полезна четверть. Решение — структура массивов, ниже.',
-    'Соседние потоки идут по разным строкам матрицы, между ними 4 КБ. 32 отдельных сектора, по одному числу из каждого. Худший регулярный случай.',
-    'Случайные адреса — тот же худший случай, что и столбец. Таблицы поиска и разреженные данные на GPU дороги.',
-    'Все читают одно число: привозится один сектор, и значение раздаётся всем потокам (broadcast). Почти бесплатно.',
-    'Каждый поток берёт 16 байт одной векторной инструкцией: 512 байт, 16 секторов, полезно всё, а инструкций загрузки вчетверо меньше.'],
+    'В лучшем случае 32 × 4 = 128 байт варпа ложатся ровно в 4 сектора, и пригождается каждый загруженный байт.',
+    'Сдвиг на одно число задевает пятый сектор, и варп загружает 160 байт вместо 128, из которых полезно 80%. Сколько это стоит по времени, спрашивает предсказание ниже.',
+    e => `Каждому потоку нужно одно число из ${s >= 8 ? 'своего сектора' : 'каждых ' + s}. Полезно ${e}%. С шага 8 у каждого потока свой сектор, и полезно 12,5%.`,
+    'Из каждой структуры нужно 4 байта из 16, поэтому варп загружает шестнадцать секторов и использует четверть. Решение, структура массивов, описано ниже.',
+    'Соседние потоки идут по разным строкам матрицы, между ними 4 КБ. Варп загружает 32 отдельных сектора и берёт по одному числу из каждого. Это худший регулярный случай.',
+    'Случайные адреса дают тот же худший случай, что и столбец. Таблицы поиска и разреженные данные на GPU дороги.',
+    'Все читают одно число: один сектор на все 32 потока, значение раздаётся всем (broadcast). Из 32 загруженных байт нужны 4, но вместо четырёх секторов варпу хватает одного, поэтому такое чтение почти бесплатно.',
+    'Каждый поток берёт 16 байт одной векторной инструкцией. Варп загружает 512 байт в 16 секторах, использует всё, а инструкций загрузки выдаёт вчетверо меньше.'],
   sLbl: 'Шаг s', byte: 'байт',
-  mt: ['потокам — столбцы j', 'потокам — строки i'],
-  mr: [[['A[i][k] на шаге k', 1, 'broadcast', 0], ['B[k][j] на шаге k', 4, '100%', 0], ['C[i][j], запись', 4, '100%', 0]], [['A[i][k] на шаге k', 32, '12,5%', 1], ['B[k][j] на шаге k', 1, 'broadcast', 0], ['C[i][j], запись', 32, '12,5%', 1]]],
-  mtx: ['На каждом шаге k варп делает одну загрузку A на всех и читает 4 сектора B. Всё привезённое используется.', 'A читается по столбцу: 32 сектора на шаг, полезна восьмая часть. При K = 4096 таких шагов у каждого варпа 4096.'],
   ms: 'мс', gbs: 'ГБ/с', step: 'шаг', off: 'сдвиг',
   pO: ['сдвиг 0', 'сдвиг 1', 'разброс по всем сдвигам 0–32'],
   pS: ['шаг 8', 'шаг 16', 'шаг 32'],
   views: ['Доступ с шагом', 'Сдвиг начала'],
   recL: v => v === 0 ? 'Полезная скорость копирования в зависимости от шага' : 'Полезная скорость копирования в зависимости от сдвига',
-  xS: 'шаг s между соседними потоками, float', xO: 'сдвиг o, float', yG: 'ГБ/с',
-  kRec: 'запись', k32: 'модель: секторы по 32 байта', k64: 'модель: куски по 64 байта', kOff: 'модель: каждый невыровненный варп платит за пятый сектор',
+  xS: 'шаг s между соседними потоками, float', xO: 'сдвиг o, float', xSs: 'шаг s, float', xOs: 'сдвиг o, float', yG: 'ГБ/с',
+  kRec: 'запись', k32: 'модель: секторы по 32 байта', k64: 'модель: обращения к DRAM по 64 байта', kOff: 'модель: каждый невыровненный варп платит за пятый сектор',
   tip: (k, p) => `${k} ${p.x}: ${nf(p.y, 1)} ГБ/с`,
-  capS: (d32, d64, s, x) => `Модель с 32-байтными секторами расходится с записью до ${d32}%: она предсказывает, что после шага 8 хуже не станет. Модель, где память видеокарты отдаёт куски по 64 байта (два сектора), расходится не больше чем на ${d64}% и ставит ступеньку на шаг ${s}, как в записи. При шаге 32 копирование в ${x} раза медленнее, чем при шаге 1.`,
-  capO: (sp) => `Все 33 сдвига укладываются в ${sp}% друг от друга. Пятый сектор каждого невыровненного варпа — это первый сектор следующего варпа, который, скорее всего, найдёт его в кэше L2: трафик к памяти видеокарты не растёт. Модель, которая берёт с каждого невыровненного варпа плату за этот сектор, здесь ошибается.`,
+  capS: (d32, d64, s, x, xv) => `Модель с 32-байтными секторами расходится с записью до ${d32}%, потому что предсказывает, что после шага 8 хуже не станет. Модель, где память видеокарты отдаёт обращения по 64 байта (два сектора), расходится не больше чем на ${d64}% и ставит ступеньку на шаг ${s}, как в записи. При шаге 32 копирование в ${x} ${pl(xv, 'раз', 'раза', 'раз')} медленнее, чем при шаге 1.`,
+  capO: (sp) => `Все 33 сдвига укладываются в ${sp}% друг от друга. Пятый сектор каждого невыровненного варпа — это первый сектор следующего варпа, который, скорее всего, найдёт его в кэше L2, поэтому трафик к памяти видеокарты не растёт. Модель, которая берёт с каждого невыровненного варпа плату за этот сектор, здесь ошибается.`,
   run: 'Запустить замер', measuring: (s, i, n) => `<b>Идёт замер:</b> шаг ${s}, ${i} из ${n}…`,
-  done: (n, mb) => `<b>Готово.</b> Замер на: ${n}. Массив ${mb} МБ. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался:</b> ',
+  done: (n, mb) => `<b>Готово.</b> Замер на: ${n}. Массив ${mb} МБ. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался</b> из-за ошибки в странице; сообщение браузера: ',
   liveL: n => `Полезная скорость, ГБ/с — ваша видеокарта: ${n}`, modelL: 'Доля от скорости при шаге 1 — модель с 32-байтными секторами, не замер',
   bk: ['ГБ/с при шаге 1', 'медленнее при шаге 32'],
-  bT: 'Модель: при шаге s ≥ 8 чтение в 8 раз дороже, запись не меняется, итого примерно в 4,5 раза медленнее. Если у вашей видеокарты ступенька дальше, память отдаёт куски крупнее сектора, как у RTX 2080 Ti в записи выше.',
-  bM: 'Пунктир — модель: каждый поток читает min(s, 8) × 4 байта вместо 4 и пишет 4. Запустите замер, чтобы увидеть свою видеокарту.',
+  bT: 'По модели с 32-байтными секторами при шаге s ≥ 8 чтение в 8 раз дороже, а запись не меняется, и в итоге копирование примерно в 4,5 раза медленнее. Если у вашей видеокарты ступенька дальше, её память перемещает за обращение больше сектора, как у RTX 2080 Ti в записи выше.',
+  bM: 'Пунктир показывает модель с 32-байтными секторами, в которой каждый поток читает min(s, 8) × 4 байта вместо 4 и пишет 4. Запись выше показывает, что на RTX 2080 Ti она ошибается после шага 8. Запустите замер, чтобы увидеть свою видеокарту.',
 } : {
   pat: ['neighbouring threads, neighbouring numbers', 'the same, shifted by one number', 'stride s between neighbouring threads', 'field x of a struct of 4 floats', 'a column of a 1024 × 1024 matrix', 'random addresses', 'the same number for everyone', 'float4: 16 bytes per thread'],
-  hk: ['bytes the program needs', 'sectors of 32 bytes', 'bytes fetched', 'cache lines of 128 bytes'],
+  hk: [n => `${pl(n, 'byte', 'bytes')} the program needs`, n => `${pl(n, 'sector', 'sectors')} of 32 bytes`, n => `${pl(n, 'byte', 'bytes')} fetched`, n => `${pl(n, 'cache line', 'cache lines')} of 128 bytes`],
   ht: s => [
-    'The ideal: 32 threads × 4 bytes = 128 bytes, exactly 4 sectors, all of it used.',
-    'A shift by one number touches a fifth sector: 160 bytes instead of 128. A 20% loss, and often not even that: the extra sector is needed by the next warp, and the L2 cache serves it a second time without going to memory.',
-    e => `Each thread needs one number out of ${s >= 8 ? 'its own sector' : 'every ' + s}. ${e}% is useful; from stride 8 on, one sector per thread, 12.5%.`,
-    'Each struct gives 4 bytes out of 16: sixteen sectors, a quarter of it useful. The fix is a structure of arrays, below.',
-    'Neighbouring threads walk different rows of the matrix, 4 KB apart. 32 separate sectors, one number from each. The worst regular case.',
+    'In the best case the warp\'s 32 × 4 = 128 bytes fall into 4 sectors, and every byte fetched is used.',
+    'A shift by one number touches a fifth sector, so the warp fetches 160 bytes instead of 128, and 80% of them are useful. The prediction below asks what that costs in time.',
+    e => `Each thread needs one number out of ${s >= 8 ? 'its own sector' : 'every ' + s}. ${e}% is useful. From stride 8 on, each thread has a sector to itself, and 12.5% is useful.`,
+    'Each struct gives 4 bytes out of 16, so the warp fetches sixteen sectors and uses a quarter of them. The fix, a structure of arrays, is below.',
+    'Neighbouring threads walk different rows of the matrix, 4 KB apart. The warp fetches 32 separate sectors and uses one number from each, the worst regular case.',
     'Random addresses are the same worst case as the column. Lookup tables and sparse data are expensive on a GPU.',
-    'Everyone reads the same number: one sector is fetched and the value is handed to every thread (broadcast). Nearly free.',
-    'Each thread takes 16 bytes with one vector instruction: 512 bytes, 16 sectors, all of it useful, and four times fewer load instructions.'],
+    'Everyone reads the same number: one sector serves all 32 threads, and the value is handed to every thread (broadcast). Only 4 of the 32 bytes fetched are used, but the warp needs one sector instead of four, so this is nearly free.',
+    'Each thread takes 16 bytes with one vector instruction. The warp fetches 512 bytes in 16 sectors, uses all of them, and issues four times fewer load instructions.'],
   sLbl: 'Stride s', byte: 'byte',
-  mt: ['threads get columns j', 'threads get rows i'],
-  mr: [[['A[i][k] at step k', 1, 'broadcast', 0], ['B[k][j] at step k', 4, '100%', 0], ['C[i][j], the write', 4, '100%', 0]], [['A[i][k] at step k', 32, '12.5%', 1], ['B[k][j] at step k', 1, 'broadcast', 0], ['C[i][j], the write', 32, '12.5%', 1]]],
-  mtx: ['At every step k the warp makes one load of A for everyone and reads 4 sectors of B. Everything fetched is used.', 'A is read down a column: 32 sectors per step, an eighth of it useful. With K = 4096 every warp takes 4096 such steps.'],
   ms: 'ms', gbs: 'GB/s', step: 'stride', off: 'offset',
   pO: ['offset 0', 'offset 1', 'spread over all offsets 0–32'],
   pS: ['stride 8', 'stride 16', 'stride 32'],
   views: ['Strided access', 'Shifted start'],
   recL: v => v === 0 ? 'Useful copy bandwidth against the stride' : 'Useful copy bandwidth against the offset',
-  xS: 'stride s between neighbouring threads, floats', xO: 'offset o, floats', yG: 'GB/s',
-  kRec: 'record', k32: 'model: 32-byte sectors', k64: 'model: 64-byte pieces', kOff: 'model: every misaligned warp pays for a fifth sector',
+  xS: 'stride s between neighbouring threads, floats', xO: 'offset o, floats', xSs: 'stride s, floats', xOs: 'offset o, floats', yG: 'GB/s',
+  kRec: 'record', k32: 'model: 32-byte sectors', k64: 'model: 64-byte DRAM accesses', kOff: 'model: every misaligned warp pays for a fifth sector',
   tip: (k, p) => `${k} ${p.x}: ${nf(p.y, 1)} GB/s`,
-  capS: (d32, d64, s, x) => `The 32-byte sector model misses the record by up to ${d32}%: it predicts no further loss after stride 8. A model in which device memory delivers 64-byte pieces (two sectors) stays within ${d64}% and puts the step at stride ${s}, as the record does. At stride 32 the copy is ${x} times slower than at stride 1.`,
-  capO: (sp) => `All 33 offsets lie within ${sp}% of each other. The fifth sector of each misaligned warp is the first sector of the next warp, which most likely finds it in the L2 cache: the traffic to device memory does not grow. The model, which charges every misaligned warp for that sector, is wrong here.`,
+  capS: (d32, d64, s, x) => `The 32-byte sector model misses the record by up to ${d32}%, because it predicts no further loss after stride 8. A model in which device memory delivers 64-byte accesses (two sectors) stays within ${d64}% and puts the step at stride ${s}, as the record does. At stride 32 the copy is ${x} times slower than at stride 1.`,
+  capO: (sp) => `All 33 offsets lie within ${sp}% of each other. The fifth sector of each misaligned warp is the first sector of the next warp, which most likely finds it in the L2 cache, so the traffic to device memory does not grow. The model, which charges every misaligned warp for that sector, is wrong here.`,
   run: 'Run the measurement', measuring: (s, i, n) => `<b>Measuring:</b> stride ${s}, ${i} of ${n}…`,
-  done: (n, mb) => `<b>Done.</b> Measured on: ${n}. Array of ${mb} MB. The result is saved in this browser.`, broke: '<b>The measurement stopped:</b> ',
+  done: (n, mb) => `<b>Done.</b> Measured on: ${n}. Array of ${mb} MB. The result is saved in this browser.`, broke: '<b>The measurement stopped</b> because of an error in the page; the browser\'s message: ',
   liveL: n => `Useful bandwidth, GB/s, your GPU: ${n}`, modelL: 'Share of the stride-1 speed, a model with 32-byte sectors, not a measurement',
   bk: ['GB/s at stride 1', 'slower at stride 32'],
-  bT: 'The model: from stride 8 on, reading costs 8 times more and writing stays the same, about 4.5 times slower in total. If your GPU\'s step comes later, its memory delivers pieces larger than a sector, as the RTX 2080 Ti does in the record above.',
-  bM: 'The dashed bars are the model: each thread reads min(s, 8) × 4 bytes instead of 4 and writes 4. Run the measurement to see your GPU.',
+  bT: 'In the 32-byte sector model, from stride 8 on reading costs 8 times more and writing stays the same, so the copy is about 4.5 times slower in total. If your GPU\'s step comes later, its memory moves more than a sector per access, as the RTX 2080 Ti does in the record above.',
+  bM: 'The dashed bars show the 32-byte sector model, in which each thread reads min(s, 8) × 4 bytes instead of 4 and writes 4. The record above shows it is wrong past stride 8 on the RTX 2080 Ti. Run the measurement to see your GPU.',
 };
 
 /* ---------- hero: which sectors a warp's 32 addresses touch ---------- */
@@ -94,7 +88,7 @@ function stats(ac) {
 function drawHero() {
   const p = PAT[H.p], ac = accesses(), st = stats(ac), moved = st.sec.length * 32, eff = st.need / moved;
   $('hC').innerHTML = `${esc(p.c)}<span>${esc(S_.pat[H.p])}${p.s ? `, s = ${H.s}` : ''}</span>`;
-  $('hK').innerHTML = [[nf(st.need), S_.hk[0]], [nf(st.sec.length), S_.hk[1]], [nf(moved), S_.hk[2]], [nf(st.lines), S_.hk[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  $('hK').innerHTML = [[st.need, S_.hk[0]], [st.sec.length, S_.hk[1]], [moved, S_.hk[2]], [st.lines, S_.hk[3]]].map(([v, f]) => [nf(v), f(v)]).map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   $('hE').style.width = (eff * 100).toFixed(1) + '%';
   $('hEv').textContent = nf(eff * 100, eff < 1 && eff * 100 % 1 ? 1 : 0) + '%';
   const t = S_.ht(H.s)[H.p];
@@ -139,14 +133,6 @@ safe(() => {
   f('aB', () => true, () => 'x');
 });
 
-/* ---------- matrix: which index goes to neighbouring threads ---------- */
-function drawMap(i) {
-  $('mB').innerHTML = S_.mr[i].map(r => `<tr><td>${esc(r[0])}</td><td><div class="sb">${Array.from({length: r[1]}, () => `<i class="${r[3] ? 'z' : ''}"></i>`).join('')}</div></td><td class="n">${r[1]}</td><td class="n">${r[2]}</td></tr>`).join('');
-  $('mT').textContent = S_.mtx[i];
-}
-seg($('mS'), S_.mt, 0, drawMap);
-safe(() => drawMap(0));
-
 /* ---------- a line chart in SVG, drawn at the element's width ---------- */
 const nice = r => { const p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= r - 1e-12); };
 function lineChart(svg, o) {
@@ -157,8 +143,12 @@ function lineChart(svg, o) {
   const X = v => ml + (v - x0) / (x1 - x0 || 1) * pw, Y = v => mt + ph - v / ymax * ph;
   let g = `<text class="ax" x="4" y="14">${esc(o.ylab)}</text>`;
   for (let v = 0; v <= ymax + step / 2; v += step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v)}</text>`;
-  o.xticks.forEach(v => { g += `<text class="ax" x="${X(v)}" y="${mt + ph + 18}" text-anchor="${X(v) > W - mr - 24 ? 'end' : X(v) < ml + 12 ? 'start' : 'middle'}">${v}</text>`; });
-  g += `<text x="${ml + pw / 2}" y="${Hh - 6}" text-anchor="middle" style="fill:var(--mut)">${esc(o.xlab)}</text>`;
+  // keep a tick only if its label clears the last kept one (labels are about 7.5 px per digit)
+  let right = -1e9;
+  const last = o.xticks[o.xticks.length - 1], lx = v => X(v) - (X(v) > W - mr - 24 ? String(v).length * 7.5 : X(v) < ml + 12 ? 0 : String(v).length * 3.75);
+  const show = o.xticks.filter(v => v === last || lx(v) + String(v).length * 7.5 + 10 <= lx(last));
+  show.forEach(v => { const l = lx(v); if (l < right + 8) return; right = l + String(v).length * 7.5; g += `<text class="ax" x="${X(v)}" y="${mt + ph + 18}" text-anchor="${X(v) > W - mr - 24 ? 'end' : X(v) < ml + 12 ? 'start' : 'middle'}">${v}</text>`; });
+  g += `<text x="${ml + pw / 2}" y="${Hh - 6}" text-anchor="middle" style="fill:var(--mut)">${esc(W < 480 && o.xlabS ? o.xlabS : o.xlab)}</text>`;
   o.series.forEach(s => {
     g += `<polyline fill="none" stroke="${s.c}" stroke-width="${s.w || 2.5}"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''} points="${s.pts.map(p => X(p.x).toFixed(1) + ',' + Y(p.y).toFixed(1)).join(' ')}"/>`;
     if (s.tip) g += s.pts.map(p => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="3.5" fill="${s.c}"><title>${esc(s.tip(p))}</title></circle>`).join('');
@@ -167,7 +157,7 @@ function lineChart(svg, o) {
 }
 
 /* ---------- sector models of the strided copy ---------- */
-/* bytes a warp reads at stride s when memory delivers g-byte pieces; the warp also writes 128 bytes */
+/* bytes a warp reads at stride s when memory delivers g-byte accesses; the warp also writes 128 bytes */
 const readBytes = (s, g) => { const c = new Set(); for (let l = 0; l < 32; l++) c.add(Math.floor(l * s * 4 / g)); return c.size * g; };
 const modelGB = (base, s, g) => base * (readBytes(1, g) + 128) / (readBytes(s, g) + 128);
 
@@ -194,15 +184,16 @@ function drawRec() {
   if (RV.v === 0) {
     const base = STR[0].gbps, r = STR.map(p => ({x: p.stride, y: p.gbps}));
     const m32 = STR.map(p => ({x: p.stride, y: modelGB(base, p.stride, 32)})), m64 = STR.map(p => ({x: p.stride, y: modelGB(base, p.stride, 64)}));
-    lineChart($('rC'), {xticks: [1, 4, 8, 12, 16, 20, 24, 28, 32], xlab: S_.xS, ylab: S_.yG, series: [
+    lineChart($('rC'), {xticks: [1, 4, 8, 12, 16, 20, 24, 28, 32], xlab: S_.xS, xlabS: S_.xSs, ylab: S_.yG, series: [
       {c: 'var(--au)', dash: '6 5', pts: m32}, {c: 'var(--te)', dash: '3 4', pts: m64}, {c: 'var(--cu)', pts: r, tip: p => S_.tip(S_.step, p)}]});
     $('rKey').innerHTML = key('var(--cu)', 0, S_.kRec) + key('var(--au)', 1, S_.k32) + key('var(--te)', 1, S_.k64);
     const dev32 = Math.max(...STR.map((p, i) => Math.abs(m32[i].y - p.gbps) / p.gbps)) * 100, dev64 = Math.max(...STR.map((p, i) => Math.abs(m64[i].y - p.gbps) / p.gbps)) * 100;
-    $('rT').textContent = S_.capS(nf(dev32), nf(dev64), satStride(), nf(STR[STR.length - 1].ms / STR[0].ms, 1));
+    const slow = +(STR[STR.length - 1].ms / STR[0].ms).toFixed(1);
+    $('rT').textContent = S_.capS(nf(dev32), nf(dev64), satStride(), nf(slow, 1), slow);
   } else {
     const base = OFF[0].gbps, r = OFF.map(p => ({x: p.offset, y: p.gbps}));
     const m = OFF.map(p => ({x: p.offset, y: p.offset % 8 ? base * 256 / 288 : base}));
-    lineChart($('rC'), {xticks: [0, 4, 8, 12, 16, 20, 24, 28, 32], xlab: S_.xO, ylab: S_.yG, series: [
+    lineChart($('rC'), {xticks: [0, 4, 8, 12, 16, 20, 24, 28, 32], xlab: S_.xO, xlabS: S_.xOs, ylab: S_.yG, series: [
       {c: 'var(--au)', dash: '6 5', pts: m}, {c: 'var(--cu)', pts: r, tip: p => S_.tip(S_.off, p)}]});
     $('rKey').innerHTML = key('var(--cu)', 0, S_.kRec) + key('var(--au)', 1, S_.kOff);
     const ms = OFF.map(p => p.ms);

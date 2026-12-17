@@ -13,8 +13,8 @@
 </head>
 <body>
 <a class="skip" href="#main">К содержанию</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="chapters"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Общая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class="on"></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../matmul.html" hreflang="en">EN</a> · RU</span></div></header>
-<nav class="toc" aria-label="На этой странице"><div class="w"><a href="#swap">Прежде чем читать дальше: два индекса переставлены</a><a href="#coalesce">Что варп загружает за один шаг k</a><a href="#tiles">Тайлы в общей памяти: загрузить раз, использовать T раз</a><a href="#registers">Регистровые тайлы: внешнее произведение в каждом потоке</a><a href="#recorded">Записано: пять ядер на RTX 2080 Ti</a><a href="#bench">Вживую: те же шаги на вашей видеокарте</a><a href="#compiler">Что ещё делает cuBLAS и кто напишет это за вас</a></div></nav>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU изнутри</a><nav class="die" aria-label="Главы"><a href="workers.html" title="1. Тысяча медленных рабочих" class=""></a><a href="warp.html" title="2. Варп изнутри" class=""></a><a href="memory.html" title="3. Как варп читает память" class=""></a><a href="shared.html" title="4. Разделяемая память и банки" class=""></a><a href="reduction.html" title="5. Редукция за семь шагов" class=""></a><a href="matmul.html" title="6. Умножение матриц" class="on"></a><a href="tensor.html" title="7. Тензорные ядра и точность" class=""></a><a href="fusion.html" title="8. Слияние" class=""></a><a href="profiling.html" title="9. Профилирование и roofline" class=""></a><a href="async.html" title="10. Асинхронность" class=""></a><a href="attention.html" title="11. Attention по тайлам" class=""></a><a href="backend.html" title="12. GPU-бэкенд для своего компилятора" class=""></a><a href="races.html" title="13. Гонки данных на GPU" class=""></a></nav><a href="exercises.html" class="lang">Упражнения</a><a href="glossary.html" class="lang">Словарь</a><span class="lang"><a href="../matmul.html" hreflang="en">EN</a> · RU</span></div></header>
+<nav class="toc" aria-label="На этой странице"><div class="w"><span class="mins">Около 30 мин</span><a href="#swap">Прежде чем читать дальше: поменяем местами два индекса</a><a href="#coalesce">Что варп загружает за один шаг k</a><a href="#tiles">Тайлы в разделяемой памяти: загрузить раз, использовать T раз</a><a href="#registers">Регистровые тайлы: внешнее произведение в каждом потоке</a><a href="#recorded">Записано: пять ядер на RTX 2080 Ti</a><a href="#bench">Вживую: те же шаги на вашей видеокарте</a><a href="#compiler">Что ещё делает cuBLAS и кто напишет это за вас</a></div></nav>
 <main id="main">
 
 <style>
@@ -25,6 +25,8 @@
 .prog{height:4px;border-radius:2px;background:var(--off);overflow:hidden;margin-top:12px}.prog i{display:block;height:100%;width:0;background:var(--cu)}
 .sl .lbl{display:flex;justify-content:space-between;margin:0}.sl .lbl b{color:var(--ink);font-variant-numeric:tabular-nums}
 #rF{min-height:340px}#oF{min-height:280px}
+details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);font-weight:500;min-height:44px;display:flex;align-items:center}details.cr[open]>summary{margin-bottom:10px}details.cr>summary{list-style:none}details.cr>summary::-webkit-details-marker{display:none}details.cr>summary::before{content:"▸";margin-right:8px}details.cr[open]>summary::before{content:"▾"}
+@media (forced-colors: active){.key i,.prog i{forced-color-adjust:none}}
 .ok{color:var(--te)}.bad{color:var(--rd)}
 @media(max-width:900px){.mmh{grid-template-columns:minmax(0,1fr)}#hF{max-width:none;order:-1}}
 </style>
@@ -33,7 +35,7 @@
 <div class="w">
 <div class="eyebrow">Глава 6</div>
 <h1>Умножение матриц: от наивных циклов до регистровых тайлов</h1>
-<p class="lead">Каждый элемент <code>C = A·B</code> — скалярное произведение строки A на столбец B: 2n³ операций с плавающей точкой для матриц n × n, и каждое число A и B используется n раз. Вся глава — об одном вопросе: сколько из этих n использований можно обслужить из быстрой памяти, а не из DRAM. Ниже — верхний левый угол C и полосы A и B, которые ему нужны. Выберите ядро и пройдите по k.</p>
+<p class="lead">Каждый элемент <code>C = A·B</code> — скалярное произведение строки A на столбец B. Для матриц n × n это 2n³ операций с плавающей точкой, и каждое число A и B используется n раз. Глава отвечает на вопрос, сколько из этих n использований можно обслужить из быстрой памяти на кристалле, а не из DRAM. Виджет ниже показывает верхний левый угол C и полосы A и B, которые ему нужны. Выберите ядро и пройдите по k.</p>
 <div class="panel chip" style="margin-top:24px">
   <div id="hK" style="margin-bottom:14px"></div>
   <div class="mmh">
@@ -45,7 +47,7 @@
     </div>
     <div class="fig" id="hF"><svg id="hG" role="img" aria-label="Часть C, которую считают блок, варп и поток, и полосы A и B, которые они читают"></svg></div>
   </div>
-  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
 </div>
 </div>
 </header>
@@ -53,8 +55,8 @@
 <section class="band" id="predict">
 <div class="w g2">
 <div>
-<h2 id="swap">Прежде чем читать дальше: два индекса переставлены</h2>
-<p>Первые два ядра записанной программы — одни и те же три строки. Разница только в том, какая из двух координат потока идёт по строкам C, а какая — по столбцам. Оба делают 2n³ операций и читают одни и те же числа.</p>
+<h2 id="swap">Прежде чем читать дальше: поменяем местами два индекса</h2>
+<p>Первые два ядра записанной программы — одни и те же три строки. Разница только в том, какая из двух координат потока идёт по строкам C, а какая — по столбцам. Оба делают 2n³ операций и читают одни и те же числа.</p>
 <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L6">programs/06-matmul/matmul.cu · 6-17</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">naive</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// threadIdx.x walks rows: uncoalesced</span>
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> r = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x, c = <span class="v">blockIdx</span>.y * <span class="v">blockDim</span>.y + <span class="v">threadIdx</span>.y;
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
@@ -74,9 +76,9 @@
   <div class="opts">
     <button class="btn" data-o="a"><b>A</b>в несколько раз быстрее</button>
     <button class="btn" data-o="b"><b>B</b>примерно так же быстро: кэши скрывают разницу</button>
-    <button class="btn" data-o="c"><b>C</b>примерно в 8 раз быстрее: 17 секторов на шаг превращаются в 4, и время следует за ними</button>
+    <button class="btn" data-o="c"><b>C</b>более чем в 10 раз быстрее: в наивном ядре каждая загрузка A задевает 16 разных строк</button>
   </div>
-  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> В первом ядре варп — это 16 строк × 2 столбца C, поэтому каждая загрузка A задевает 16 разных строк: 16 секторов ради 64 полезных байт. Во втором варп — 2 строки × 16 столбцов: A читается рассылкой (broadcast), B — одним непрерывным куском. Часть потерь кэши всё же перехватывают, поэтому разница не в 16 и не в 32 раза.</p>
+  <div class="ans" hidden><p><b class="verdict"></b> <span id="pS1"></span> В первом ядре варп — это 16 строк × 2 столбца C, поэтому каждая загрузка A задевает 16 разных строк и стоит 16 секторов ради 64 полезных байт. Во втором ядре варп занимает 2 строки × 16 столбцов: A читается рассылкой (broadcast), а B — одним непрерывным куском. Часть потерь кэши всё же перехватывают, поэтому разница не в 16 и не в 32 раза.</p>
   <div class="kv" id="pKV"></div></div>
 </div>
 </div>
@@ -86,9 +88,9 @@
 <div class="w g2">
   <div>
     <h2 id="coalesce">Что варп загружает за один шаг k</h2>
-    <p>Глава 3 это измерила: память передаёт секторы по 32 байта, и загрузка варпа стоит столько секторов, во сколько попадают его 32 адреса. В наивном ядре соседние потоки получают соседние <em>строки</em> C. При фиксированном k они читают <code>A[r*n + k]</code> для 16 разных r, отстоящих на 8 КиБ, и пишут C вниз по столбцу.</p>
-    <p>Перестановка индексов ставит соседние потоки на соседние <em>столбцы</em>. Теперь 32 потока читают два числа A (каждое — на 16 потоков, рассылкой) и 16 подряд идущих чисел B. Та же арифметика, малая доля трафика.</p>
-    <p>Оба ядра по-прежнему читают каждое число A и B из глобальной памяти n раз: 2 загрузки на каждое слитное умножение-сложение, 8 байт на 2 операции, то есть 0,25 FLOP на байт. При паспортных 616 ГБ/с это ограничило бы их примерно 154 ГФЛОП/с. Оба записанных ядра выше этой линии: L1 и L2 перехватывают повторные чтения, которые этот подсчёт отправляет в DRAM.</p>
+    <p>Как показала глава 3, кэши работают 32-байтными секторами, и загрузка варпа стоит столько секторов, во сколько попадают его 32 адреса. В наивном ядре соседние потоки получают соседние <em>строки</em> C. При фиксированном k они читают <code>A[r*n + k]</code> для 16 разных r, отстоящих на 8 КиБ, и пишут C вниз по столбцу.</p>
+    <p>Перестановка индексов ставит соседние потоки на соседние <em>столбцы</em>. Теперь 32 потока читают два числа A, каждое из которых рассылается 16 потокам, и 16 подряд идущих чисел B. Арифметика та же, а секторов, которые варп тянет за шаг, становится 4 вместо 17.</p>
+    <p>Оба ядра по-прежнему читают каждое число A и B из глобальной памяти n раз. На каждое FMA (умножение-сложение с одним округлением) приходится 2 загрузки, или 8 байт на 2 операции, что даёт 0,25 ФЛОП на байт. При паспортных 616 ГБ/с это ограничило бы их примерно 154 ГФЛОП/с. Оба записанных ядра работают быстрее. L1 и L2 перехватывают повторные чтения, которые этот подсчёт отправляет в DRAM.</p>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">модель</span> Один варп, один шаг k: секторы на загрузку</div>
@@ -102,9 +104,9 @@
 <section class="band" id="smem-sec">
 <div class="w g2">
   <div>
-    <h2 id="tiles">Тайлы в общей памяти: загрузить раз, использовать T раз</h2>
-    <p>Блок считает тайл C размером T × T. Всем его потокам нужны одни и те же T строк A и одни и те же T столбцов B. Поэтому блок идёт по k шагами по T: каждый поток копирует одно число A и одно число B в общую память (глава 4), блок ждёт на <code>__syncthreads()</code>, и каждый поток делает T умножений-сложений из общей памяти. Второй барьер не даёт следующему копированию затереть числа, которые ещё используются.</p>
-    <p>Теперь каждое число приходит из глобальной памяти один раз на блок, а не один раз на поток: загрузок из глобальной памяти на FMA становится не 2, а 2/T. Предел ставит сам блок. Если на каждый элемент C — один поток, в блок должны поместиться T × T потоков (не больше 1024), а в общую память — два тайла T × T. Подвигайте ползунок.</p>
+    <h2 id="tiles">Тайлы в разделяемой памяти: загрузить раз, использовать T раз</h2>
+    <p>Блок считает тайл C размером T × T, и всем его потокам нужны одни и те же T строк A и одни и те же T столбцов B. Поэтому блок идёт по k шагами по T. На каждом шаге каждый поток копирует одно число A и одно число B в разделяемую память (глава 4), блок ждёт на <code>__syncthreads()</code>, и каждый поток делает T умножений-сложений из разделяемой памяти. Второй барьер не даёт следующему копированию затереть числа, которые ещё используются.</p>
+    <p>Теперь каждое число приходит из глобальной памяти один раз на блок вместо одного раза на поток, и загрузок из глобальной памяти на FMA становится 2/T вместо 2. Предел для T задаёт блок. Если каждый элемент C считает один поток, в блок должны поместиться T × T потоков, а их в блоке не больше 1024. Кроме того, в разделяемую память должны поместиться два тайла T × T. Подвигайте ползунок.</p>
     <div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/06-matmul/matmul.cu#L18">programs/06-matmul/matmul.cu · 18-32</a><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">constexpr</span> <span class="t">int</span> TS = <span class="n">32</span>;
 </span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* A, <span class="k">const</span> <span class="t">float</span>* B, <span class="t">float</span>* C, <span class="t">int</span> n) {  <span class="c">// shared-memory tiles</span>
 </span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> a[TS][TS], b[TS][TS];
@@ -133,12 +135,12 @@
 <div class="w g2">
   <div>
     <h2 id="registers">Регистровые тайлы: внешнее произведение в каждом потоке</h2>
-    <p>С тайлами в общей памяти глобальный трафик мал, но каждому умножению-сложению всё ещё нужны два чтения общей памяти. Общая память быстрая, но не бесплатная. SM Turing делает 64 умножения-сложения FP32 за такт, а его общая память отдаёт 32 слова по 4 байта за такт (32 банка), и каждая загрузка — это инструкция, которая занимает слот выдачи, как FMA. При одной-двух загрузках из общей памяти на FMA темп задают загрузки, а не арифметика.</p>
-    <p>Следующий шаг переносит переиспользование на уровень ниже, в регистры. Каждый поток считает кусок C размером TM × TM. На каждом k он читает TM чисел A и TM чисел B из общей памяти в регистры и делает TM² умножений-сложений: внешнее произведение столбца на строку. Чтений общей памяти на FMA становится 2/TM. Записанное ядро использует TM = 4 и тайл блока 64 × 64 с 256 потоками.</p>
-    <p>Платой становятся регистры: TM² аккумуляторов и 2·TM операндов на поток. Больше регистров на поток — меньше варпов на SM (глава 5), и здесь это приемлемо: у каждого варпа хватает собственных независимых FMA.</p>
+    <p>С тайлами в разделяемой памяти глобальный трафик мал, но каждому умножению-сложению всё ещё нужны два чтения разделяемой памяти. Разделяемая память быстрая, но каждое обращение к ней остаётся инструкцией и, как FMA, занимает слот выдачи. SM Turing делает 64 умножения-сложения FP32 за такт, а его разделяемая память отдаёт около 16 слов по 4 байта, всего 64 байта за такт, потому что банков у SM 32, а блоков загрузки/сохранения только 16 («Dissecting the NVIDIA Turing T4 GPU via Microbenchmarking», arXiv:1903.07486, 2019). При одной-двух загрузках из разделяемой памяти на FMA темп ограничивают загрузки задолго до арифметики.</p>
+    <p>Следующий шаг переносит переиспользование на уровень ниже, в регистры. Каждый поток считает кусок C размером TM × TM. На каждом k он читает TM чисел A и TM чисел B из разделяемой памяти в регистры и делает TM² умножений-сложений, которые вместе дают внешнее произведение столбца на строку. Чтений разделяемой памяти на FMA становится 2/TM. Записанное ядро использует TM = 4 и тайл блока 64 × 64 с 256 потоками.</p>
+    <p>Платить за это приходится регистрами. Каждый поток держит TM² аккумуляторов и 2·TM операндов, а чем больше регистров на поток, тем меньше варпов на SM (глава 5). В этом ядре такая плата приемлема: у каждого варпа хватает собственных независимых FMA.</p>
   </div>
   <div class="panel">
-    <div class="sl"><label class="lbl" for="oT"><span>Плитка потока TM × TM</span><b id="oTv"></b></label><input type="range" id="oT" min="0" max="3" step="1" value="2"></div>
+    <div class="sl"><label class="lbl" for="oT"><span>Тайл потока TM × TM</span><b id="oTv"></b></label><input type="range" id="oT" min="0" max="3" step="1" value="2"></div>
     <div class="fig" id="oF"><svg id="oG" role="img" aria-label="Внешнее произведение одного потока: столбец A и строка B в регистрах"></svg></div>
     <div class="kv sm" id="oKV" style="margin-top:12px"></div>
   </div>
@@ -183,15 +185,15 @@
 </span><span class="ln" style="--i:0">}</span></code></pre></div>
     <div class="co predict" id="p-err" data-right="b">
       <div class="h">Предскажите</div>
-      <p>Ядра складывают 2048 произведений на элемент во float. При поэлементном сравнении с cuBLAS наибольшая разница:</p>
+      <p>Все четыре написанных вручную ядра складывают 2048 произведений для элемента по возрастанию k, по одной операции FMA за раз. Различаются они только тем, откуда берут операнды. При поэлементном сравнении их результатов наибольшая разница:</p>
       <div class="opts">
         <button class="btn" data-o="a"><b>A</b>около 10⁻⁵: округления у ядер разные</button>
         <button class="btn" data-o="b"><b>B</b>ровно ноль у каждого ядра</button>
         <button class="btn" data-o="c"><b>C</b>ноль у простых ядер, не ноль у ядер с тайлами</button>
       </div>
-      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Сложение с плавающей точкой не ассоциативно, так что другой порядок почти наверняка изменил бы последние биты. Здесь каждое ядро складывает произведения для одного элемента по возрастанию k, по одному слитному умножению-сложению, и в этом прогоне cuBLAS, судя по всему, делал то же самое. Плитки изменили, откуда берутся числа, но не порядок суммы. Это наблюдение этого прогона, а не правило: для других размеров библиотека может разделить k между блоками (split-K) и дать другой ответ.</p></div>
+      <div class="ans" hidden><p><b class="verdict"></b> <span id="pS2"></span> Сложение с плавающей точкой не ассоциативно, но эти ядра порядок не меняют. Каждое складывает те же произведения в том же порядке с тем же округлением, поэтому результаты совпадают до бита. Тайлы изменили то, откуда берутся числа, но не порядок суммирования. Запись также сравнивает каждое ядро с cuBLAS, и в этом прогоне cuBLAS тоже совпал. Это совпадение наблюдалось только в этом прогоне. Для других размеров библиотека может разделить k между блоками (split-K) и дать другой ответ.</p></div>
     </div>
-    <div class="run"><div class="rh"><span><span class="tag rec">записано</span> записано NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/06-matmul_matmul.tsv">сырая запись: 06-matmul_matmul.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+    <div data-gate="p-err"><div class="run"><div class="rh"><span><span class="tag rec">записано</span> на NVIDIA GeForce RTX 2080 Ti, 2026-12-12</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-12/06-matmul_matmul.tsv">сырая запись: 06-matmul_matmul.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
 # sm	7.5
 # sms	68
 # clock_mhz	1545
@@ -207,7 +209,7 @@ naive	70.679	243	0.00e+00
 coalesced	14.471	1187	0.00e+00
 smem_tiles	8.026	2141	0.00e+00
 register_tiles	3.100	5541	0.00e+00
-cublas	1.176	14614	0.00e+00</code></pre></div>
+cublas	1.176	14614	0.00e+00</code></pre></div></div>
   </div>
   <div>
     <div class="panel">
@@ -215,6 +217,7 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
       <div id="rB"></div>
       <div class="kv sm" id="rKV" style="margin-top:16px"></div>
       <p class="cap" id="rT"></p>
+      <p class="cap" id="rE" data-gate="p-err"></p>
     </div>
     <div class="panel" style="margin-top:20px">
       <div class="lbl" id="fL"></div>
@@ -231,7 +234,7 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
   <div>
     <h2 id="bench">Вживую: те же шаги на вашей видеокарте</h2>
     <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
-    <p>Пять версий на WGSL, которые запускает ваш браузер: два порядка наивного ядра, тайлы 16 × 16 в общей памяти и регистровые тайлы 4 × 4 и 8 × 8. Каждый результат проверяется на процессоре по 64 элементам. Ядра с регистровыми тайлами — один шаблон с пятью параметрами; страница подставляет числа и компилирует текст, как это делает автотюнер.</p>
+    <p>Ваш браузер запускает пять версий на WGSL: два порядка наивного ядра, тайлы 16 × 16 в разделяемой памяти и регистровые тайлы 4 × 4 и 8 × 8. Каждый результат сверяется с расчётом на процессоре по 64 элементам. Ядра с регистровыми тайлами получаются из одного шаблона с пятью параметрами. Страница подставляет числа и компилирует текст, как это делает автотюнер.</p>
     <div class="lbl">Размер матриц n × n</div>
     <div id="bN" style="margin-bottom:10px"></div>
     <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
@@ -250,21 +253,22 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
 </section>
 
 <section class="band" id="comp-sec">
-<div class="w g2">
+<div class="w">
+<h2 id="compiler">Что ещё делает cuBLAS и кто напишет это за вас</h2>
+<div style="max-width:80ch">
+<p>Ядро с регистровыми тайлами в записи всё ещё заметно отстаёт от cuBLAS. Обычно дальше делают так:</p>
+<ul>
+<li><b>Векторные загрузки</b> <code>float4</code> из глобальной и разделяемой памяти требуют вчетверо меньше инструкций загрузки.</li>
+<li><b>Двойная буферизация</b> загружает следующий тайл по k в регистры, пока блок считает текущий, и блок никогда не ждёт копирования. Конвейер показан в главе 10.</li>
+<li><b>Тайлы варпа</b> добавляют уровень между тайлом блока и тайлом потока, чтобы варп читал разделяемую память без конфликтов банков.</li>
+<li><b>Тензорные ядра</b> жертвуют точностью ради скорости (глава 7). SGEMM из cuBLAS в записи выше их не использует.</li>
+</ul>
+<p>Компилятор, умеющий разбивать на тайлы, может получить такую структуру из простого гнезда циклов, а автотюнер — выбрать размеры тайлов, замерив варианты.</p>
+</div>
+<details class="cr"><summary>Для тех, кто пишет компиляторы</summary>
+<div class="g2">
   <div>
-    <h2 id="compiler">Что ещё делает cuBLAS и кто напишет это за вас</h2>
-    <p>Ядро с регистровыми тайлами в записи всё ещё заметно отстаёт от cuBLAS. Обычные оставшиеся шаги:</p>
-    <ul>
-      <li><b>Векторные загрузки</b>: <code>float4</code> из глобальной и общей памяти, вчетверо меньше инструкций загрузки.</li>
-      <li><b>Двойная буферизация</b>: загружать следующий тайл по k в регистры, пока считается текущий, чтобы блок никогда не стоял в ожидании копирования (конвейер показан в главе 7).</li>
-      <li><b>Тайлы варпа</b>: уровень между тайлом блока и тайлом потока, чтобы варп читал общую память без конфликтов банков.</li>
-      <li><b>Тензорные ядра</b> для пониженной точности: глава 7.</li>
-    </ul>
-    <p>Компилятор с тайлами порождает ровно эту структуру. В Triton программа — это один тайл блока: <code>tl.dot(a, b)</code> над двумя загруженными тайлами, а тайлы варпа и потока, ширину векторов и конвейер выбирает компилятор. <code>@triton.autotune</code> при первом запуске замеряет список размеров блока, как живой замер выше. В MLIR диалект transform разбивает <code>linalg.matmul</code> на тайлы уровень за уровнем (<code>transform.structured.tile_using_forall</code> для блоков, затем ещё раз для потоков) и переносит тайлы в общую память; TVM и его планировщики ищут в том же пространстве с моделью стоимости.</p>
-    <div class="co think"><div class="h">Подумайте</div>
-    <p>Ядро с регистровыми тайлами предполагает, что n кратно 64. Что произойдёт при n = 2050 и какие есть два способа с этим справиться?</p>
-    <details class="reveal"><summary>Один из способов рассуждать</summary><p>В нынешнем виде сетка покрывает только 2048 строк и столбцов, а загрузки читают за краями строк. Первый способ — дополнить матрицы нулями до кратного 64 и отбросить лишние результаты; это стоит памяти и копирования. Второй — проверять каждую загрузку (<code>row &lt; n ? A[…] : 0</code>) и каждую запись; это сравнение на каждый доступ, но только в краевых блоках, если компилятор их специализирует. Аргумент <code>mask=</code> в Triton — второй способ; плохой случай — блок из 64, который делает полный тайл работы ради 2 полезных столбцов.</p></details>
-    </div>
+    <p>В Triton программа описывает один тайл блока. Она вызывает <code>tl.dot(a, b)</code> над двумя загруженными тайлами, а тайлы варпа и потока, ширину векторов и конвейер выбирает компилятор. <code>@triton.autotune</code> при первом запуске замеряет список размеров блока, как живой замер выше. В MLIR диалект transform разбивает <code>linalg.matmul</code> на тайлы уровень за уровнем (<code>transform.structured.tile_using_forall</code> для блоков, затем ещё раз для потоков) и переносит тайлы в разделяемую память. TVM и его автопланировщики ищут в том же пространстве вариантов с помощью модели стоимости.</p>
   </div>
   <div>
 <div class="codebox"><div class="bar"><span>Triton: одна программа на тайл блока</span><button class="copy" type="button">Копировать</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0"><span class="v">@triton.autotune</span>(configs=[
@@ -287,15 +291,22 @@ cublas	1.176	14614	0.00e+00</code></pre></div>
 </span><span class="ln" style="--i:2"><span class="in">  </span>tile_sizes [<span class="n">64</span>, <span class="n">64</span>] (mapping = [<span class="v">#gpu.block</span>&lt;y&gt;, <span class="v">#gpu.block</span>&lt;x&gt;])
 </span><span class="ln" style="--i:0"><span class="v">%thr</span>, <span class="v">%f1</span> = <span class="k">transform.structured.tile_using_forall</span> <span class="v">%blk</span>
 </span><span class="ln" style="--i:2"><span class="in">  </span>tile_sizes [<span class="n">4</span>, <span class="n">4</span>] (mapping = [<span class="v">#gpu.thread</span>&lt;y&gt;, <span class="v">#gpu.thread</span>&lt;x&gt;])</span></code></pre></div>
-    <p class="cap">Наброски, а не готовые программы: в ядре Triton опущены шаги (strides) и маски краёв, во фрагменте MLIR — цикл по k и перенос в общую память.</p>
+    <p class="cap">Оба примера — наброски. В ядре Triton опущены шаги (strides) и маски краёв, во фрагменте MLIR — цикл по k и перенос в разделяемую память.</p>
   </div>
+</div>
+</details>
+<div class="co think" style="max-width:80ch"><div class="h">Подумайте</div>
+    <p>Ядро с регистровыми тайлами предполагает, что n кратно 64. Что произойдёт при n = 2050 и какие есть два способа с этим справиться?</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>В нынешнем виде сетка покрывает только 2048 строк и столбцов, а загрузки читают за краями строк. Первый способ — дополнить матрицы нулями до кратного 64 и отбросить лишние результаты. Такой способ стоит памяти и копирования. Второй — проверять каждую загрузку (<code>row &lt; n ? A[…] : 0</code>) и каждую запись. Проверки стоят сравнения на каждый доступ, но только в краевых блоках, если компилятор их специализирует. Аргумент <code>mask=</code> в Triton реализует второй способ. Дороже всего обходится блок из 64, который делает полный тайл работы ради 2 полезных столбцов.</p></details>
+    </div>
 </div>
 </section>
 
+<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-matmul">Упражнение 6 к этой главе →</a></p></div></div>
 </main>
-<nav class="band pn-wrap" aria-label="pages"><div class="w pn"><a href="reduction.html"><span>Назад</span>Редукция за семь шагов</a><a class="nx" href="tensor.html"><span>Дальше</span>Тензорные ядра и точность</a></div></nav>
-<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://apaznikov.github.io/memory-safety-in-hardware/ru/">Безопасность памяти в аппаратуре</a> · <a href="https://apaznikov.github.io/#teaching">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша GPU", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "записано {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти в аппаратуре"}};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Общая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, seven kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, семь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<nav class="band pn-wrap" aria-label="Предыдущая и следующая страница"><div class="w pn"><a href="reduction.html"><span>Назад</span>Редукция за семь шагов</a><a class="nx" href="tensor.html"><span>Дальше</span>Тензорные ядра и точность</a></div></nav>
+<footer class="band ft"><div class="w"><p>Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.</p><p>Текст и иллюстрации — CC BY 4.0, код — MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Исходники, программы и прогоны</a>.</p><p class="fnav"><a href="exercises.html">Упражнения</a> · <a href="glossary.html">Словарь</a> · <a href="instructors.html">Преподавателям</a></p><p class="more">Другие курсы: <a href="https://apaznikov.github.io/compiling-neural-networks/ru/">Компиляция нейросетей</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/ru/">Безопасность памяти с аппаратными мандатами</a> · <a href="https://apaznikov.github.io/teaching/">все курсы</a>. <a href="https://apaznikov.github.io/">Сайт автора</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU изнутри", "chapter": "Глава {0}", "onThisPage": "На этой странице", "prev": "Назад", "next": "Дальше", "skip": "К содержанию", "exercises": "Упражнения", "instructors": "Преподавателям", "glossary": "Словарь", "home": "Обзор", "recorded": "записано", "model": "модель", "live": "вживую, ваша видеокарта", "copy": "Копировать", "copied": "Скопировано", "copyFailed": "Не удалось скопировать", "right": "Верно.", "notQuite": "Не совсем.", "source": "исходник", "rawRecord": "сырая запись", "recordedOn": "на {0}, {1}", "noWebGPU": "<b>WebGPU недоступен в этом браузере.</b> Нужен Chrome или Edge 113+, Safari 26+ или Firefox 141+ на Windows. Вместо замера страница показывает записанный прогон и модель.", "noAdapter": "<b>Браузер не нашёл видеокарту для WebGPU.</b> Вместо замера страница показывает записанный прогон и модель.", "unnamedGPU": "видеокарта без названия", "deviceLost": "<b>Видеокарта отключила WebGPU-устройство.</b> Обновите страницу.", "webgpuOK": "<b>WebGPU работает:</b> {0}.", "webgpuFail": "<b>Не удалось запустить WebGPU:</b>", "needsJS": "Этому виджету нужен JavaScript. Записанные результаты есть в таблицах на этой странице.", "footer": "Каждое записанное число на этих страницах скопировано из прогона, который хранится в репозитории, а не набрано вручную. Живые замеры делаются в вашем браузере и остаются в нём.", "license": "Текст и иллюстрации — CC BY 4.0, код — MIT.", "repo": "Исходники, программы и прогоны", "moreCourses": "Другие курсы: {links} · <a href=\"{all}\">все курсы</a>. <a href=\"{home}\">Сайт автора</a>.", "courseNames": {"compiling-neural-networks": "Компиляция нейросетей", "memory-safety-in-hardware": "Безопасность памяти с аппаратными мандатами"}, "notQuiteIs": "Не совсем: верный ответ — {0}.", "firstAnswer": "Ваш первый ответ, он и засчитан: {0}.", "gateNote": "Здесь виден ответ на {0}; сначала ответьте на него.", "gatePredict": "вопрос «Предскажите»", "showAnyway": "Показать всё равно", "navChapters": "Главы", "navPages": "Предыдущая и следующая страница", "contents": "Содержание", "storageBlocked": "Браузер запрещает сайту хранить данные: ответы проверяются, но прогресс сохранится, только пока страница открыта.", "exFor": "Упражнение {0} к этой главе →"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which wall is your kernel hitting?"], "ru": ["Профилирование и roofline", "В какую стену упирается ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
 <script src="../data.js"></script>
 <script src="../js/common.js"></script>
 <script src="../js/matmul.js"></script>

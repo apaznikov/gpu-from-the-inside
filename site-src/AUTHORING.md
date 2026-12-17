@@ -29,16 +29,27 @@ the first screen.
 Chapter anatomy, following the reference tutorial on memory safety:
 
 1. Hero: the mechanism working, with its controls.
-2. A **Predict** block before the measurement that answers it (`.co.predict`, `data-right`,
-   options `data-o="a|b|c"`, `.ans` hidden with a `.verdict` element). `common.js` does the rest
-   and remembers the answer for the exercises page.
+2. A **Predict** block before the measurement that answers it (`.co.predict`, a site-wide unique `id`,
+   `data-right`, options `data-o="a|b|c"`, `.ans` hidden with a `.verdict` element). `common.js` does
+   the rest: it counts the reader's first choice and remembers it for the exercises page. Nothing
+   above or beside the block may show its answer. A hero, figure, caption or listing that holds the
+   answer gets `data-gate="<predict id>"` and stays folded until the Predict is answered; a widget
+   that draws a recorded number into an always-visible element draws "—" until `G.answered(id)` and
+   redraws on the `predicted` event. The stem gives every fact the answer needs; it never states
+   the answer.
 3. Explanation sections, each with one figure or widget beside the text (`.g2`).
 4. **Recorded** section: the CUDA source (`<codefile src="programs/…" lines="a-b"/>`), the raw
    record (`<runlog src="runs/latest/<file>.tsv"/>`) and a chart drawn from `window.REC`.
 5. **Live** section where the chapter has a WebGPU bench: status line, Run button, bars that
    start as a dashed model and become the reader's measurement.
 6. **Think it through** (`.co.think`) with a `<details class="reveal">` answer.
-7. A short section that ties the chapter to compilers (Triton, MLIR, TVM) where it fits.
+7. A short section that ties the chapter to compilers (Triton, MLIR, TVM) where it fits. If it uses
+   op names the chapter does not explain, fold it into `<details>` titled "For compiler readers" /
+   «Для тех, кто пишет компиляторы».
+8. The chapter's exercise lives on `exercises.html` as `#ex-<slug>`, numbered as the chapter. It is
+   graded from `window.REC` or a formula, never from a typed number. An item counts as solved only
+   when it is answered right before its answer was shown: a wrong try gets a hint (which field,
+   which direction), "Show the answer" gives the worked answer, and a new variant can still be solved.
 
 ## Provenance
 
@@ -50,15 +61,16 @@ Every number is one of three kinds, and the page says which with a tag:
 - `<span class="tag live">live, your GPU</span>`: measured in the reader's browser.
 
 Facts from vendor documentation (warp width 32, 32 banks of 4 bytes, 68 SMs on an RTX 2080 Ti,
-peak bandwidth 616 GB/s, FP32 peak about 13.4 TFLOP/s, FP16 tensor peak about 107 TFLOP/s for
-GeForce Turing with FP32 accumulation at half rate) are stated as such, with "about" for peaks.
+peak bandwidth 616 GB/s, FP32 peak about 13.4 TFLOP/s, FP16 tensor peak about 107.6 TFLOP/s for
+GeForce Turing, about 53.8 with FP32 accumulation) are stated as such, with "about" for peaks, and
+name their source (the Turing whitepaper, the CUDA programming guide, a cited paper).
 Do not invent measurements. If a record does not show something, say so.
 
 ## Recorded data in the page
 
 `G.rec('<program>', '<table>')` returns the rows of one table of a record, for example
-`G.rec('02-warp_divergence', 'group')` → `[{g:1, ms:4.151}, …]`; `G.recMeta(prog)` gives the
-device lines. The record file name is `<dir>_<binary>.tsv` (e.g. `05-reduction_reduce.tsv`).
+`G.rec('02-warp_divergence', 'group')` → `[{g: 1, ms: 4.231}, …]`, the rows of the `.tsv` as they
+are; `G.recMeta(prog)` gives the device lines. The record file name is `<dir>_<binary>.tsv` (e.g. `05-reduction_reduce.tsv`).
 Records live in `runs/2026-12-12/`.
 
 ## Code
@@ -76,7 +88,10 @@ columns and scroll. A script reads a listing with `textContent`, which wrapping 
 ## Widgets (js/<slug>.js)
 
 Wrap the file in `{ … }`, take helpers from `window.G` (`$`, `esc`, `nf`, `seg`, `bars`, `rec`,
-`gpu`, `timeIt`, `pass`, `store`, `safe`, `RM`, `t`, `lang`). Strings in both languages live in one
+`gpu`, `timeIt`, `pass`, `store`, `safe`, `RM`, `t`, `lang`, `pl`, `answered`). `G.store` keeps state
+in localStorage and, when the browser blocks storage, in the page only (`G.persist` says which);
+`G.forget(test)` removes kept keys. `G.pl(n, one, few, many)` picks the Russian plural (decimals take
+"few"; English uses `one, other`): use it in every Russian template that puts a number before a noun. Strings in both languages live in one
 object chosen by `G.lang === 'ru'`. Colours only from CSS variables (`--cu` copper: the thing
 studied, the then-branch, the slow case; `--te` teal: the answer, the fast case; `--au` gold:
 common path and model values; `--vi` violet: a fourth data series; `--off` switched-off; `--ink`,
@@ -86,11 +101,38 @@ code and figures; nothing below 13 px. An SVG label that sits on a line gets cla
 Code a widget writes at run time goes into `<pre data-hl="cuda|wgsl|…">`; `G.hl` highlights it the
 same way the build does. SVG charts are
 drawn at `clientWidth` with a named `ResizeObserver`. Motion stops under `G.RM`. Controls are
-`.btn` (44 px), sliders `input[type=range]` with a `<label for>`. Everything must work at 360 px
-wide and in both themes. Test with `PARTIAL=1 python3 site-src/build.py` and a browser.
+`.btn` (44 px), sliders `input[type=range]` with a `<label for>` and an `aria-valuetext` that says
+the value shown. Every target is at least 44 px on touch screens. A widget that rebuilds its
+buttons puts focus back on the same button (`G.seg` does this). State is never colour alone: a
+selected or right option also changes its border or text, which survives forced colours; data
+figures that are drawn as fills keep their colours there (`forced-color-adjust: none`, in
+`site.css`). Instructions say "below" and "tap or hover", never "on the right" or "hover".
+Everything must work at 320 px wide with no sideways scroll, and in both themes.
+
+Class names the listings use are reserved; a page's own CSS must not style them: `ln`, `in`,
+`wrap`, and the token classes `k`, `t`, `n`, `s`, `c`, `f`, `p`, `v` inside `pre`.
+
+Test with `PARTIAL=1 python3 site-src/build.py` and a browser, then with the tools in
+`site-src/tools/`: `smoke.py docs` (a headless reader: console errors, crash messages, sideways
+scroll at 320 px, answers visible before their Predict; `--live` runs the WebGPU benches on a
+software adapter), `style_lint.py` (the prose linter) and `facts_diff.py` (what facts a
+change adds or removes).
 
 ## Language
 
-English is the original: plain, short sentences, precise terms, no filler, no exclamation.
-The Russian page is a faithful translation, not a paraphrase; keep code and identifiers in
-English. No personal names, no roles, in either language.
+English is the original: plain, short sentences, precise terms, no filler, no exclamation, British
+spelling (-ise). The Russian page is a faithful translation, not a paraphrase; keep code and
+identifiers in English. No personal names, no roles, in either language.
+
+Terms, English: occupancy is resident warps as a share of the maximum; a thread or block *index*,
+not number; *sector* (32 bytes) and *DRAM access*, never "pieces"; FP16 / FP32 *accumulation*;
+*exponentials* for exp (the *exponent* is the float field); the *legacy default stream*; *SM
+sub-partition*; *execution configuration* for `<<<…>>>`. The companion course is named once per page
+as "Compiling neural networks" with its link, then "the companion course". Internal words such as
+"hero" stay out of the prose: "the widget at the top".
+
+Terms, Russian: thread = «поток»; stream = «поток команд (stream)» at its first use on a page, then
+«поток команд»; kernel = «ядро», compute units = «вычислительные блоки» or «ядра CUDA»; «тайл»; ridge
+point = «точка излома»; lowering = «понижение»; shared memory = «разделяемая память» (the owner's decision, 2026-12-17); units «ГФЛОП/с», «ТФЛОП/с», «ФЛОП на
+байт», «КиБ», «МиБ». The build puts non-breaking spaces between a number and its unit and before
+«—»; do not type them.

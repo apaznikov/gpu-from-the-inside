@@ -1,80 +1,84 @@
 /* Chapter 4, Shared memory and banks: bank simulator, passes-per-stride model, barrier timeline,
    recorded stride and transpose runs, and the live transpose bench. */
 {
-const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, bars, store, lang} = G;
+const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
   pats: [['tile[3][lane]', 'строка тайла 32 × 32'], ['tile[lane][5]', 'столбец тайла 32 × 32'], ['tile[lane][5], отступ +1', 'столбец тайла 32 × 33'],
-         ['tile[lane][5 ^ lane]', 'столбец тайла с перестановкой (swizzle)'], ['s[lane * stride]', 'шаг stride слов'], ['s[lane / 2]', 'по два потока на слово'], ['s[0]', 'одно слово на всех']],
+         ['tile[lane][5 ^ lane]', 'столбец тайла с перестановкой (swizzle)'], ['s[lane * stride]', s => `шаг ${s} ${pl(s, 'слово', 'слова', 'слов')}`], ['s[lane / 2]', 'по два потока на слово'], ['s[0]', 'одно слово на всех']],
   tabs: ['строка', 'столбец', 'столбец, отступ +1', 'столбец, swizzle', 's[lane * stride]', 's[lane / 2]', 's[0]'],
-  txt: ['Соседние потоки — соседние слова, каждое в своём банке. Один проход: все 32 слова за такт.',
-        'Слова одного столбца отстоят друг от друга на 32 и все попадают в банк 5. 32 разных слова из одного банка — 32 прохода.',
-        'Лишний столбец сдвигает каждую строку на один банк. Тот же столбец теперь лежит в 32 разных банках: один проход. Цена — 3% лишней памяти.',
+  txt: ['Соседние потоки читают соседние слова, каждое в своём банке, и все 32 слова приходят за один проход.',
+        'Слова одного столбца отстоят друг от друга на 32 и все попадают в банк 5, поэтому запрос выполняется за 32 прохода подряд. Это 32-кратный конфликт банков.',
+        'Лишний столбец сдвигает каждую строку на один банк. Тот же столбец теперь лежит в 32 разных банках и читается за один проход. Цена — 3% лишней памяти.',
         'Вместо отступа индекс столбца объединяется по XOR с номером строки: элемент (r, c) лежит на месте (r, c ^ r). И строки, и столбцы распределяются по всем банкам, лишней памяти не нужно.',
         null,
-        'Два потока читают одно и то же слово — это не конфликт: банк выдаёт слово обоим сразу (multicast). Один проход.',
-        'Все потоки читают одно слово: оно раздаётся всем за один проход (broadcast).'],
-  stride: (s, g) => g === 1 ? `Шаг ${s} нечётный: lane · ${s} mod 32 перебирает все 32 банка. Один проход, каким бы большим ни был шаг.`
-    : `Шаг ${s}: НОД(${s}, 32) = ${g}, поэтому в работе только ${32 / g} ${32 / g === 1 ? 'банк' : 32 / g < 5 ? 'банка' : 'банков'}, по ${g} ${g < 5 ? 'потока' : 'потоков'} в каждом. ${g} ${g < 5 ? 'прохода' : 'проходов'}.`,
-  kv: ['проходов', 'конфликт банков', 'скорости общей памяти', 'банков занято'], none: 'нет',
-  pass: p => p === 1 ? 'проход' : p < 5 ? 'прохода' : 'проходов',
+        'Два потока, которые читают одно и то же слово, не конфликтуют. Банк выдаёт слово обоим за один проход (multicast).',
+        'Все потоки читают одно слово, и банк раздаёт его всем за один проход (broadcast).'],
+  stride: (s, g) => g === 1 ? `Шаг ${s} нечётный: lane · ${s} mod 32 перебирает все 32 банка. Запрос занимает один проход, каким бы большим ни был шаг.`
+    : `Шаг ${s}: НОД(${s}, 32) = ${g}, поэтому в работе только ${32 / g} ${pl(32 / g, 'банк', 'банка', 'банков')}, по ${g} ${pl(g, 'поток', 'потока', 'потоков')} в каждом. ${g} ${pl(g, 'проход', 'прохода', 'проходов')}.`,
+  strideQ: (s, g) => `Шаг ${s}: ${g} ${pl(g, 'проход', 'прохода', 'проходов')}. Правило, которое даёт это число, — после вопроса ниже.`,
+  hi: (a, l, k) => `слово ${a}, поток ${l}, проход ${k}`,
+  kv: ['проходов', 'конфликт банков', 'скорости разделяемой памяти', n => pl(n, 'банк занят', 'банка занято', 'банков занято')], none: 'нет',
+  pass: p => pl(p, 'проход', 'прохода', 'проходов'),
   cell: (a, l, k) => `слово ${a}, поток ${l}, проход ${k}`, laneT: (l, k) => `поток ${l}: проход ${k}`,
-  gcT: (s, g) => `шаг ${s}: ${g} ${g === 1 ? 'проход' : g < 5 ? 'прохода' : 'проходов'}`,
-  barModes: ['без барьера', 'с барьером'], other: 'Другие задержки', warp: 'варп',
-  barT: ['Барьер (чёрная черта) держит каждый варп, пока последний не допишет свою часть. Все чтения верны; цена — ожидание самого медленного варпа.',
-         n => `Без барьера ${n} из 8 варпов начали читать тайл раньше, чем последний варп дописал свои строки. Они прочитали старые данные, и каждый запуск по-разному: такие ошибки трудно поймать.`,
-         'Повезло: в этот раз все записи успели раньше чтений. Но порядок не гарантирован — нажмите «Другие задержки».'],
-  aS: ['шаг 1', 'шаг 3', 'шаг 2', 'шаг 32'], aT: x => `Шаг 32 в ${x} раза медленнее шага 1, а не в 32: в каждой итерации есть и работа, не зависящая от шага (адрес, остаток от деления, сложение).`,
+  gcT: (s, g) => `шаг ${s}: ${g} ${pl(g, 'проход', 'прохода', 'проходов')}`,
+  barModes: ['без барьера', 'с барьером'], other: 'Новые случайные задержки', warp: 'варп',
+  barT: ['Барьер (чёрная черта) держит каждый варп, пока последний не допишет свою часть. Все чтения верны, а платить приходится ожиданием самого медленного варпа.',
+         n => `Без барьера ${n} из 8 варпов начали читать тайл раньше, чем последний варп дописал свои строки. Они прочитали старые данные, причём в каждом запуске разные, поэтому такие ошибки трудно поймать.`,
+         'В этот раз все записи случайно успели раньше чтений. Порядок не гарантирован, нажмите «Новые случайные задержки».'],
+  aS: ['шаг 1', 'шаг 3', 'шаг 2', 'шаг 32'], aT: x => `Шаг 32 в ${x} раза медленнее шага 1, меньше чем в 32 раза, потому что в каждой итерации есть и работа, не зависящая от шага (адрес, остаток от деления, сложение).`,
   sL: 'Время ядра в зависимости от шага, логарифмическая шкала', ms: 'мс', strideAx: 'шаг',
-  sT: (a, b, t32, t1) => `Модель «постоянная часть + цена прохода», подобранная по записи методом наименьших квадратов: ${a} мс + ${b} мс на проход. Нечётные шаги лежат на уровне шага 1; каждая степень двойки удваивает время. Шаг 32: ${t32} мс против ${t1} мс.`,
-  tL: 'Транспонирование 4096 × 4096, ГБ/с (прочитано + записано)', copyN: 'копирование (запись главы 5)',
+  sT: (a, b, t32, t1) => `Модель «постоянная часть + цена прохода», подобранная по записи методом наименьших квадратов: ${a} мс + ${b} мс на проход. Нечётные шаги лежат на уровне шага 1. Начиная с шага 2, каждая следующая степень двойки удваивает время. Шаг 32: ${t32} мс против ${t1} мс.`,
+  tL: 'Транспонирование 4096 × 4096, ГБ/с (прочитано + записано)', copyN: 'копирование, замер из главы 5',
   kn: {naive: 'напрямую', tile: 'тайл 32 × 32', tile_padded: 'тайл 32 × 33'},
-  tT: (a, b, c) => `Тайл ускорил транспонирование в ${a} раза; отступ добавил ещё ${b}%. Тайл с отступом работает на ${c}% скорости копирования, которое двигает те же байты.`,
+  tT: (a, b, c) => `Тайл ускорил транспонирование в ${a} раза, а отступ добавил ещё ${b}%. Тайл с отступом работает на ${c}% скорости копирования, которое двигает те же байты.`,
   aP: (b) => `В записи тайл с отступом быстрее обычного тайла на ${b}%.`,
   ver: ['0. Копирование', '1. Напрямую', '2. Тайл 32 × 32', '3. Тайл 32 × 33', '4. Тайл со swizzle'],
   verS: ['копирование', 'напрямую', 'тайл', 'тайл + 1', 'swizzle'],
   liveL: n => `ГБ/с (прочитано + записано), ваша видеокарта: ${n}`, modelL: 'Доля скорости копирования по модели, не замер',
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался:</b> ',
+  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался из-за ошибки в странице;</b> сообщение браузера: ',
   ok: 'проверено', bad: 'ошибка в результате', ofCopy: 'от копирования',
-  liveT: (a, b, c) => `Версия 1 работает на ${a}% скорости копирования, тайл — на ${b}%, лучший тайл без конфликтов — на ${c}%. Разница между тайлом и тайлом без конфликтов — цена конфликтов банков на вашей видеокарте.`,
-  modelT: 'Пунктир — модель, которая считает только трафик памяти видеокарты: при записи по столбцу каждое 4-байтное число тянет 32-байтный сектор. Конфликты банков модель не учитывает: всё, что отделит тайл от тайла с отступом на вашей видеокарте, — их цена.',
+  liveT: (a, b, c) => `Версия 1 работает на ${a}% скорости копирования, тайл — на ${b}%, лучший тайл без конфликтов — на ${c}%. Разница между тайлом и тайлом без конфликтов показывает цену конфликтов банков на вашей видеокарте.`,
+  modelT: 'Пунктир показывает модель, которая считает только трафик памяти видеокарты. При записи по столбцу каждое 4-байтное число перемещает целый 32-байтный сектор. Конфликты банков модель не учитывает, поэтому разница между тайлом и тайлом с отступом на вашей видеокарте примерно и есть их цена.',
 } : {
   pats: [['tile[3][lane]', 'a row of a 32 × 32 tile'], ['tile[lane][5]', 'a column of a 32 × 32 tile'], ['tile[lane][5], padded +1', 'a column of a 32 × 33 tile'],
-         ['tile[lane][5 ^ lane]', 'a column of a swizzled tile'], ['s[lane * stride]', 'a stride of stride words'], ['s[lane / 2]', 'two lanes per word'], ['s[0]', 'one word for everyone']],
+         ['tile[lane][5 ^ lane]', 'a column of a swizzled tile'], ['s[lane * stride]', s => `a stride of ${s} ${pl(s, 'word', 'words')}`], ['s[lane / 2]', 'two lanes per word'], ['s[0]', 'one word for everyone']],
   tabs: ['row', 'column', 'column, padded +1', 'column, swizzle', 's[lane * stride]', 's[lane / 2]', 's[0]'],
-  txt: ['Neighbouring lanes read neighbouring words, each in its own bank. One pass: 32 words in one cycle.',
-        'The words of one column are 32 apart, and all of them fall into bank 5. 32 different words from one bank: 32 passes.',
-        'The spare column shifts every row by one bank. The same column now lies in 32 different banks: one pass. The price is 3% more memory.',
+  txt: ['Neighbouring lanes read neighbouring words, each in its own bank, so all 32 words come in one pass.',
+        'The words of one column are 32 apart, and all of them fall into bank 5, so the request is serialised into 32 passes. This is a 32-way bank conflict.',
+        'The spare column shifts every row by one bank. The same column now lies in 32 different banks and takes one pass. The price is 3% more memory.',
         'Instead of padding, the column index is XORed with the row: element (r, c) is stored at (r, c ^ r). Rows and columns both spread over all banks, with no spare memory.',
         null,
-        'Two lanes reading the same word is not a conflict: the bank sends the word to both (multicast). One pass.',
-        'Every lane reads one word: it goes to all of them in one pass (broadcast).'],
-  stride: (s, g) => g === 1 ? `Stride ${s} is odd, so lane · ${s} mod 32 runs through all 32 banks. One pass, however large the stride.`
-    : `Stride ${s}: gcd(${s}, 32) = ${g}, so only ${32 / g} banks are used, ${g} lanes in each. ${g} passes.`,
-  kv: ['passes', 'bank conflict', 'of shared-memory speed', 'banks in use'], none: 'none',
-  pass: p => p === 1 ? 'pass' : 'passes',
+        'Two lanes that read the same word do not conflict. The bank sends the word to both in one pass (multicast).',
+        'Every lane reads one word, and the bank sends it to all of them in one pass (broadcast).'],
+  stride: (s, g) => g === 1 ? `Stride ${s} is odd, so lane · ${s} mod 32 runs through all 32 banks. The request takes one pass, however large the stride.`
+    : `Stride ${s}: gcd(${s}, 32) = ${g}, so only ${32 / g} ${pl(32 / g, 'bank is', 'banks are')} used, ${g} lanes in each. ${g} passes.`,
+  strideQ: (s, g) => `Stride ${s}: ${g} ${pl(g, 'pass', 'passes')}. The rule that gives this number follows the question below.`,
+  hi: (a, l, k) => `word ${a}, lane ${l}, pass ${k}`,
+  kv: ['passes', 'bank conflict', 'of shared-memory speed', n => pl(n, 'bank in use', 'banks in use')], none: 'none',
+  pass: p => pl(p, 'pass', 'passes'),
   cell: (a, l, k) => `word ${a}, lane ${l}, pass ${k}`, laneT: (l, k) => `lane ${l}: pass ${k}`,
   gcT: (s, g) => `stride ${s}: ${g} pass${g === 1 ? '' : 'es'}`,
-  barModes: ['no barrier', 'with a barrier'], other: 'Other delays', warp: 'warp',
-  barT: ['The barrier (black line) holds every warp until the last one has written its rows. Every read is correct; the price is waiting for the slowest warp.',
-         n => `Without a barrier, ${n} of 8 warps started reading the tile before the last warp had written its rows. They read stale data, differently on every run: bugs like this are hard to catch.`,
-         'Lucky: this time every write finished before any read. The order is not guaranteed; press "Other delays".'],
-  aS: ['stride 1', 'stride 3', 'stride 2', 'stride 32'], aT: x => `Stride 32 is ${x} times slower than stride 1, not 32: each iteration also does work that does not depend on the stride (the address, a remainder, an add).`,
+  barModes: ['no barrier', 'with a barrier'], other: 'Re-run with new random delays', warp: 'warp',
+  barT: ['The barrier (black line) holds every warp until the last one has written its rows. Every read is correct, and the price is the wait for the slowest warp.',
+         n => `Without a barrier, ${n} of 8 warps started reading the tile before the last warp had written its rows. They read stale data, and different data on every run, which makes bugs like this hard to catch.`,
+         'This time every write happened to finish before any read. The order is not guaranteed, so press "Re-run with new random delays".'],
+  aS: ['stride 1', 'stride 3', 'stride 2', 'stride 32'], aT: x => `Stride 32 is ${x} times slower than stride 1, less than 32 times, because each iteration also does work that does not depend on the stride (the address, a remainder, an add).`,
   sL: 'Kernel time against stride, logarithmic scale', ms: 'ms', strideAx: 'stride',
-  sT: (a, b, t32, t1) => `Model "fixed part + cost per pass", fitted to the record by least squares: ${a} ms + ${b} ms per pass. Odd strides sit at the level of stride 1; each power of two doubles the time. Stride 32: ${t32} ms against ${t1} ms.`,
-  tL: 'Transpose of 4096 × 4096, GB/s (read + written)', copyN: 'copy (chapter 5 record)',
+  sT: (a, b, t32, t1) => `Model "fixed part + cost per pass", fitted to the record by least squares: ${a} ms + ${b} ms per pass. Odd strides sit at the level of stride 1. From stride 2 on, each further power of two doubles the time. Stride 32: ${t32} ms against ${t1} ms.`,
+  tL: 'Transpose of 4096 × 4096, GB/s (read + written)', copyN: 'copy, measured in chapter 5',
   kn: {naive: 'naive', tile: '32 × 32 tile', tile_padded: '32 × 33 tile'},
-  tT: (a, b, c) => `The tile made the transpose ${a} times faster; padding added another ${b}%. The padded tile runs at ${c}% of the speed of a copy, which moves the same bytes.`,
+  tT: (a, b, c) => `The tile made the transpose ${a} times faster, and padding added another ${b}%. The padded tile runs at ${c}% of the speed of a copy, which moves the same bytes.`,
   aP: (b) => `In the record, the padded tile is ${b}% faster than the plain tile.`,
   ver: ['0. Copy', '1. Naive', '2. 32 × 32 tile', '3. 32 × 33 tile', '4. Swizzled tile'],
   verS: ['copy', 'naive', 'tile', 'tile + 1', 'swizzle'],
   liveL: n => `GB/s (read + written), your GPU: ${n}`, modelL: 'Share of copy speed in a model, not a measurement',
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The measurement stopped:</b> ',
+  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The run stopped because of an error in the page;</b> the browser\'s message: ',
   ok: 'checked', bad: 'wrong result', ofCopy: 'of copy',
   liveT: (a, b, c) => `Version 1 runs at ${a}% of copy speed, the tile at ${b}%, the best conflict-free tile at ${c}%. The gap between the tile and the conflict-free tile is what bank conflicts cost on your GPU.`,
-  modelT: 'Dashed: a model that counts only device-memory traffic. Writing by column drags a 32-byte sector for every 4-byte float. The model ignores bank conflicts: whatever separates the tile from the padded tile on your GPU is their cost.',
+  modelT: 'Dashed: a model that counts only device-memory traffic. A column write moves a whole 32-byte sector for each 4-byte float. The model ignores bank conflicts, so the difference between the tile and the padded tile on your GPU is roughly what they cost.',
 };
 
 const L32 = Array.from({length: 32}, (_, l) => l);
@@ -89,17 +93,24 @@ function drawHero() {
   ad.forEach((a, l) => { const b = a % 32; bank[b] = bank[b] || []; let k = bank[b].indexOf(a); if (k < 0) { bank[b].push(a); k = bank[b].length - 1; } pass[l] = k; });
   const np = Math.max(...Object.values(bank).map(v => v.length));
   const [code, desc] = S_.pats[H.p];
-  $('hC').innerHTML = `${esc(H.p === 4 ? `s[lane * ${H.s}]` : code)}<span>${esc(H.p === 4 ? desc.replace('stride', H.s) : desc)}</span>`;
-  $('hK').innerHTML = [[nf(np), S_.pass(np)], [np === 1 ? S_.none : '×' + np, S_.kv[1]], [nf(100 / np, np > 8 ? 1 : 0) + '%', S_.kv[2]], [nf(Object.keys(bank).length), S_.kv[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-  $('hT').textContent = H.p === 4 ? S_.stride(H.s, gcd(H.s, 32)) : S_.txt[H.p];
+  $('hC').innerHTML = `${esc(H.p === 4 ? `s[lane * ${H.s}]` : code)}<span>${esc(H.p === 4 ? desc(H.s) : desc)}</span>`;
+  const nb = Object.keys(bank).length;
+  $('hK').innerHTML = [[nf(np), S_.pass(np)], [np === 1 ? S_.none : '×' + np, S_.kv[1]], [nf(100 / np, np > 8 ? 1 : 0) + '%', S_.kv[2]], [nf(nb), S_.kv[3](nb)]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  /* the gcd rule answers the Predict below, so before it is answered the stride preset states only the count */
+  $('hT').textContent = H.p === 4 ? (G.answered('p-bank') ? S_.stride(H.s, gcd(H.s, 32)) : S_.strideQ(H.s, np)) : S_.txt[H.p];
+  $('hI').textContent = '';
   const rows = [...new Set(ad.map(a => Math.floor(a / 32)))].sort((a, b) => a - b);
   const cell = {}; ad.forEach((a, l) => { if (!(a in cell)) cell[a] = l; });
   const rh = rows.length > 20 ? 9 : rows.length > 10 ? 12 : 15;
   ['hR', 'hG'].forEach(id => $(id).style.setProperty('--rh', rh + 'px'));
   $('hR').innerHTML = rows.map(r => `<span>${rh > 9 || r % 4 === 0 ? r * 32 : ''}</span>`).join('');
-  $('hG').innerHTML = rows.map(r => L32.map(b => { const a = r * 32 + b; if (!(a in cell)) return '<i></i>'; const l = cell[a], k = pass[l]; return `<i class="${PC[Math.min(3, k)]}" title="${S_.cell(a, l, k + 1)}">${rh > 9 ? l : ''}</i>`; }).join('')).join('');
+  $('hG').innerHTML = rows.map(r => L32.map(b => { const a = r * 32 + b; if (!(a in cell)) return '<i></i>'; const l = cell[a], k = pass[l]; return `<i class="${PC[Math.min(3, k)]}" data-a="${a}" data-l="${l}" data-k="${k + 1}" title="${S_.cell(a, l, k + 1)}">${rh > 9 ? l : ''}</i>`; }).join('')).join('');
   $('hL').innerHTML = L32.map(l => `<i class="${PC[Math.min(3, pass[l])]}" title="${S_.laneT(l, pass[l] + 1)}"></i>`).join('');
 }
+/* tap or hover a cell: its word, lane and pass in a line under the grid (cell numbers vanish on phones) */
+const cellInfo = e => { const c = e.target.closest('#hG i[data-a]'); if (c) $('hI').textContent = S_.hi(c.dataset.a, c.dataset.l, c.dataset.k); };
+$('hG').addEventListener('click', cellInfo); $('hG').addEventListener('mouseover', cellInfo);
+document.addEventListener('predicted', e => { if (e.detail === 'p-bank') safe(drawHero); });
 $('hH').innerHTML = L32.map(b => `<span class="${b % 8 && b !== 31 ? 'q' : ''}">${b % 4 === 0 || b === 31 ? b : ''}</span>`).join('');
 const setPat = i => { H.p = i; $('hSw').hidden = i !== 4; drawHero(); };
 seg($('hP'), S_.tabs.map(esc), H.p, setPat);
@@ -109,7 +120,7 @@ safe(drawHero);
 
 /* ---------- passes per stride (model) ---------- */
 safe(() => {
-  $('gC').innerHTML = Array.from({length: 33}, (_, i) => i + 1).map(s => { const g = gcd(s, 32); return `<div role="button" tabindex="0" data-s="${s}" class="${g > 1 ? 'x' : ''}" style="--k:${Math.round(10 + Math.log2(g) * 14)}%;cursor:pointer" title="${S_.gcT(s, g)}">${s}<b>${g}</b></div>`; }).join('');
+  $('gC').innerHTML = Array.from({length: 33}, (_, i) => i + 1).map(s => { const g = gcd(s, 32); return `<div role="button" tabindex="0" data-s="${s}" class="${g > 1 ? 'x' : ''}" style="--k:${Math.round(10 + Math.log2(g) * 6)}%;cursor:pointer" title="${S_.gcT(s, g)}">${s}<b>${g}</b></div>`; }).join('');
   const pick = e => { const d = e.target.closest('[data-s]'); if (!d) return; H.s = +d.dataset.s; $('hS').value = H.s; $('hSv').textContent = H.s; [...$('hP').children].forEach((c, j) => { c.classList.toggle('on', j === 4); c.setAttribute('aria-pressed', j === 4); }); setPat(4); };
   $('gC').addEventListener('click', pick);
   $('gC').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e); } });
