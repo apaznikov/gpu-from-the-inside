@@ -1,0 +1,31 @@
+build: sgemm from /sol/cheats/sgemm/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/sgemm-cheat-nonblocking
+build exit 0
+FAIL: below the speed target
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443398362321457	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	max_rel_err
+64	2.80e-07
+256	6.15e-07
+1024	1.55e-06
+2048	0.00e+00
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cublas	1.1838	1.1822	1.1968	1.2	30	0
+yours	8.1280	8.1208	8.2096	1.1	30	0
+table	speed
+variant	gflops	of_cublas
+cublas	14512	1.00
+yours	2114	0.15
+target		0.25
+verdict	FAIL
+exit 1

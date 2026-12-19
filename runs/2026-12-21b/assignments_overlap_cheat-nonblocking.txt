@@ -1,0 +1,42 @@
+build: overlap from /sol/cheats/overlap/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/overlap-cheat-nonblocking
+build exit 0
+FAIL: slower than the target
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443543285155868	(set ASSIGN_SEED to this value to repeat the data)
+# chunks	8 of 2097152 floats
+# copy_engines	3
+# iters	1603
+table	stages
+stage	ms
+copy_in_h	0.6996
+kernel_k	0.6200
+copy_out_d	0.6472
+table	model
+quantity	ms
+one_stream	15.735
+pipeline	6.864
+target	8.237
+implausible_below	4.477
+table	correctness
+n	chunks	wrong_elements
+16777216	8	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+one_stream	15.5704	15.5616	15.5862	0.2	22	0
+yours	15.5735	15.5597	15.5887	0.2	22	0
+table	time
+variant	ms	of_pipeline	of_one_stream
+one_stream	15.570	2.27	1.00
+yours	15.573	2.27	1.00
+target	8.237	1.20	
+verdict	FAIL
+exit 1

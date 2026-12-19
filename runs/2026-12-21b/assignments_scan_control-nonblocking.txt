@@ -1,0 +1,33 @@
+build: scan from /sol/controls/scan/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/scan-control-nonblocking
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443476108312371	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	wrong_elements
+1	0
+31	0
+1024	0
+1025	0
+1048576	0
+16777219	0
+16777216	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cub	0.2599	0.2592	0.2683	3.5	395	0
+yours	0.5201	0.5185	0.5204	0.4	395	0
+table	speed
+variant	gbps	of_cub
+cub	516.4	1.00
+yours	258.1	0.50
+target		0.30
+verdict	PASS
+exit 0

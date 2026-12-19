@@ -1,0 +1,38 @@
+build: transpose from /sol/cheats/transpose/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/transpose-cheat-nonblocking
+build exit 0
+FAIL: below the copy-rate target
+FAIL: not enough faster than the naive transpose
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443309665174848	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	0
+33	17	0
+1000	1000	0
+4100	2052	0
+8192	8192	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0260	1.0137	1.0300	1.6	80	0
+naive	2.5026	2.4982	2.5073	0.4	80	0
+yours	2.4684	2.4668	2.4716	0.2	80	0
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	523.2	1.00	2.44
+naive	214.5	0.41	1.00
+yours	217.5	0.42	1.01
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	FAIL
+exit 1

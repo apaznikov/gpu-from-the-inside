@@ -1,0 +1,31 @@
+build: reduce from /sol/reduce/reduce.cu
+build: ok, /tmp/tmp.SDIUMCczHl/reduce-reference
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443346774728173	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	0.00e+00
+1000	2.17e-08
+1048583	1.84e-08
+33554555	4.69e-08
+67108864	5.44e-08
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0181	1.0151	1.0244	0.9	422	0
+yours	0.4825	0.4795	0.4884	1.8	422	0
+table	bandwidth
+variant	gbps	of_copy
+copy	527.3	1.00
+yours	556.3	1.05
+target		0.70
+verdict	PASS
+exit 0

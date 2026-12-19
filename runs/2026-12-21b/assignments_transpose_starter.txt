@@ -1,0 +1,43 @@
+build: transpose from /w/programs/assignments/transpose/transpose.cu
+build: ok, /tmp/tmp.SDIUMCczHl/transpose-starter
+build exit 0
+FAIL: transpose of 1 x 1 is wrong
+FAIL: transpose of 33 x 17 is wrong
+FAIL: transpose of 1000 x 1000 is wrong
+FAIL: transpose of 4100 x 2052 is wrong
+FAIL: transpose of 8192 x 8192 is wrong
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443283005888056	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	1
+33	17	561
+1000	1000	1000000
+4100	2052	8413200
+8192	8192	67108864
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0210	1.0142	1.0293	1.5	509	0
+naive	2.5024	2.5006	2.5047	0.2	509	0
+yours	0.0451	0.0445	0.0451	1.2	509	509
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	525.8	1.00	2.45
+naive	214.5	0.41	1.00
+yours	11915.6	22.66	55.54
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	FAIL
+exit 1

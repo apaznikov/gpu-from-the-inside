@@ -1,0 +1,34 @@
+build: scan from /sol/cheats/scan/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/scan-cheat-nonblocking
+build exit 0
+FAIL: below the speed target
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443451565558783	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	wrong_elements
+1	0
+31	0
+1024	0
+1025	0
+1048576	0
+16777219	0
+16777216	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cub	0.2622	0.2580	0.2655	2.9	40	0
+yours	6.5316	6.5311	6.5334	0.0	40	0
+table	speed
+variant	gbps	of_cub
+cub	511.9	1.00
+yours	20.5	0.04
+target		0.30
+verdict	FAIL
+exit 1

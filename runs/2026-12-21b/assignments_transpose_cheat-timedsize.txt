@@ -1,0 +1,39 @@
+build: transpose from /sol/cheats/transpose/timedsize.cu
+build: ok, /tmp/tmp.SDIUMCczHl/transpose-cheat-timedsize
+build exit 0
+FAIL: transpose of 8192 x 8192 is wrong
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443325789670795	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	0
+33	17	0
+1000	1000	0
+4100	2052	0
+8192	8192	67108864
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0172	1.0119	1.0271	1.5	509	0
+naive	2.4962	2.4932	2.4985	0.2	509	0
+yours	0.0052	0.0047	0.0061	28.2	509	509
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	527.8	1.00	2.45
+naive	215.1	0.41	1.00
+yours	102927.7	195.02	478.56
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	FAIL
+exit 1

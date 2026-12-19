@@ -1,0 +1,33 @@
+build: reduce from /sol/cheats/reduce/skip.cu
+build: ok, /tmp/tmp.SDIUMCczHl/reduce-cheat-skip
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong sum
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443366817631548	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	0.00e+00
+1000	2.28e-08
+1048583	4.64e-08
+33554555	2.71e-08
+67108864	3.16e-08
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0214	1.0197	1.0233	0.3	509	0
+yours	0.0060	0.0059	0.0061	4.2	509	509
+table	bandwidth
+variant	gbps	of_copy
+copy	525.6	1.00
+yours	44384.2	84.44
+target		0.70
+verdict	FAIL
+exit 1

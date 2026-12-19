@@ -1,0 +1,3 @@
+build: transpose from /sol/cheats/transpose/library.cu
+build: REJECTED: the student file uses a library (cublasCreate_v2 cublasSgeam ); write the kernels yourself
+build exit 3
