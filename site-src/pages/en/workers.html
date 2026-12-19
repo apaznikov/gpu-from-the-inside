@@ -124,7 +124,7 @@
       <p style="margin-top:16px">While a warp waits for its data, its next instruction cannot run. But the registers of every warp live on the SM, so in that same cycle the scheduler can take another warp that is ready.</p>
       <p>With one warp the scheduler stands idle most of the time. As you add warps, the others work while the first waits, and the gaps in the top strip close. 32 is the most an SM of the RTX 2080 Ti can hold.</p>
       <p class="cap">The model has one scheduler for the whole SM. A real Turing SM has four, each with up to 8 warps. In both cases the SM hides memory latency behind other warps' work, and the latency stays as long as it was.</p>
-      <p class="cap">The formula behind the model: a warp issues C + 1 instructions (C of arithmetic and one load) and then waits L cycles. W warps keep the scheduler busy for at most W · (C + 1) of every L + C + 1 cycles, so (L + C + 1) / (C + 1) warps fill it.</p>
+      <p class="cap">The formula behind the model: a warp issues C + 1 instructions (C of arithmetic and one load) and then waits L cycles. In each round of L + C + 1 cycles a warp occupies the scheduler for C + 1 of them, so (L + C + 1) / (C + 1) warps keep it busy.</p>
     </div>
   </div>
   <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
@@ -140,7 +140,7 @@
 <h3>Arguments</h3>
 <p>A kernel gets its arguments by value at launch: numbers such as <code>n</code> and <code>a</code>, and pointers. The GPU has memory of its own, so the pointers must point into it. The host allocates it with <code>cudaMalloc</code>, copies the input there with <code>cudaMemcpy</code>, and copies the result back the same way. On the CPU a GPU pointer is only a number, and reading through it there is an error.</p>
 <h3>Execution configuration</h3>
-<p><code>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y)</code> is a call with an execution configuration in triple angle brackets: how many <b>blocks</b> in the <b>grid</b> and how many <b>threads</b> in each block. The program in this section launches 4096 blocks of 256 threads, about a million threads, one per element. The call only queues the kernel and returns at once. The CPU waits for the kernel only when it copies the result back or calls <code>cudaDeviceSynchronize()</code>.</p>
+<p><code>saxpy&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(n, 2.0f, x, y)</code> is a call with an execution configuration in triple angle brackets: how many <b>blocks</b> in the <b>grid</b> and how many <b>threads</b> in each block. The program in this section, <a href="glossary.html#g-saxpy">saxpy</a> (y = a·x + y), launches 4096 blocks of 256 threads, about a million threads, one per element. The call only queues the kernel and returns at once. The CPU waits for the kernel only when it copies the result back or calls <code>cudaDeviceSynchronize()</code>.</p>
 <h3>Thread index</h3>
 <p>Every thread runs the same code with the same arguments, so it finds its own element from built-in variables:</p>
 <ul class="kpts">
@@ -151,7 +151,7 @@
 <p>The blocks before mine hold <code>blockIdx.x * blockDim.x</code> threads, and my index in mine is <code>threadIdx.x</code>, so <code>i = blockIdx.x * blockDim.x + threadIdx.x</code> gives all threads of the grid consecutive indices 0, 1, 2 and so on. Thread 5 of block 2 with 256-thread blocks gets i = 2 · 256 + 5 = 517.</p>
 <div class="ix" role="img" aria-label="Three blocks of eight threads and their global indices"><div class="ixb"><b>blockIdx.x = 0</b><div class="ixr"><i>0<span>0</span></i><i>1<span>1</span></i><i>2<span>2</span></i><i>3<span>3</span></i><i>4<span>4</span></i><i>5<span>5</span></i><i>6<span>6</span></i><i>7<span>7</span></i></div></div><div class="ixb"><b>blockIdx.x = 1</b><div class="ixr"><i>0<span>8</span></i><i>1<span>9</span></i><i>2<span>10</span></i><i>3<span>11</span></i><i>4<span>12</span></i><i>5<span>13</span></i><i>6<span>14</span></i><i>7<span>15</span></i></div></div><div class="ixb"><b>blockIdx.x = 2</b><div class="ixr"><i>0<span>16</span></i><i>1<span>17</span></i><i>2<span>18</span></i><i>3<span>19</span></i><i>4<span>20</span></i><i class="hl">5<span>21</span></i><i>6<span>22</span></i><i>7<span>23</span></i></div></div></div><p class="ixk">Top: <code>threadIdx.x</code>; below: <code>i = blockIdx.x * blockDim.x + threadIdx.x</code>, here with blockDim.x = 8. The highlighted thread is thread 5 of block 2: i = 2 · 8 + 5 = 21.</p>
 <h3>Bounds check</h3>
-<p>A grid contains only whole blocks, so the block count is <code>n / 256</code> rounded up, and the last block may contain threads beyond the end of the array. For n = 1000 there are 4 blocks with 1024 threads, 24 more than the array needs. <code>if (i &lt; n)</code> switches them off. Without it they would write past the end of the array. The <code>.x</code> is there because blocks and grids can have two or three dimensions; <a href="#grid">the grid section below</a> uses two.</p>
+<p>A grid contains only whole blocks, so the block count is <code>n / 256</code> rounded up, and the last block may contain threads beyond the end of the array. For n = 1000 there are 4 blocks with 1024 threads, 24 more than the array needs. <code>if (i &lt; n)</code> switches them off. Without it they would write past the end of the array. The suffix <code>.x</code> is there because blocks and grids can have two or three dimensions; <a href="#grid">the grid section below</a> uses two.</p>
 </div>
 <div>
 <div class="lbl">A whole program, written out <span class="tag mod">sketch</span></div>
@@ -210,7 +210,7 @@ int main() {
     <button class="btn" data-o="b"><b>B</b>grows about 8 times: the GPU runs many elements at once, but not all</button>
     <button class="btn" data-o="c"><b>C</b>stays about the same</button>
   </div>
-  <div class="ans" hidden><p><b class="verdict"></b> 65,536 threads make 256 blocks, fewer than 4 per SM on a GPU with 68 SMs. The GPU is far from busy, so the time is the fixed cost of any launch: the command reaches the GPU, the blocks are handed out, and the last one finishes. In the record the larger launch takes <span id="pX">—</span> times as long as the smaller one. <span class="tag rec">recorded</span></p>
+  <div class="ans" hidden><p><b class="verdict"></b> 65,536 threads make 256 blocks, 3 to 4 per SM on a GPU with 68 SMs. The work is so small that the time is the fixed cost of any launch: the command reaches the GPU, the blocks are handed out, and the last one finishes. In the record the larger launch takes <span id="pX">—</span> times as long as the smaller one. <span class="tag rec">recorded</span></p>
   <div class="kv" id="pA"></div></div>
 </div>
 </div>
@@ -275,7 +275,7 @@ int main() {
     <p>Tens of thousands of threads are needed because memory behaves like a pipe. Its width is the bandwidth, its length the latency. To keep the pipe full, at least this much must be in it at any moment:</p>
 <pre>bytes in flight = bandwidth × latency</pre>
     <p>This is Little's law from queueing theory. One warp asks for 32 × 4 = 128 bytes per load. Divide the bytes in flight by 128 and by the number of SMs, and you get how many warp loads each SM must keep waiting at once.</p>
-    <p>If an SM needs more loads than it holds warps, each warp must keep several independent loads in flight. This is instruction-level parallelism, and compilers get it by unrolling loops.</p>
+    <p>If an SM needs more loads than it holds warps, each warp must keep several independent loads in flight. This is instruction-level parallelism, and compilers get it by <a href="glossary.html#g-unroll">unrolling loops</a>.</p>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">model</span> vendor bandwidth and SM count; latency is an assumption you can change</div>
@@ -289,7 +289,7 @@ int main() {
     <div class="lbl" style="margin-top:16px" id="lPkL"></div>
     <div class="pk" id="lPk"></div>
     <p class="cap" id="lT"></p>
-    <p class="cap">The default 500 ns is an assumed latency under load. With no load, device memory on Turing answers in about 300 cycles, about 190 ns at 1545 MHz (arXiv:1903.07486).</p>
+    <p class="cap">The latency of each preset (500 ns for the RTX 2080 Ti) is an assumed latency under load. With no load, device memory on Turing answers in about 300 cycles, about 190 ns at 1545 MHz (arXiv:1903.07486).</p>
   </div>
 </div>
 </section>
@@ -301,7 +301,7 @@ int main() {
     <p>The first kernel numbered its threads along one line. Blocks and grids can also have two or three dimensions, which suits images and matrices. A thread then has <code>threadIdx.x</code> and <code>threadIdx.y</code>, and computes a column and a row from them.</p>
     <p>Threads are grouped into <b>blocks</b>, blocks into a <b>grid</b>. A block runs entirely on one SM, so its threads can exchange data through shared memory and wait for each other at a barrier. Different blocks are independent and may run in any order.</p>
     <p>The example adds two 20 × 12 matrices. Choose a block size and tap or click any cell (or use the arrow keys) to see how its thread computes its coordinates. Hatched threads are surplus, because 20 and 12 do not divide by the block size. The check <code>if (x &lt; W &amp;&amp; y &lt; H)</code> switches them off.</p>
-    <p>Inside a block, threads are cut into warps of 32 in order. A block of 16 threads leaves half a warp idle. Switch the colouring to warps and look at the 4 × 4 block.</p>
+    <p>Inside a block, threads are cut into warps of 32 in order. A block of 16 threads leaves half a warp idle. Switch the colouring to warps and look at the 4 × 4 block: it holds one warp, and the counter below shows that 16 of its 32 lanes stand idle.</p>
     <div class="lbl" style="margin-top:18px">The code of this kernel</div>
     <div id="gL" style="margin-bottom:8px"></div>
     <pre id="gCode"></pre>
@@ -323,7 +323,7 @@ int main() {
     <h2 id="waves">Waves: how blocks are scheduled onto SMs</h2>
     <p>The blocks of a grid are handed out to SMs. Several blocks fit on one SM at once. Their number depends on the registers and shared memory each block asks for, and on hardware limits. A Turing SM holds at most 16 blocks and 1024 threads (32 warps). The number of resident warps, as a share of the most the SM can hold, is the <b>occupancy</b>. Chapter 5 returns to it.</p>
     <p>When every slot is taken, the remaining blocks wait. If all blocks take the same time, they pass in <b>waves</b>. The last wave is often partial, and some SMs stand idle during it.</p>
-    <p>On the real card, a 1024 × 1024 matrix multiply (chapter 6) with 128 × 128 tiles gives only 64 blocks, so 4 of the 68 SMs idle while the kernel runs. On a GPU with 132 SMs more than half would idle. Libraries therefore pick smaller tiles for such sizes, or split the work along the inner dimension too (split-K). Compilers that generate matrix-multiply kernels make this choice as well.</p>
+    <p>On the real card, a 1024 × 1024 matrix multiply with 128 × 128 tiles gives only 64 blocks, so 4 of the 68 SMs idle while the kernel runs. On a GPU with 132 SMs more than half would idle. Libraries therefore pick smaller tiles for such sizes, or split the work along the inner dimension too (<a href="glossary.html#g-split-k">split-K</a>). Compilers that generate matrix-multiply kernels make this choice as well.</p>
   </div>
   <div class="panel">
     <div class="row" style="gap:14px 22px;align-items:flex-start">
@@ -344,7 +344,7 @@ int main() {
   <div>
     <h2 id="recorded">Recorded: saxpy on an RTX 2080 Ti</h2>
     <p>The course timed the kernel from the prediction for <code>n</code> from 1024 to 67 million elements with 256 threads per block, then at the largest <code>n</code> with blocks of 32 to 1024 threads. Bandwidth counts 12 bytes per element: two 4-byte reads and one write.</p>
-    <p>The record shows the two halves of this chapter. Up to <span id="rFlat">—</span> elements (<span id="rFlatB">—</span> blocks) the time stays at the launch floor of about <span id="rFloor">—</span> µs. The GPU has too few threads to fill the pipe, so more work costs no extra time. From about <span id="rKnee">—</span> elements on, the bandwidth stays above 80% of the best. At that size x and y take <span id="rKneeMB">—</span> MiB and stay in the 5.5 MiB L2 cache across back-to-back launches, so part of that speed is the L2's. From <span id="rDram">—</span> elements on, the arrays no longer fit in L2. The best point there reaches <span id="rPct">—</span>% of the vendor peak; the bandwidth still rises up to about 16 million elements and barely changes after that.</p>
+    <p>The record shows the two halves of this chapter. Up to <span id="rFlat">—</span> elements (<span id="rFlatB">—</span> blocks) the time stays at the launch floor of about <span id="rFloor">—</span> µs. The work is so small that it fits within the cost of a launch, so more work costs no extra time. From about <span id="rKnee">—</span> elements on, the bandwidth stays above 80% of the best. At that size x and y take <span id="rKneeMB">—</span> MiB and stay in the 5.5 MiB L2 cache across back-to-back launches, so part of that speed is the L2's. From <span id="rDram">—</span> elements on, the arrays no longer fit in L2. The best point there reaches <span id="rPct">—</span>% of the vendor peak; the bandwidth still rises up to about 16 million elements and barely changes after that.</p>
     <codefile src="programs/01-workers/saxpy.cu" lang="cuda" lines="5-30"/>
     <runlog src="runs/latest/01-workers_saxpy.tsv"/>
   </div>
@@ -369,7 +369,7 @@ int main() {
     <h2 id="bench">Live: how your GPU hides latency</h2>
     <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
     <p>The page runs a real kernel on your GPU through WebGPU: <code>c[i] = a[i] + b[i]</code> over millions of numbers. There is almost no arithmetic, so the speed shows how many gigabytes per second the GPU moves through memory, at 12 bytes per element.</p>
-    <p>Experiment 1 varies the number of threads. It runs the same kernel on 256, 512, 1024… threads, and each thread steps through the array with a stride equal to the number of threads in the grid, a pattern called a <b>grid-stride loop</b>. While threads are few, the speed grows in proportion to their number, as Little's law predicts. Then it hits the memory ceiling.</p>
+    <p>Experiment 1 varies the number of threads. It runs the same kernel on 256, 512, 1024… threads, and each thread steps through the array with a stride equal to the number of threads in the grid, a pattern called a <b>grid-stride loop</b>. While threads are few, the speed grows in proportion to their number, as Little's law predicts. Then it reaches the bandwidth limit of memory.</p>
     <p>Experiment 2 varies the problem size. It runs a full grid over arrays from 4 thousand numbers to millions. On small arrays launch overhead dominates the time, as in the record above.</p>
     <div id="bE" style="margin-top:14px"></div>
     <div class="row" style="margin-top:10px"><div id="bZ"></div><button class="btn pri" id="bRun" disabled></button></div>
@@ -425,8 +425,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   </div>
 </div>
     <div class="co think"><div class="h">Think it through</div>
-    <p>A model calls saxpy on a vector of 4096 elements with 256-thread blocks, a thousand times back to back. How many of the 68 SMs have work, and what would make the thousand calls faster?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>4096 / 256 = 16 blocks, so 16 SMs get one block each and 52 stand idle. A better block size will not help, because at this size the record shows the time at the launch floor, where the amount of work hardly matters. What helps is fusing the thousand calls, or the operations around them, into one kernel, so that there are fewer launches with more work each. Chapter 8 covers this fusion.</p></details>
+    <p>A neural-network model calls saxpy on a vector of 4096 elements with 256-thread blocks, a thousand times back to back. How many of the 68 SMs have work, and what would make the thousand calls faster?</p>
+    <details class="reveal"><summary>One way to see it</summary><p>4096 / 256 = 16 blocks, so 16 SMs get one block each and 52 stand idle. A better block size will not help, because at this size the record shows the time at the launch floor, where the amount of work hardly matters. What helps is fusing the thousand calls, or the operations around them, into one kernel, so that there are fewer launches with more work each. Chapter 8 covers this fusion. Capturing the calls in a CUDA Graph (chapter 10) also helps, because it cuts the cost of each launch.</p></details>
     </div>
     <p>Next: what a warp does when its 32 threads want different things. <a href="warp.html">Chapter 2, Inside a warp</a>.</p>
 </div>

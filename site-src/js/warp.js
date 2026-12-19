@@ -11,8 +11,10 @@ const S_ = RU ? {
       'Условие одинаково для всех 32 потоков варпа, поэтому расхождения нет. Одна ветка выполняется, другая пропускается. Главный способ избежать расхождения — делить работу по границам варпов.',
       '', '', 'Три пути выполняются тремя проходами подряд. Каждый уровень вложенности снова делит дорожки.'],
   k: [n => pl(n, 'инструкцию выдал варп', 'инструкции выдал варп', 'инструкций выдал варп'), 'нужно одному потоку в среднем', 'дорожек работало', 'цена расхождения'],
-  data1: (p, a) => `Положительных чисел ${p} из 32.` + (a ? ' Пока в варпе есть оба знака, он выполняет обе ветки.' : '') + ' Сдвиньте ползунок к 0% или к 100%.',
+  data1: (p, a) => `Положительных чисел ${p} из 32.` + (a ? ' Пока в варпе есть оба знака, он выполняет обе ветки. Сдвиньте ползунок к 0% или к 100%.' : ' Двигайте ползунок и следите за числом выданных инструкций.'),
+  t0: ['', 'Половина потоков идёт в then, половина в else. Посчитайте, сколько инструкций выдаёт варп и сколько нужно одному потоку.', 'Каждую ветку по-прежнему берёт половина дорожек, только вперемешку.'],
   data0: 'Ни одна дорожка не расходится с остальными, поэтому выполняется одна ветка.',
+  gate: 'Пока в варпе есть оба знака, счётчики строк, сетка дорожек и числа появятся после ответа на вопрос «Предскажите» ниже.',
   loop: (M, av) => `Варп крутит цикл, пока не закончит последний поток, и делает ${M} ${pl(M, 'итерацию', 'итерации', 'итераций')}, хотя в среднем потоку нужно ${av}. Закончившие потоки выключены маской и ждут.`,
   warpSel: 'Какой варп смотрим', warps: ['варп 0', 'варп 1'], neg: 'Доля отрицательных чисел', other: 'Новые случайные данные', iters: 'Сколько итераций у потоков',
   imodes: ['все по 8', 'случайно 1–16', 'один 16, остальные 1'], lane: 'поток',
@@ -36,8 +38,10 @@ const S_ = RU ? {
       'The condition is the same for all 32 threads of the warp, so nothing diverges. One branch runs and the other is skipped. Splitting work along warp boundaries is the main way to avoid divergence.',
       '', '', 'The three paths run as three passes, one after another. Each level of nesting splits the lanes again.'],
   k: [n => pl(n, 'instruction issued by the warp', 'instructions issued by the warp'), 'needed by one thread, on average', 'of lanes did work', 'cost of divergence'],
-  data1: (p, a) => `${p} of 32 numbers are positive.` + (a ? ' While both signs occur in the warp, it executes both branches.' : '') + ' Move the slider to 0% or 100%.',
+  data1: (p, a) => `${p} of 32 numbers are positive.` + (a ? ' While both signs occur in the warp, it executes both branches. Move the slider to 0% or 100%.' : ' Move the slider and watch the number of instructions issued.'),
+  t0: ['', 'Half the threads take then and half take else. Count the instructions the warp issues and those one thread needs.', 'Half the lanes still take each branch, only interleaved.'],
   data0: 'No lane disagrees, so one branch runs.',
+  gate: 'While both signs occur in the warp, the line counts, the lane grid and the numbers appear once you answer the Predict below.',
   loop: (M, av) => `The warp keeps looping until its last thread is done. That takes ${M} ${pl(M, 'iteration', 'iterations')}, though a thread needs ${av} on average. Finished threads are masked off and wait.`,
   warpSel: 'Which warp', warps: ['warp 0', 'warp 1'], neg: 'Share of negative numbers', other: 'New random data', iters: 'Iterations per thread',
   imodes: ['all 8', 'random 1–16', 'one 16, the rest 1'], lane: 'thread',
@@ -79,26 +83,31 @@ const SC = [
   {code: [['float x = in[i];', 'c'], ['if (lane < 16) {', 'c'], ['  if (lane < 8) {', 'a'], ['    x = x * x;', 'd'], ['  } else {', ''], ['    x = x + 1.0f;', 'a'], ['  }', ''], ['} else {', ''], ['  x = sqrtf(x);', 'b'], ['}', ''], ['out[i] = x;', 'c']],
    run: r => { r(0, ALL); r(1, ALL); r(2, L32.map(l => l < 16)); r(3, L32.map(l => l < 8)); r(5, L32.map(l => l >= 8 && l < 16)); r(8, L32.map(l => l >= 16)); r(10, ALL); }},
 ];
-const S = {i: 1, hl: -1};
+const S = {i: 1, hl: -1, any: false};  // any: "Show anyway" pressed for the mixed data split
 const trace = () => { const t = []; SC[S.i].run((ln, m) => { if (m.some(Boolean)) t.push({ln, m: m.slice()}); }); return t; };
 const hl = ln => { S.hl = ln; document.querySelectorAll('#sC div,#sR .tr').forEach(e => e.classList.toggle('hl', +e.dataset.ln === ln)); };
 function drawSim() {
   const sc = SC[S.i], t = trace(), cnt = sc.code.map(() => 0);
   t.forEach(s => cnt[s.ln]++);
-  $('sC').innerHTML = sc.code.map((c, k) => `<div class="k-${c[1] || 'n'}" data-ln="${k}"><span>${k + 1}</span><span class="x">${cnt[k] ? '×' + cnt[k] : ''}</span><span>${esc(c[0])}</span></div>`).join('');
+  /* the cost of a mixed data split is the p-split answer (31:1 costs what 16:16 costs): until that Predict is answered,
+     the per-line counts, the lane grid and the numbers wait behind a note with "Show anyway" */
+  const pos = L32.filter(l => xv(l) > 0).length, hideCost = S.i === 4 && pos > 0 && pos < 32 && !G.answered('p-split') && !S.any;
+  $('sC').innerHTML = sc.code.map((c, k) => `<div class="k-${c[1] || 'n'}" data-ln="${k}"><span>${k + 1}</span><span class="x">${cnt[k] && !hideCost ? '×' + cnt[k] : ''}</span><span>${esc(c[0])}</span></div>`).join('');
   const act = t.reduce((a, s) => a + s.m.filter(Boolean).length, 0), eff = act / (t.length * 32), mean = act / 32;
-  /* the cost of a mixed data split is the p-split answer (31:1 costs what 16:16 costs), so it shows only after that Predict */
-  const pos = L32.filter(l => xv(l) > 0).length, hideCost = S.i === 4 && pos > 0 && pos < 32 && !G.answered('p-split');
   $('sK').innerHTML = [[hideCost ? '—' : nf(t.length), S_.k[0](t.length)], [nf(mean, mean % 1 ? 1 : 0), S_.k[1]], [hideCost ? '—' : nf(eff * 100) + '%', S_.k[2]], [hideCost ? '—' : '×' + nf(t.length / mean, 1), S_.k[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   const rh = t.length > 40 ? 8 : t.length > 24 ? 11 : 16;
-  $('sR').innerHTML = t.map(s => { const k = sc.code[s.ln][1] || 'c'; return `<div class="tr" data-ln="${s.ln}"><span>${s.ln + 1}</span><div class="tc" style="--rh:${rh}px">${s.m.map(v => v ? `<i style="background:${KC[k]}"></i>` : '<i class="x"></i>').join('')}</div></div>`; }).join('');
+  if (hideCost) {
+    $('sR').innerHTML = `<p class="gated"><span>${esc(S_.gate)}</span> <button class="btn sm" type="button" id="sAny">${esc(G.t('showAnyway'))}</button></p>`;
+    $('sAny').onclick = () => { S.any = true; drawSim(); G.reveal($('sR')); };
+  } else $('sR').innerHTML = t.map(s => { const k = sc.code[s.ln][1] || 'c'; return `<div class="tr" data-ln="${s.ln}"><span>${s.ln + 1}</span><div class="tc" style="--rh:${rh}px">${s.m.map(v => v ? `<i style="background:${KC[k]}"></i>` : '<i class="x"></i>').join('')}</div></div>`; }).join('');
   const showD = S.i === 4 || S.i === 5;
   $('sDw').hidden = !showD;
   $('sDn').hidden = !showD;
   $('kA').textContent = S_.kA[S.i === 5 ? 1 : 0];
   if (S.i === 4) { $('sDl').textContent = 'x'; $('sDn').textContent = S_.nv('x') + ' ' + L32.map(xv).join(' '); $('sD').innerHTML = L32.map(l => { const v = xv(l); return `<i style="background:${v > 0 ? 'var(--cu)' : 'var(--te)'}" title="${S_.lane} ${l}: x = ${v}">${v}</i>`; }).join(''); }
   if (S.i === 5) { $('sDl').textContent = 'n'; $('sDn').textContent = S_.nv('n') + ' ' + L32.map(nOf).join(' '); $('sD').innerHTML = L32.map(l => { const n = nOf(l); return `<i style="background:color-mix(in srgb,var(--cu) ${20 + n * 5}%,var(--off));color:var(--ink)" title="${S_.lane} ${l}: n = ${n}">${n}</i>`; }).join(''); }
-  let txt = S_.t[S.i];
+  /* captions 1 and 2 state the rule that chapter 2's Predict asks about: before it is answered they only describe */
+  let txt = !G.answered('p-split') && S_.t0[S.i] ? S_.t0[S.i] : S_.t[S.i];
   if (S.i === 4) txt = pos === 0 || pos === 32 ? S_.data0 : S_.data1(pos, G.answered('p-split'));
   if (S.i === 5) { const N = L32.map(nOf); txt = S_.loop(Math.max(...N), nf(N.reduce((a, b) => a + b, 0) / 32, 1)); }
   $('sT').textContent = txt;
@@ -216,7 +225,7 @@ async function initBench() {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev, pipe} = B.g;
   const buf = dev.createBuffer({size: NT * 4, usage: GPUBufferUsage.STORAGE});
   const ub = dev.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
@@ -233,7 +242,7 @@ async function runBench() {
     store('warp.res', B.res);
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
-  buf.destroy(); ub.destroy(); B.busy = false; $('bRun').disabled = !B.g;
+  buf.destroy(); ub.destroy(); B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

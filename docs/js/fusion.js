@@ -357,7 +357,7 @@ async function readBack(dev, buf, n) {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const dev = B.g.dev, C = CS[B.c], RCn = ROWS * C, U = GPUBufferUsage;
   let bx, by, ba, bu;
   try {
@@ -389,7 +389,7 @@ async function runBench() {
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
   [bx, by, ba, bu].forEach(b => b && b.destroy());
-  B.busy = false; $('bRun').disabled = !B.g;
+  B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

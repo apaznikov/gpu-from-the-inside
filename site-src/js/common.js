@@ -108,6 +108,18 @@ function openGates(id) {
   document.querySelectorAll(`[data-gate="${id}"]`).forEach(el => { el.hidden = false; if (el._note) { el._note.remove(); el._note = null; } });
   document.dispatchEvent(new CustomEvent('predicted', {detail: id}));
 }
+/* One polite live region per page, present and empty from the start, so a screen reader hears a widget's headline
+   result when the reader changes a control. say() waits for a pause, so a dragged slider speaks once. */
+let liveT = 0;
+function say(text) {
+  let l = document.getElementById('gLive');
+  if (!l) { l = document.createElement('div'); l.id = 'gLive'; l.className = 'vh'; l.setAttribute('aria-live', 'polite'); document.body.prepend(l); }
+  clearTimeout(liveT); liveT = setTimeout(() => { l.textContent = String(text).replace(/\s+/g, ' ').trim(); }, 350);
+}
+/* the text of a .kv panel read as pairs: "8 sectors, 50% useful" */
+const kvText = el => el ? [...el.children].map(d => d.innerText.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean).join(', ') : '';
+/* after "Show anyway" the button is gone: put keyboard focus on what it revealed */
+function reveal(el) { if (!el) return; if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({preventScroll: true}); }
 function gates() {
   document.querySelectorAll('[data-gate]').forEach(el => {
     const id = el.dataset.gate, box = document.getElementById(id);
@@ -116,14 +128,13 @@ function gates() {
     el.hidden = true;
     const n = document.createElement('p'); n.className = 'gated';
     n.innerHTML = `<span>${t('gateNote', `<a href="#${id}">${esc(t('gatePredict'))}</a>`)}</span> <button class="btn sm" type="button">${esc(t('showAnyway'))}</button>`;
-    n.querySelector('button').onclick = () => { el.hidden = false; n.remove(); el._note = null; };
+    n.querySelector('button').onclick = () => { el.hidden = false; n.remove(); el._note = null; reveal(el); };
     el.before(n); el._note = n;
   });
 }
 function predicts() {
   document.querySelectorAll('.predict').forEach(box => {
     const id = box.id, right = box.dataset.right, ans = box.querySelector('.ans');
-    if (ans) { ans.setAttribute('role', 'status'); ans.setAttribute('aria-live', 'polite'); }
     const letter = o => (box.querySelector(`.opts .btn[data-o="${o}"] b`) || {}).textContent || o.toUpperCase();
     const show = (o, first) => {
       box.querySelectorAll('.opts .btn').forEach(b => {
@@ -148,6 +159,7 @@ function predicts() {
       const had = pget(id);
       if (had === null) { pset(id, b.dataset.o); openGates(id); }
       show(b.dataset.o, had === null ? b.dataset.o : had);
+      if (ans) say(ans.innerText);
     });
     const o = pget(id); if (o) show(o, o);
   });
@@ -272,6 +284,35 @@ function tocFade() {
   f(); w.addEventListener('scroll', f, {passive: true}); new ResizeObserver(f).observe(w);
 }
 
-window.G = {$, esc, nf, safe, RM, t, lang, seg, rec, recMeta, gpu, timeIt, pass, bars, store, persist, forget, storedKeys, hl, pl, answered, pget};
-document.addEventListener('DOMContentLoaded', () => { safe(predicts); safe(copies); safe(autoHL); safe(tocFade); safe(ranges); });
+window.G = {say, kvText, reveal, $, esc, nf, safe, RM, t, lang, seg, rec, recMeta, gpu, timeIt, pass, bars, store, persist, forget, storedKeys, hl, pl, answered, pget};
+/* Header: the theme button switches between light and dark and keeps the choice (gft.theme); without a choice the
+   page follows the system. The language link carries the section in view, since both languages share section ids. */
+function header() {
+  const root = document.documentElement, btn = document.querySelector('.top .theme');
+  /* the sticky header can wrap to two rows (narrow windows, zoom, long Russian labels): measure it, so the
+     "On this page" strip sits right under it and an anchor or a focused control lands below both */
+  const top = document.querySelector('.top'), toc = document.querySelector('.toc');
+  const fit = () => {
+    const sticky = top && getComputedStyle(top).position === 'sticky', h = sticky ? top.getBoundingClientRect().height : 0;
+    if (toc) toc.style.top = h + 'px';
+    const tocH = toc && getComputedStyle(toc).position === 'sticky' ? toc.getBoundingClientRect().height : 0;
+    root.style.scrollPaddingTop = (sticky ? Math.ceil(h + tocH + 12) : 16) + 'px';
+  };
+  if (top) { fit(); new ResizeObserver(fit).observe(top); addEventListener('resize', fit); }
+  const eff = () => root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  if (btn) {
+    const mark = () => btn.setAttribute('aria-pressed', eff() === 'dark');
+    mark();
+    btn.addEventListener('click', () => { const n = eff() === 'dark' ? 'light' : 'dark'; root.dataset.theme = n; store('theme', n); mark(); });
+  }
+  document.querySelectorAll('.top .lsw a').forEach(a => a.addEventListener('click', () => {
+    let id = '';
+    /* the heading closest above the top of the view; DOM order is not screen order in two-column bands */
+    let best = -Infinity;
+    if (window.scrollY > 200) document.querySelectorAll('main h2[id], main h3[id]').forEach(h => { const y = h.getBoundingClientRect().top; if (y < 160 && y > best) { best = y; id = h.id; } });
+    if (!id && location.hash) id = location.hash.slice(1);
+    a.href = a.href.split('#')[0] + (id ? '#' + id : '');
+  }));
+}
+document.addEventListener('DOMContentLoaded', () => { safe(() => say('')); safe(header); safe(predicts); safe(copies); safe(autoHL); safe(tocFade); safe(ranges); });
 }

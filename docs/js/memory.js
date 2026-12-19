@@ -12,7 +12,7 @@ const S_ = RU ? {
     'Сдвиг на одно число задевает пятый сектор, и варп загружает 160 байт вместо 128, из которых полезно 80%. Сколько это стоит по времени, спрашивает предсказание ниже.',
     e => `Каждому потоку нужно одно число из ${s >= 8 ? 'своего сектора' : 'каждых ' + s}. Полезно ${e}%. С шага 8 у каждого потока свой сектор, и полезно 12,5%.`,
     'Из каждой структуры нужно 4 байта из 16, поэтому варп загружает шестнадцать секторов и использует четверть. Решение, структура массивов, описано ниже.',
-    'Соседние потоки идут по разным строкам матрицы, между ними 4 КБ. Варп загружает 32 отдельных сектора и берёт по одному числу из каждого. Это худший регулярный случай.',
+    'Соседние потоки идут по разным строкам матрицы, между ними 4 КиБ. Варп загружает 32 отдельных сектора и берёт по одному числу из каждого. Это худший регулярный случай.',
     'Случайные адреса дают тот же худший случай, что и столбец. Таблицы поиска и разреженные данные на GPU дороги.',
     'Все читают одно число: один сектор на все 32 потока, значение раздаётся всем (broadcast). Из 32 загруженных байт нужны 4, но вместо четырёх секторов варпу хватает одного, поэтому такое чтение почти бесплатно.',
     'Каждый поток берёт 16 байт одной векторной инструкцией. Варп загружает 512 байт в 16 секторах, использует всё, а инструкций загрузки выдаёт вчетверо меньше.'],
@@ -23,14 +23,14 @@ const S_ = RU ? {
   views: ['Доступ с шагом', 'Сдвиг начала'],
   recL: v => v === 0 ? 'Полезная скорость копирования в зависимости от шага' : 'Полезная скорость копирования в зависимости от сдвига',
   xS: 'шаг s между соседними потоками, float', xO: 'сдвиг o, float', xSs: 'шаг s, float', xOs: 'сдвиг o, float', yG: 'ГБ/с',
-  kRec: 'запись', k32: 'модель: секторы по 32 байта', k64: 'модель: обращения к DRAM по 64 байта', kOff: 'модель: каждый невыровненный варп платит за пятый сектор',
+  kRec: 'запись', k32: 'модель: секторы по 32 байта', k64: 'модель: выборки по 64 байта', kOff: 'модель: каждый невыровненный варп платит за пятый сектор',
   tip: (k, p) => `${k} ${p.x}: ${nf(p.y, 1)} ГБ/с`,
-  capS: (d32, d64, s, x, xv) => `Модель с 32-байтными секторами расходится с записью до ${d32}%, потому что предсказывает, что после шага 8 хуже не станет. Модель, где память видеокарты отдаёт обращения по 64 байта (два сектора), расходится не больше чем на ${d64}% и ставит ступеньку на шаг ${s}, как в записи. При шаге 32 копирование в ${x} ${pl(xv, 'раз', 'раза', 'раз')} медленнее, чем при шаге 1.`,
+  capS: (d32, d64, s, x, xv) => `Модель с 32-байтными секторами расходится с записью до ${d32}%, потому что предсказывает, что после шага 8 хуже не станет. Модель, где каждый промах забирает 64 байта (два сектора), расходится не больше чем на ${d64}% и ставит ступеньку на шаг ${s}, как в записи. При шаге 32 копирование в ${x} ${pl(xv, 'раз', 'раза', 'раз')} медленнее, чем при шаге 1.`,
   capO: (sp) => `Все 33 сдвига укладываются в ${sp}% друг от друга. Пятый сектор каждого невыровненного варпа — это первый сектор следующего варпа, который, скорее всего, найдёт его в кэше L2, поэтому трафик к памяти видеокарты не растёт. Модель, которая берёт с каждого невыровненного варпа плату за этот сектор, здесь ошибается.`,
   run: 'Запустить замер', measuring: (s, i, n) => `<b>Идёт замер:</b> шаг ${s}, ${i} из ${n}…`,
   done: (n, mb) => `<b>Готово.</b> Замер на: ${n}. Массив ${mb} МБ. Результат сохранён в этом браузере.`, broke: '<b>Замер прервался</b> из-за ошибки в странице; сообщение браузера: ',
   liveL: n => `Полезная скорость, ГБ/с — ваша видеокарта: ${n}`, modelL: 'Доля от скорости при шаге 1 — модель с 32-байтными секторами, не замер',
-  bk: ['ГБ/с при шаге 1', 'медленнее при шаге 32'],
+  bk: ['ГБ/с при шаге 1', 'медленнее при шаге 32', 'быстрее при шаге 32'],
   bT: 'По модели с 32-байтными секторами при шаге s ≥ 8 чтение в 8 раз дороже, а запись не меняется, и в итоге копирование примерно в 4,5 раза медленнее. Если у вашей видеокарты ступенька дальше, её память перемещает за обращение больше сектора, как у RTX 2080 Ti в записи выше.',
   bM: 'Пунктир показывает модель с 32-байтными секторами, в которой каждый поток читает min(s, 8) × 4 байта вместо 4 и пишет 4. Запись выше показывает, что на RTX 2080 Ti она ошибается после шага 8. Запустите замер, чтобы увидеть свою видеокарту.',
 } : {
@@ -41,7 +41,7 @@ const S_ = RU ? {
     'A shift by one number touches a fifth sector, so the warp fetches 160 bytes instead of 128, and 80% of them are useful. The prediction below asks what that costs in time.',
     e => `Each thread needs one number out of ${s >= 8 ? 'its own sector' : 'every ' + s}. ${e}% is useful. From stride 8 on, each thread has a sector to itself, and 12.5% is useful.`,
     'Each struct gives 4 bytes out of 16, so the warp fetches sixteen sectors and uses a quarter of them. The fix, a structure of arrays, is below.',
-    'Neighbouring threads walk different rows of the matrix, 4 KB apart. The warp fetches 32 separate sectors and uses one number from each, the worst regular case.',
+    'Neighbouring threads walk different rows of the matrix, 4 KiB apart. The warp fetches 32 separate sectors and uses one number from each, the worst regular case.',
     'Random addresses are the same worst case as the column. Lookup tables and sparse data are expensive on a GPU.',
     'Everyone reads the same number: one sector serves all 32 threads, and the value is handed to every thread (broadcast). Only 4 of the 32 bytes fetched are used, but the warp needs one sector instead of four, so this is nearly free.',
     'Each thread takes 16 bytes with one vector instruction. The warp fetches 512 bytes in 16 sectors, uses all of them, and issues four times fewer load instructions.'],
@@ -52,14 +52,14 @@ const S_ = RU ? {
   views: ['Strided access', 'Shifted start'],
   recL: v => v === 0 ? 'Useful copy bandwidth against the stride' : 'Useful copy bandwidth against the offset',
   xS: 'stride s between neighbouring threads, floats', xO: 'offset o, floats', xSs: 'stride s, floats', xOs: 'offset o, floats', yG: 'GB/s',
-  kRec: 'record', k32: 'model: 32-byte sectors', k64: 'model: 64-byte DRAM accesses', kOff: 'model: every misaligned warp pays for a fifth sector',
+  kRec: 'record', k32: 'model: 32-byte sectors', k64: 'model: 64-byte fetches', kOff: 'model: every misaligned warp pays for a fifth sector',
   tip: (k, p) => `${k} ${p.x}: ${nf(p.y, 1)} GB/s`,
-  capS: (d32, d64, s, x) => `The 32-byte sector model misses the record by up to ${d32}%, because it predicts no further loss after stride 8. A model in which device memory delivers 64-byte accesses (two sectors) stays within ${d64}% and puts the step at stride ${s}, as the record does. At stride 32 the copy is ${x} times slower than at stride 1.`,
+  capS: (d32, d64, s, x) => `The 32-byte sector model misses the record by up to ${d32}%, because it predicts no further loss after stride 8. A model in which each miss fetches 64 bytes (two sectors) stays within ${d64}% and puts the step at stride ${s}, as the record does. At stride 32 the copy is ${x} times slower than at stride 1.`,
   capO: (sp) => `All 33 offsets lie within ${sp}% of each other. The fifth sector of each misaligned warp is the first sector of the next warp, which most likely finds it in the L2 cache, so the traffic to device memory does not grow. The model, which charges every misaligned warp for that sector, is wrong here.`,
   run: 'Run the measurement', measuring: (s, i, n) => `<b>Measuring:</b> stride ${s}, ${i} of ${n}…`,
   done: (n, mb) => `<b>Done.</b> Measured on: ${n}. Array of ${mb} MB. The result is saved in this browser.`, broke: '<b>The measurement stopped</b> because of an error in the page; the browser\'s message: ',
   liveL: n => `Useful bandwidth, GB/s, your GPU: ${n}`, modelL: 'Share of the stride-1 speed, a model with 32-byte sectors, not a measurement',
-  bk: ['GB/s at stride 1', 'slower at stride 32'],
+  bk: ['GB/s at stride 1', 'slower at stride 32', 'faster at stride 32'],
   bT: 'In the 32-byte sector model, from stride 8 on reading costs 8 times more and writing stays the same, so the copy is about 4.5 times slower in total. If your GPU\'s step comes later, its memory moves more than a sector per access, as the RTX 2080 Ti does in the record above.',
   bM: 'The dashed bars show the 32-byte sector model, in which each thread reads min(s, 8) × 4 bytes instead of 4 and writes 4. The record above shows it is wrong past stride 8 on the RTX 2080 Ti. Run the measurement to see your GPU.',
 };
@@ -119,10 +119,11 @@ function drawWires(ac, st) {
 }
 function drawSw() {
   const el = $('hSw');
-  if (PAT[H.p].s) { el.hidden = false; seg($('hSs'), SV.map(String), SV.indexOf(H.s), i => { H.s = SV[i]; drawHero(); }); }
+  if (PAT[H.p].s) { el.hidden = false; seg($('hSs'), SV.map(String), SV.indexOf(H.s), i => { H.s = SV[i]; drawHero(); heroSay(); }); }
   else el.hidden = true;
 }
-seg($('hP'), PAT.map(p => esc(p.c)), 0, i => { H.p = i; drawSw(); drawHero(); });
+const heroSay = () => G.say(G.kvText($('hK')) + ', ' + $('hEv').previousElementSibling.textContent + ' ' + $('hEv').textContent);
+seg($('hP'), PAT.map(p => esc(p.c)), 0, i => { H.p = i; drawSw(); drawHero(); heroSay(); });
 drawSw();
 new ResizeObserver(() => safe(drawHero)).observe($('hF'));
 
@@ -135,6 +136,8 @@ safe(() => {
 
 /* ---------- a line chart in SVG, drawn at the element's width ---------- */
 const nice = r => { const p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= r - 1e-12); };
+/* decimals a tick label needs so that neighbouring ticks never print alike (a step of 0.5 or 2.5 needs one) */
+const tickD = s => Number.isInteger(Math.round(s * 1e6) / 1e6) ? 0 : Number.isInteger(Math.round(s * 1e7) / 1e6) ? 1 : 2;
 function lineChart(svg, o) {
   const W = svg.clientWidth, Hh = svg.clientHeight; if (!W || !Hh) return;
   const ml = 46, mr = 12, mt = 32, mb = 46, pw = W - ml - mr, ph = Hh - mt - mb;
@@ -142,7 +145,7 @@ function lineChart(svg, o) {
   const top = Math.max(...pts.map(p => p.y)) * 1.06, step = nice(top / 5), ymax = Math.ceil(top / step) * step;
   const X = v => ml + (v - x0) / (x1 - x0 || 1) * pw, Y = v => mt + ph - v / ymax * ph;
   let g = `<text class="ax" x="4" y="14">${esc(o.ylab)}</text>`;
-  for (let v = 0; v <= ymax + step / 2; v += step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v)}</text>`;
+  for (let v = 0; v <= ymax + step / 2; v += step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v, tickD(step))}</text>`;
   // keep a tick only if its label clears the last kept one (labels are about 7.5 px per digit)
   let right = -1e9;
   const last = o.xticks[o.xticks.length - 1], lx = v => X(v) - (X(v) > W - mr - 24 ? String(v).length * 7.5 : X(v) < ml + 12 ? 0 : String(v).length * 3.75);
@@ -214,7 +217,7 @@ function drawBench() {
     const pts = B.res.pts, b0 = pts[0].gb;
     bars($('bB'), pts.map(p => ({label: `${S_.step} ${p.s}`, value: p.gb, cls: p.s === 1 ? 'lo' : '', text: p.gb ? nf(p.gb, p.gb < 10 ? 1 : 0) + ' ' + S_.gbs : '…'})));
     const p32 = pts.find(p => p.s === 32);
-    $('bKV').innerHTML = [[nf(b0, b0 < 10 ? 1 : 0), S_.bk[0]], [p32 && p32.gb ? '×' + nf(b0 / p32.gb, 1) : '—', S_.bk[1]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+    $('bKV').innerHTML = [[nf(b0, b0 < 10 ? 1 : 0), S_.bk[0]], (p32 && p32.gb ? (b0 >= p32.gb ? ['×' + nf(b0 / p32.gb, 1), S_.bk[1]] : ['×' + nf(p32.gb / b0, 1), S_.bk[2]]) : ['—', S_.bk[1]])].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
     $('bT').textContent = S_.bT;
   } else {
     const m = SS.map(s => ({s, r: 8 / (4 * Math.min(s, 8) + 4)}));
@@ -232,7 +235,7 @@ async function initBench() {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev, pipe} = B.g;
   let E = 32 * 1048576; while (E * 4 > dev.limits.maxStorageBufferBindingSize) E /= 2;
   const N = E / 2, nwg = N / 256, nx = Math.min(32768, nwg), ny = nwg / nx;
@@ -255,7 +258,7 @@ async function runBench() {
     $('bSt').innerHTML = S_.done(esc(B.g.short), nf(E * 4 / 1048576));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
   [src, dst, ub].forEach(b => b && b.destroy());
-  B.busy = false; $('bRun').disabled = !B.g;
+  B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

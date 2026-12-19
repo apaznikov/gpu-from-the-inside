@@ -127,7 +127,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
     <div><div class="lbl">GPU</div><div id="oP"></div></div>
     <div><label class="lbl" for="oT"><span>Threads per block</span><b id="oTv"></b></label><input type="range" id="oT" min="32" max="1024" step="32" value="256"></div>
     <div><label class="lbl" for="oR"><span>Registers per thread</span><b id="oRv"></b></label><input type="range" id="oR" min="16" max="255" step="1" value="32"></div>
-    <div><label class="lbl" for="oS"><span>Shared memory per block, KB</span><b id="oSv"></b></label><input type="range" id="oS" min="0" max="100" step="1" value="1"></div>
+    <div><label class="lbl" for="oS"><span>Shared memory per block, KiB</span><b id="oSv"></b></label><input type="range" id="oS" min="0" max="100" step="1" value="1"></div>
   </div>
   <div>
     <div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="big" id="oO"></div><span class="m"><span class="tag mod">model</span> occupancy</span></div><div class="m" style="text-align:right;font-size:14px" id="oW"></div></div>
@@ -138,7 +138,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 <div class="g2" style="margin-top:28px">
   <div><h3>The recorded kernels</h3><p id="oX"></p><p>More is not always better. High occupancy matters when each warp has nothing to do while it waits for memory. A warp can also keep several independent loads in flight by itself, and step 7's register sum is built for that. The talk "Better Performance at Lower Occupancy" (GPU Technology Conference, 2010) showed matrix multiplies that run fastest at low occupancy, with each thread holding many results in registers (chapter 6).</p></div>
-  <div><h3>Where the register count comes from</h3><p>The compiler sets the register count from the number of values that are live at the same time, and the programmer can only cap it. A limit, set with <code>__launch_bounds__</code> or <code>-maxrregcount</code>, makes the compiler fit and move the rest to slow local memory. This is called <b>spilling</b>. WebGPU does not expose registers, and the driver decides how many a kernel gets.</p><p class="cap">Limits per SM from the CUDA documentation. Registers are allocated in units of 256 per warp. On Ampere and later the system reserves 1 KB of shared memory per block, which the calculator counts. On Turing, at most 64 KB of the SM's 96 KB of L1 and shared memory can serve as shared memory.</p></div>
+  <div><h3>Where the register count comes from</h3><p>The compiler sets the register count from the number of values that are live at the same time, and the programmer can only cap it. A limit, set with <code>__launch_bounds__</code> or <code>-maxrregcount</code>, makes the compiler fit and move the rest to slow local memory. This is called <b>spilling</b>. WebGPU does not expose registers, and the driver decides how many a kernel gets.</p><p class="cap">Limits per SM from the CUDA documentation. Registers are allocated in units of 256 per warp. On Ampere and later the system reserves 1 KiB of shared memory per block, which the calculator counts. On Turing, at most 64 KiB of the SM's 96 KiB of L1 and shared memory can serve as shared memory.</p></div>
 </div>
 </div>
 </section>
@@ -148,7 +148,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
   <div>
     <h2 id="recorded">Recorded: eight kernels against the copy ceiling</h2>
     <p>Each kernel computes one partial sum per block. The page reports that first pass, which takes almost all the time. The program checks every result by summing the partial sums on the host. Every input is 1.0, so the sum must equal the element count, and the <code>sum</code> column shows that it does.</p>
-    <p>The ceiling is a device-to-device copy of the same array. Its rate counts bytes read <i>and</i> written, while a reduction only reads. Both are limited by how fast the memory moves bytes, so a good reduction should land near the copy. It may even pass the copy slightly, because a pure read stream does not pay for switching the bus between reads and writes.</p>
+    <p>The ceiling is a device-to-device copy of the same array. Its rate counts bytes read <i>and</i> written, while a reduction only reads. Both are limited by how fast the memory moves bytes, so a good reduction should land near the copy. It may even pass the copy slightly, probably because a pure read stream does not pay for switching the bus between reads and writes.</p>
     <codefile src="programs/05-reduction/reduce.cu" lang="cuda" lines="89-115"/>
     <runlog src="runs/latest/05-reduction_reduce.tsv"/>
   </div>

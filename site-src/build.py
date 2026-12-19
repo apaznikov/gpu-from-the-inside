@@ -199,6 +199,48 @@ def toc(body, T):
     return f'<nav class="toc" aria-label="{T["onThisPage"]}"><div class="w">{links}</div></nav>'
 
 
+CYR = re.compile(r"[А-Яа-яЁё]")
+
+
+def code_lang_en(doc):
+    """On a Russian page, code and records with no Cyrillic in them are English: lang="en" and translate="no", so a
+    Russian voice does not read identifiers in Russian phonetics. Code with Russian comments keeps the page language."""
+    def tag(m):
+        el, attrs, inner = m.group(1), m.group(2), m.group(3)
+        if "lang=" in attrs or CYR.search(re.sub(r"<[^>]+>", "", inner)):
+            return m.group(0)
+        return f'<{el}{attrs} lang="en" translate="no">{inner}</{el}>'
+    return re.sub(r"<(pre|code)(\b[^>]*)>(.*?)</\1>", tag, doc, flags=re.S)
+
+
+def options_a11y(body):
+    """Answer options of a Predict or a multiple-choice item, for screen readers: a hidden ". " after the letter, so
+    "A" and the option are not read as one word; aria-pressed="false" from the start; and the .opts group labelled by
+    its question (the Predict's first <p>, or the item's h3), which gets an id if it has none."""
+    body = re.sub(r'(<button class="btn"(?![^>]*aria-pressed)[^>]*data-o="[a-z]")([^>]*>)<b>([A-Z])</b>(?!<span class="vh">)',
+                  r'\1 aria-pressed="false"\2<b>\3</b><span class="vh">. </span>', body)
+    n = [0]
+
+    def group(m):
+        block = m.group(0)
+        if 'role="group"' in block:
+            return block
+        q = re.search(r'<(p|h3)\b([^>]*)>', block[block.find('>') + 1:])
+        if not q:
+            return block
+        n[0] += 1
+        qid = re.search(r'\bid="([^"]+)"', q.group(2))
+        if qid:
+            qid = qid.group(1)
+        else:
+            qid = f"optq{n[0]}"
+            start = block.find('>') + 1 + q.start()
+            tag = q.group(0)
+            block = block[:start] + tag[:-1] + f' id="{qid}">' + block[start + len(tag):]
+        return block.replace('<div class="opts">', f'<div class="opts" role="group" aria-labelledby="{qid}">', 1)
+    return re.sub(r'<div class="co (?:predict|check mc)"[^>]*>.*?<div class="opts">', group, body, flags=re.S)
+
+
 def build_lang(lang, chapters):
     T = json.loads((SRC / "i18n" / f"{lang}.json").read_text())
     pre = "" if lang == "en" else "../"
@@ -217,13 +259,18 @@ def build_lang(lang, chapters):
         raw = src.read_text()
         m = re.match(r"\s*<!--(.*?)-->", raw, re.S)
         meta = json.loads(m.group(1)) if m else {}
-        body = expand(raw[m.end():] if m else raw, T, f"{lang}/{slug}")
+        body = options_a11y(expand(raw[m.end():] if m else raw, T, f"{lang}/{slug}"))
         die = "".join(
-            f'<a href="{c["slug"]}.html" title="{c["n"]}. {html.escape(c[lang][0])}" class="{"on" if c["slug"] == slug else ""}"></a>'
+            f'<a href="{c["slug"]}.html" aria-label="{c["n"]}. {html.escape(c[lang][0])}" title="{c["n"]}. {html.escape(c[lang][0])}" data-t="{c["n"]}. {html.escape(c[lang][0])}" class="{"on" if c["slug"] == slug else ""}"{" aria-current=\"page\"" if c["slug"] == slug else ""}>{c["n"]}</a>'
             for c in chapters)
         other = "ru" if lang == "en" else "en"
         olink = (f"ru/{slug}.html" if lang == "en" else f"../{slug}.html")
-        langsw = f'<span class="lang">{"EN" if lang == "en" else f"<a href=\"{olink}\" hreflang=\"en\">EN</a>"} · {"RU" if lang == "ru" else f"<a href=\"{olink}\" hreflang=\"ru\">RU</a>"}</span>'
+        # the current language is marked, the other is a link that the page script points at the section in view
+        langsw = ('<span class="lang lsw">'
+                  + ('<span lang="en" aria-current="true">EN</span>' if lang == "en" else f'<a href="{olink}" lang="en" hreflang="en">EN</a>')
+                  + ' <span aria-hidden="true">·</span> '
+                  + ('<span lang="ru" aria-current="true">RU</span>' if lang == "ru" else f'<a href="{olink}" lang="ru" hreflang="ru">RU</a>')
+                  + '</span>')
         prev_ = order[i - 1] if i > 0 else None
         next_ = order[i + 1] if i + 1 < len(order) else None
         pn = ""
@@ -249,11 +296,12 @@ def build_lang(lang, chapters):
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{FONTS}">
 <link rel="stylesheet" href="{pre}site.css">
+<script>try{{var t=JSON.parse(localStorage.getItem('gft.theme'));if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}}catch(e){{}}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
 </head>
 <body>
 <a class="skip" href="#main">{T["skip"]}</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">{T["site"]}</a><nav class="die" aria-label="{T.get("navChapters", "chapters")}">{die}</nav><a href="exercises.html" class="lang">{T["exercises"]}</a><a href="glossary.html" class="lang">{T["glossary"]}</a>{langsw}</div></header>
+<header class="top"><div class="w"><a class="brand" href="index.html">{T["site"]}</a><nav class="die" aria-label="{T.get("navChapters", "chapters")}">{die}</nav><a href="index.html#contents" class="lang chl">{T["navChapters"]}</a><a href="exercises.html" class="lang">{T["exercises"]}</a><a href="glossary.html" class="lang">{T["glossary"]}</a><a href="instructors.html" class="lang">{T["instructors"]}</a><button class="theme" type="button" aria-label="{T["theme"]}" title="{T["theme"]}" aria-pressed="false"><span aria-hidden="true">◐</span></button>{langsw}</div></header>
 {toc(body, T)}
 <main id="main">
 {body}
@@ -272,6 +320,7 @@ def build_lang(lang, chapters):
                 fail(f"{lang}/{slug}: output contains a local name matching {rx.pattern}")
         if lang == "ru":
             doc = gates.ru_typography(doc)
+            doc = code_lang_en(doc)
         (out / f"{slug}.html").write_text(doc)
 
 

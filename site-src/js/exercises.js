@@ -8,10 +8,12 @@
 const {$, esc, nf, safe, rec, store, lang} = G;
 const RU = lang === 'ru';
 const pl = (n, ...f) => G.pl(n, ...f);
+/* a power of two written out in full, with the page's decimal mark (0.03125, 2) */
+const ex2 = v => RU ? String(v).replace('.', ',') : String(v);
 const S = RU ? {
-  check: 'Проверить', next: 'Другое задание', reset: 'Сначала', solved: 'решено', of: 'из',
-  exSolved: 'решено заданий', firstTry: 'верно с первой попытки', shownN: 'ответов показано', preds: 'предсказаний в главах',
-  forget: 'Забыть мои ответы', forgetQ: 'Удалить из этого браузера ответы на упражнения, предсказания в главах, результат теста главы 9 и замер softmax главы 8?',
+  check: 'Проверить', next: 'Другое задание', newVar: 'Новый вариант:', yours: (v, ok, r) => ok ? `ваш ответ ${v}, верно` : `ваш ответ ${v}, неверно (${r})`, reset: 'Сначала', solved: 'решено', of: 'из',
+  exSolved: 'решено заданий', firstTry: 'верно с первой попытки', shownN: n => pl(n, 'ответ показан', 'ответа показано', 'ответов показано'), preds: n => pl(n, 'предсказание в главах', 'предсказания в главах', 'предсказаний в главах'),
+  forget: 'Забыть мои ответы', forgetQ: 'Удалить из этого браузера ответы на упражнения, ответы на вопросы главной страницы, предсказания в главах, результат теста главы 9 и замер softmax главы 8?',
   forgetYes: 'Удалить', forgetNo: 'Оставить', forgot: 'Ответы удалены.',
   show: 'Показать ответ', shownH: 'Ответ.', late: 'Но ответ на этот вариант уже был показан, поэтому он не засчитан. «Другое задание» даст новый вариант.',
   lateMC: 'Но ответ уже был показан, поэтому задание не засчитано.',
@@ -23,7 +25,7 @@ const S = RU ? {
   /* 1 */
   g1q: (n, b) => `Ядро saxpy обрабатывает n = ${nf(n)} ${pl(n, 'элемент', 'элемента', 'элементов')}, по одному на поток, блоками по ${b} ${pl(b, 'потоку', 'потока', 'потоков')}: <code>saxpy&lt;&lt;&lt;blocks, ${b}&gt;&gt;&gt;(n, a, x, y)</code>.`,
   g1h: ['Блоков', 'Лишних потоков', 'Волн'],
-  g1ok: (n, b, bl, idle, k, wave, w, last) => `Блоков ⌈${nf(n)} / ${b}⌉ = ${nf(bl)}. В них ${nf(bl * b)} ${pl(bl * b, 'поток', 'потока', 'потоков')}, из них ${nf(idle)} за концом массива, и их выключает <code>if (i &lt; n)</code>. SM вмещает min(16, 1024 / ${b}) = ${k} ${pl(k, 'блок', 'блока', 'блоков')}, волна — 68 × ${k} = ${nf(wave)} ${pl(wave, 'блок', 'блока', 'блоков')}, поэтому ${pl(w, 'нужна', 'нужны', 'нужно')} ${nf(w)} ${pl(w, 'волна', 'волны', 'волн')}` + (w > 1 && last ? `. В последней ${nf(last)} ${pl(last, 'блок', 'блока', 'блоков')}.` : '.'),
+  g1ok: (n, b, bl, idle, k, wave, w, last) => `Блоков ⌈${nf(n)} / ${b}⌉ = ${nf(bl)}. В них ${nf(bl * b)} ${pl(bl * b, 'поток', 'потока', 'потоков')}, из них ${nf(idle)} за концом массива, и ${pl(idle, 'его', 'их', 'их')} выключает <code>if (i &lt; n)</code>. SM вмещает min(16, 1024 / ${b}) = ${k} ${pl(k, 'блок', 'блока', 'блоков')}, волна — 68 × ${k} = ${nf(wave)} ${pl(wave, 'блок', 'блока', 'блоков')}, поэтому ${pl(w, 'нужна', 'нужны', 'нужно')} ${nf(w)} ${pl(w, 'волна', 'волны', 'волн')}` + (w > 1 && last ? `. В последней ${nf(last)} ${pl(last, 'блок', 'блока', 'блоков')}.` : '.'),
   /* 2 */
   e1q: c => `Блок из 128 потоков (4 варпа) выполняет <code>if (${esc(c)}) { 10 инструкций } else { 10 инструкций }</code>.`,
   e1h: ['Расходящихся варпов', 'Инструкций'],
@@ -32,7 +34,7 @@ const S = RU ? {
   /* 3 */
   e2q: (t, e) => `Указатель <code>${t}* p</code> выровнен на 256 байт, <code>i</code> — номер дорожки в варпе (0…31). Каждый поток читает <code>${esc(e)}</code>.`,
   e2h: ['Секторов'],
-  e2fb: (s, u, m) => `Секторов: ${s}. Варп передаёт ${m} байт, из которых нужны ${u} (${nf(u / m * 100)}%).`,
+  e2fb: (s, u, m) => `Секторов: ${s}. Варп передаёт ${m} ${pl(m, 'байт', 'байта', 'байт')}, из которых нужны ${u} (${nf(u / m * 100)}%).`,
   e2rec: (s, g, g1) => `В главе 3 копия с шагом ${s} записана со скоростью ${g} ГБ/с против ${g1} ГБ/с с шагом 1.`,
   e2off: (o, g, g1) => `Смещение на ${o} ${pl(o, 'элемент', 'элемента', 'элементов')} в записанном прогоне даёт ${g} ГБ/с против ${g1} ГБ/с без смещения. Лишний сектор на варп почти ничего не стоит.`,
   e2al: (o, g, g1) => `Смещение на ${o} ${pl(o, 'элемент', 'элемента', 'элементов')} оставляет варп на границах секторов, и в записанном прогоне ${g} ГБ/с против ${g1} ГБ/с без смещения.`,
@@ -43,7 +45,8 @@ const S = RU ? {
   e3ha: ['Банк'], e3hb: ['Степень'],
   e3fa: (i, b) => `Индекс слова ${i}, банк = ${i} mod 32 = ${b}.`,
   e3fb: d => (d === 1 ? 'Степень 1, потому что ни у одного банка не просят двух разных слов (одинаковое слово раздаётся всем сразу, это не конфликт).' : `Степень ${d}, потому что в самом нагруженном банке ${d} ${pl(d, 'разное слово', 'разных слова', 'разных слов')} (одинаковое слово раздаётся всем сразу, это не конфликт).`) + ' Ниже показано число разных слов в каждом банке.',
-  e3rec: (s, x) => `Записано в главе 4: шаг ${s} медленнее шага 1 в ${x} раза.`,
+  e3rec: (s, x) => `Записано в главе 4: при шаге ${s} время составляет ${x} от времени при шаге 1.`,
+  afterPred: ch => `Запись появится после блока «Предскажите» главы ${ch}.`,
   /* order */
   ordHint: 'Нажимайте на ядра по порядку, от самого быстрого к самому медленному.', ordPick: 'Ваш порядок', ordCheck: 'Проверить порядок',
   ordOk: 'Порядок совпадает с записанным (времена, различающиеся меньше чем на 3%, считаются равными).',
@@ -58,13 +61,14 @@ const S = RU ? {
   /* 8 */
   c8q: ops => `Цепочка поэлементных операций над векторами <code>float</code>, по ядру на операцию:<br>${ops}`,
   c8h: ['Байт по отдельности', 'Байт слитно'],
-  c8ok: (u, f, parts, rd) => `По отдельности каждое ядро читает свои входы и пишет результат: ${parts} = ${u} байт на элемент. Слитно память трогают только входные массивы (${rd}) и результат: ${f} байт. На крыше памяти слитая цепочка быстрее в ${nf(u / f, 2)} раза.`,
-  c8rec: (u, f) => `Программа главы 8 для записанной цепочки <code>y = gelu(x * w + b)</code> считает ${u} и ${f} байт на элемент.`,
+  c8ok: (u, f, parts, rd) => `По отдельности каждое ядро читает свои входы и пишет результат: ${parts} = ${u} ${pl(u, 'байт', 'байта', 'байт')} на элемент. Слитно память трогают только входные массивы (${rd}) и результат: ${f} ${pl(f, 'байт', 'байта', 'байт')}. На крыше памяти слитая цепочка быстрее в ${nf(u / f, 2)} раза.`,
+  c8rec: (u, f) => `Программа главы 8 для записанной цепочки <code>y = gelu(x * w + b)</code> считает ${u} и ${f} ${pl(+String(f).replace(/\D/g, ''), 'байт', 'байта', 'байт')} на элемент.`,
   /* 9 */
   e6k: 'Ядро', e6F: 'операций с плавающей точкой', e6B: 'байт (минимум, по коду)', e6t: 'время',
   e6h: ['Интенсивность', 'Крыша'],
   e6a: 'Арифметическая интенсивность, ФЛОП на байт', e6b: 'Какая крыша над этой точкой?', mem: 'память', cmp: 'вычисления',
   e6fb: (i, g, roof, pct, mb) => `Интенсивность ${i} ФЛОП на байт. Ядро достигает ${g} ГФЛОП/с, крыша при этой интенсивности — ${roof} ГФЛОП/с (${pct}%). Над точкой — крыша ${mb ? 'пропускной способности памяти' : 'вычислений'}.`,
+  e6q: (i, mb) => `Интенсивность ${i} ФЛОП на байт. Над точкой — крыша ${mb ? 'пропускной способности памяти' : 'вычислений'}. Доля крыши появится после ответа в задании главы 9.`,
   e6naive: pct => ` Но до неё ядру далеко (${pct}%). Оно в основном ждёт, потому что передаёт гораздо больше минимума байтов: каждый элемент читается много раз.`,
   axI: 'ФЛОП на байт', axP: 'ГФЛОП/с', roofL: 'крыша (паспорт, около)',
   /* 10 */
@@ -80,18 +84,27 @@ const S = RU ? {
   /* 12 */
   e9h: k => `Совпало ${k} из 6.`,
   e9gate: 'Здесь виден ответ на <a href="backend.html#p-exit">вопрос «Предскажите» главы 12</a>, поэтому сначала ответьте на него.', e9open: 'Показать всё равно',
-  e9fb: 'PTX: строчные мнемоники с суффиксами типов и виртуальные регистры %r, %f, %p. SASS: прописные мнемоники, физические регистры R0…R255 и константный банк c[0x0][…].',
+  e9fb: 'PTX: строчные мнемоники с суффиксами типов и виртуальные регистры %r, %f, %p. SASS: прописные мнемоники, физические регистры R0…R254 и RZ, и константный банк c[0x0][…].',
   /* scoreboard */
   predNone: 'В этом браузере пока нет предсказаний. Они появятся, когда вы ответите на блок «Предскажите» в любой главе.',
   predLoad: 'Читаю главы…', chap: 'Глава', made: 'сделано', right: 'верно', open: 'открыть',
   predNoPage: 'страница главы недоступна',
   predOff: 'Не удалось загрузить главы. Если страница открыта с диска, откройте её через HTTP-сервер. Ваши предсказания:',
   predSum: (m, r) => `Сделано предсказаний: ${m}, верных: ${r}.`,
-  keyCnt: (lo, hi, n) => `от ${lo} до ${hi} при ${n} потоках`,
+  /* 5, occupancy */
+  o5q: R => `SM архитектуры Turing имеет 65 536 регистров и вмещает не больше 32 варпов и 16 блоков. Ядро запускается блоками по 256 потоков, использует R = ${R} ${pl(R, 'регистр', 'регистра', 'регистров')} на поток и не использует разделяемую память.`,
+  o5h: ['Блоков', 'Занятость'],
+  o5ok: (R, lr, bl, occ, lim) => `Блок — это 8 варпов. Варпы допускают 32 ÷ 8 = 4 блока, регистры — 65 536 ÷ (256 × ${R}) = ${nf(65536 / (256 * R), 2)}, то есть ${lr} ${pl(lr, 'блок', 'блока', 'блоков')}, а предел числа блоков — 16. Помещается наименьшее: ${bl} ${pl(bl, 'блок', 'блока', 'блоков')}, ${bl * 8} из 32 варпов, занятость ${occ}%. Ограничивают ${lim}. Меньшая занятость не всегда медленнее, см. <a href="reduction.html#occupancy">главу 5</a>.`,
+  o5lim: {w: 'варпы', r: 'регистры', wr: 'и варпы, и регистры'},
+  /* 7, FP16 gap */
+  f7q: S => `FP16 хранит 11 значащих битов. Текущая сумма в FP16 достигла S = ${nf(S)}. (1) Каков шаг между соседними числами FP16 рядом с S? (2) Произведение меньше какого значения при сложении с суммой теряется целиком?`,
+  f7h: ['Шаг', 'Порог'],
+  f7ok: (S, e, g) => `Рядом с ${nf(S)} числа FP16 лежат между 2<sup>${e}</sup> = ${nf(2 ** e)} и 2<sup>${e + 1}</sup> с шагом 2<sup>${e}</sup> ÷ 2<sup>10</sup> = ${ex2(g)}. Сумма округляется до ближайшего числа FP16, поэтому произведение меньше ${ex2(g / 2)}, половины шага, её не меняет. Если произведения прибавляются по одному, сумма 4096 произведений чисел из [0, 1) дорастает в среднем до 4096 × ¼ = 1024, где шаг равен 1, и каждое произведение меньше 0,5 пропадает. Что это делает с ошибкой, глава 7 измеряет.`,
+  gateP: (pg, ids, ch) => ids.length > 1 ? `Здесь видны ответы на вопросы «Предскажите» главы ${ch}, <a href="${pg}#${ids[0]}">первый</a> и <a href="${pg}#${ids[1]}">второй</a>, поэтому сначала ответьте на них.` : `Здесь виден ответ на <a href="${pg}#${ids[0]}">вопрос «Предскажите» главы ${ch}</a>, поэтому сначала ответьте на него.`,
 } : {
-  check: 'Check', next: 'Another one', reset: 'Start over', solved: 'solved', of: 'of',
-  exSolved: 'graded items solved', firstTry: 'right on the first try', shownN: 'answers shown', preds: 'predictions in chapters',
-  forget: 'Forget my answers', forgetQ: 'Remove your exercise answers, your predictions in the chapters, the chapter 9 quiz and the chapter 8 softmax measurement from this browser?',
+  check: 'Check', next: 'Another one', newVar: 'New variant:', yours: (v, ok, r) => ok ? `your answer ${v}, right` : `your answer ${v}, wrong (${r})`, reset: 'Start over', solved: 'solved', of: 'of',
+  exSolved: 'graded items solved', firstTry: 'right on the first try', shownN: n => n === 1 ? 'answer shown' : 'answers shown', preds: n => n === 1 ? 'prediction in chapters' : 'predictions in chapters',
+  forget: 'Forget my answers', forgetQ: 'Remove your exercise answers, your answers to the front page\'s questions, your predictions in the chapters, the chapter 9 quiz and the chapter 8 softmax measurement from this browser?',
   forgetYes: 'Remove', forgetNo: 'Keep', forgot: 'Answers removed.',
   show: 'Show the answer', shownH: 'The answer.', late: 'But the answer to this variant was shown, so it does not count. Another one gives a new variant.',
   lateMC: 'But the answer was shown, so it does not count.',
@@ -119,7 +132,8 @@ const S = RU ? {
   e3ha: ['Bank'], e3hb: ['Degree'],
   e3fa: (i, b) => `Word index ${i}, bank = ${i} mod 32 = ${b}.`,
   e3fb: d => (d === 1 ? 'Degree 1, because no bank is asked for two different words (the same word is broadcast to every reader, which is not a conflict).' : `Degree ${d}, a ${d}-way bank conflict, because the busiest bank holds ${d} different words (the same word is broadcast to every reader, which is not a conflict).`) + ' Below is the number of different words in each bank.',
-  e3rec: (s, x) => `Recorded in chapter 4: stride ${s} is ${x} times slower than stride 1.`,
+  e3rec: (s, x) => `Recorded in chapter 4: stride ${s} takes ${x} times as long as stride 1.`,
+  afterPred: ch => `The recorded value appears after chapter ${ch}'s Predict.`,
   ordHint: 'Press the kernels in order, fastest first.', ordPick: 'Your order', ordCheck: 'Check the order',
   ordOk: 'Your order matches the record (times within 3% of each other count as equal).',
   ordNo: k => `${k} of 4 positions match.`, ordShown: 'The recorded order, fastest first:',
@@ -136,6 +150,7 @@ const S = RU ? {
   e6h: ['Intensity', 'Roof'],
   e6a: 'Arithmetic intensity, FLOP/byte', e6b: 'Which roof is above this point?', mem: 'memory', cmp: 'compute',
   e6fb: (i, g, roof, pct, mb) => `Intensity ${i} FLOP/byte. The kernel reaches ${g} GFLOP/s, and the roof at this intensity is ${roof} GFLOP/s (${pct}%). The roof above the point is ${mb ? 'memory bandwidth' : 'compute'}.`,
+  e6q: (i, mb) => `Intensity ${i} FLOP/byte. The roof above the point is ${mb ? 'memory bandwidth' : 'compute'}. The share of the roof appears after you answer chapter 9's quiz.`,
   e6naive: pct => ` But at ${pct}% of that roof the kernel is mostly waiting. It moves far more than the minimum bytes, because every element is read many times.`,
   axI: 'FLOP/byte', axP: 'GFLOP/s', roofL: 'roof (datasheet, about)',
   e7q: (c, h, k, d) => `There are ${c} chunks, and each needs a copy to the GPU of ${h} ms, a kernel of ${k} ms and a copy back of ${d} ms. Copy in, kernel and copy out run on three different engines.`,
@@ -148,21 +163,38 @@ const S = RU ? {
   e8fb: 'When the maximum rises, the old sum is multiplied by exp(m − m′). The steps:',
   e9h: k => `${k} of 6 lines right.`,
   e9gate: 'This shows the answer to <a href="backend.html#p-exit">chapter 12\'s Predict</a>, so answer it first.', e9open: 'Show anyway',
-  e9fb: 'PTX: lowercase mnemonics with type suffixes, virtual registers %r, %f, %p. SASS: uppercase mnemonics, physical registers R0…R255 and the constant bank c[0x0][…].',
+  e9fb: 'PTX: lowercase mnemonics with type suffixes, virtual registers %r, %f, %p. SASS: uppercase mnemonics, physical registers R0…R254 and RZ, and the constant bank c[0x0][…].',
   predNone: 'No predictions in this browser yet. They appear here once you answer a Predict block in any chapter.',
   predLoad: 'Reading the chapters…', chap: 'Chapter', made: 'made', right: 'right', open: 'open',
   predNoPage: 'chapter page not available',
   predOff: 'Could not load the chapters. If you opened this page from disk, serve it over HTTP instead. Your predictions:',
   predSum: (m, r) => `Predictions made: ${m}, right: ${r}.`,
-  keyCnt: (lo, hi, n) => `between ${lo} and ${hi} with ${n} threads`,
+  /* 5, occupancy */
+  o5q: R => `A Turing SM has 65,536 registers and holds at most 32 warps and 16 blocks. A kernel runs blocks of 256 threads, uses R = ${R} registers per thread and no shared memory.`,
+  o5h: ['Blocks', 'Occupancy'],
+  o5ok: (R, lr, bl, occ, lim) => `A block is 8 warps. The warps allow 32 ÷ 8 = 4 blocks, the registers 65,536 ÷ (256 × ${R}) = ${nf(65536 / (256 * R), 2)}, so ${lr} block${lr === 1 ? '' : 's'}, and the block limit is 16. The smallest wins: ${bl} block${bl === 1 ? '' : 's'}, ${bl * 8} of 32 warps, an occupancy of ${occ}%. The limit that binds is ${lim}. Lower occupancy is not always slower, see <a href="reduction.html#occupancy">chapter 5</a>.`,
+  o5lim: {w: 'the warps', r: 'the registers', wr: 'both the warps and the registers'},
+  /* 7, FP16 gap */
+  f7q: S => `FP16 keeps 11 significant bits. A running sum kept in FP16 has reached S = ${nf(S)}. (1) What is the gap between neighbouring FP16 numbers near S? (2) Below what size is a product lost entirely when it is added to the sum?`,
+  f7h: ['Gap', 'Threshold'],
+  f7ok: (S, e, g) => `Near ${nf(S)} the FP16 numbers lie between 2<sup>${e}</sup> = ${nf(2 ** e)} and 2<sup>${e + 1}</sup>, 2<sup>${e}</sup> ÷ 2<sup>10</sup> = ${ex2(g)} apart. The sum is rounded to the nearest FP16 number, so a product below ${ex2(g / 2)}, half the gap, leaves it unchanged. If the products are added one at a time, a sum of 4096 products of numbers in [0, 1) grows to about 4096 × ¼ = 1024 on average, where the gap is 1, so every product below 0.5 vanishes. Chapter 7 measures what this does to the error.`,
+  gateP: (pg, ids, ch) => ids.length > 1 ? `This shows the answers to chapter ${ch}'s Predicts, <a href="${pg}#${ids[0]}">the first</a> and <a href="${pg}#${ids[1]}">the second</a>, so answer them first.` : `This shows the answer to <a href="${pg}#${ids[0]}">chapter ${ch}'s Predict</a>, so answer it first.`,
 };
 
 /* the exercises, one per chapter, and the graded items of each (kept as gft.ex.<item>) */
 const GROUPS = [['workers', ['grid']], ['warp', ['warp']], ['memory', ['sectors']], ['shared', ['bank', 'degree']],
-  ['reduction', ['fix', 'order-red']], ['matmul', ['tiles']], ['tensor', ['err', 'order-ten']], ['fusion', ['chain']],
+  ['reduction', ['fix', 'order-red', 'occ']], ['matmul', ['tiles', 'tile-sync']], ['tensor', ['fp16-gap', 'order-ten']], ['fusion', ['chain']],
   ['profiling', ['roofline']], ['async', ['pipe']], ['attention', ['softmax', 'softmax-why']], ['backend', ['ptx', 'ffma']],
-  ['races', ['race-line', 'race-mem', 'race-fix', 'counter']]];
+  ['races', ['race-line', 'race-mem', 'half-barrier', 'hist-fix']]];
 const EX = GROUPS.flatMap(g => g[1]);
+/* Round 5 replaced three questions with new ones under new names (err -> fp16-gap, race-fix -> half-barrier,
+   counter -> hist-fix). Once per browser, remove what was kept for the old ones, so it neither credits nor locks
+   anything; the marker gft.ex.v records that this ran. */
+if (store('ex.v') !== 2) {
+  const old = ['err', 'race-fix', 'counter'];
+  G.forget(k => old.some(n => k === 'ex.' + n || k.startsWith('ex.' + n + '.')));
+  store('ex.v', 2);
+}
 
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = a => a[rnd(0, a.length - 1)];
@@ -178,15 +210,46 @@ const recTag = () => `<span class="tag rec">${G.t('recorded')}</span>`;
 const modTag = () => `<span class="tag mod">${G.t('model')}</span>`;
 const L32 = Array.from({length: 32}, (_, i) => i);
 /* draw a new variant whose question differs from the last one */
-const fresh1 = (make, key) => { let q, k = 0; do { q = make(); } while (key(q) === fresh1.last[key.name] && ++k < 20); fresh1.last[key.name] = key(q); return q; };
+const fresh1 = (make, key) => {
+  let q, k = 0;
+  if (fresh1.one) { q = make(); fresh1.same = key(q) === fresh1.last[key.name]; }  // a seeded draw: one try, seeded() retries the seed
+  else do { q = make(); } while (key(q) === fresh1.last[key.name] && ++k < 20);
+  fresh1.last[key.name] = key(q); return q;
+};
 fresh1.last = {};
+/* A variant survives a reload: each exercise keeps the seed of its current variant (gft.ex.<name>.seed) and draws it
+   again from that seed; "Another one" draws a new seed. Math.random is replaced only while the variant is drawn. */
+const mul32 = a => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+function seeded(name, fresh, fn) {
+  const run = s => { const keep = Math.random; Math.random = mul32(s); fresh1.one = true; fresh1.same = false; try { fn(); } finally { Math.random = keep; fresh1.one = false; } };
+  let sd = fresh ? null : store('ex.' + name + '.seed');
+  if (typeof sd === 'number') { run(sd); return sd; }
+  /* a new variant: try seeds until the first draw differs from the variant on screen, so the seed alone reproduces it */
+  for (let k = 0; k < 20; k++) {
+    const last = Object.assign({}, fresh1.last);
+    sd = Math.floor(Math.random() * 2147483647); run(sd);
+    if (!fresh1.same) break;
+    fresh1.last = last;
+  }
+  store('ex.' + name + '.seed', sd);
+  return sd;
+}
 
 /* feedback line */
-function fb(el, ok, html) {
-  el.hidden = false; el.className = 'fb ' + (ok ? 'ok' : 'no');
-  el.innerHTML = `<b>${ok ? G.t('right') : G.t('notQuite')}</b> ${html}`;
+/* a feedback box is a status region: when it was hidden, show it empty first and write a moment later, so a screen
+   reader that only watches regions already on the page still announces the text */
+function put(el, cls, html) {
+  const was = el.hidden; el.hidden = false; el.className = cls;
+  if (!was) { el.innerHTML = html; return; }
+  el.innerHTML = ''; clearTimeout(el._t); el._t = setTimeout(() => { el.innerHTML = html; }, 60);
 }
-function say(el, html) { el.hidden = false; el.className = 'fb'; el.innerHTML = html; }
+function fb(el, ok, html) { put(el, 'fb ' + (ok ? 'ok' : 'no'), `<b>${ok ? G.t('right') : G.t('notQuite')}</b> ${html}`); }
+function say(el, html) { put(el, 'fb', html); }
+
+/* a recorded sentence that answers a chapter's Predict shows only once that Predict is answered, like the orderings */
+const gp = (id, ch, html) => G.answered(id) ? html : S.afterPred(ch);
+/* the tag goes with the value: a placeholder carries none */
+const gpr = (id, ch, html) => G.answered(id) ? `${recTag()} ${html}` : S.afterPred(ch);
 
 /* ---------- progress: solved, shown, first try ---------- */
 const isSolved = n => !!store('ex.' + n);
@@ -205,15 +268,15 @@ function grade(n, ok) {
 function reveal(n) {
   item(n).shown = true;
   if (store('ex.' + n + '.first') === null) store('ex.' + n + '.first', 0);
-  if (!isSolved(n)) store('ex.' + n + '.shown', 1);
+  store('ex.' + n + '.shown', 1);  // kept across "Another one": the count of shown answers only grows
   progress();
 }
 const predKeys = () => G.storedKeys('pred.').map(k => k.slice(5));
 function progress() {
   const el = $('xProg'); if (!el) return;
   const n = EX.filter(isSolved).length, f = EX.filter(k => store('ex.' + k + '.first') === 1).length;
-  const sh = EX.filter(k => !isSolved(k) && store('ex.' + k + '.shown')).length;
-  el.innerHTML = `<div><b>${n} / ${EX.length}</b>${S.exSolved}</div><div><b>${f}</b>${S.firstTry}</div><div><b>${sh}</b>${S.shownN}</div><div><b>${predKeys().length}</b>${S.preds}</div>`;
+  const sh = EX.filter(k => store('ex.' + k + '.shown')).length;
+  el.innerHTML = `<div><b>${n} / ${EX.length}</b>${S.exSolved}</div><div><b>${f}</b>${S.firstTry}</div><div><b>${sh}</b>${S.shownN(sh)}</div><div><b>${predKeys().length}</b>${S.preds(predKeys().length)}</div>`;
   document.querySelectorAll('[data-ex-mark]').forEach(a => {
     const parts = a.dataset.exMark.split(' '), k = parts.filter(isSolved).length;
     a.querySelector('.st').textContent = `${k} / ${parts.length}`;
@@ -236,20 +299,26 @@ function numeric(o) {
   const C = $(o.check), N = o.next ? $(o.next) : null, F = $(o.fb), ins = o.inputs.map(id => $(id));
   const B = showBtn(C.parentElement);
   const fig = on => o.figure && o.figure(on);
-  const start = () => {
-    o.gen(); freshItem(o.name); ins.forEach(i => { i.value = ''; }); F.hidden = true; B.hidden = true; fig(false);
+  const Q = (C.closest('.panel') || document).querySelector('.q');
+  if (Q && Q.id) ins.forEach(i => i.setAttribute('aria-describedby', Q.id));
+  let seed;
+  const start = fresh => {
+    seed = seeded(o.name, fresh, o.gen); freshItem(o.name); ins.forEach(i => { i.value = ''; i.removeAttribute('aria-invalid'); }); F.hidden = true; B.hidden = true; fig(false);
+    if (fresh && Q) G.say(S.newVar + ' ' + Q.innerText);
+    if (store('ex.' + o.name + '.shownSeed') === seed) item(o.name).shown = true;  // its answer was shown before the reload
     if (isSolved(o.name)) say(F, S.before);
   };
   const go = () => {
     const v = ins.map(num);
     if (v.some(x => x === null)) { say(F, ins.length > 1 ? S.both : S.num); return; }
     const w = o.want(), oks = v.map((x, i) => o.same ? o.same(i, x, w[i]) : x === w[i]), ok = oks.every(Boolean), r = grade(o.name, ok);
+    ins.forEach((i, k) => { if (oks[k]) i.removeAttribute('aria-invalid'); else i.setAttribute('aria-invalid', 'true'); });
     if (ok) { fb(F, true, o.worked() + (r === 'late' ? ' ' + S.late : '')); fig(true); B.hidden = true; }
     else { fb(F, false, hints(o.labels, v, w, oks) + (item(o.name).shown ? '' : ' ' + S.tryShow)); fig(item(o.name).shown); B.hidden = item(o.name).shown; }
   };
-  B.addEventListener('click', () => { reveal(o.name); say(F, `<b>${S.shownH}</b> ` + o.worked()); fig(true); B.hidden = true; land(F); });
-  C.addEventListener('click', go); if (N) N.addEventListener('click', start); enter(ins, go);
-  start();
+  B.addEventListener('click', () => { reveal(o.name); store('ex.' + o.name + '.shownSeed', seed); say(F, `<b>${S.shownH}</b> ` + o.worked()); fig(true); B.hidden = true; land(F); });
+  C.addEventListener('click', go); if (N) N.addEventListener('click', () => start(true)); enter(ins, go);
+  start(false);
 }
 
 /* ---------- multiple choice blocks written in the page: .mc[data-right][data-ex] ---------- */
@@ -351,8 +420,8 @@ function e2() {
     worked: () => {
       let h = S.e2fb(q.sec, q.used, q.sec * 32);
       const st = rec('03-coalescing_stride', 'stride'), of = rec('03-coalescing_stride', 'offset');
-      if (q.ty.b === 4 && q.s && st) { const r = st.find(x => x.stride === q.s), r1 = st[0]; if (r) h += ` ${recTag()} ` + S.e2rec(q.s, nf(r.gbps, 0), nf(r1.gbps, 0)); }
-      if (q.ty.b === 4 && q.o && of) { const r = of.find(x => x.offset === q.o), r0 = of[0]; if (r) h += ` ${recTag()} ` + (q.sec > 4 ? S.e2off : S.e2al)(q.o, nf(r.gbps, 0), nf(r0.gbps, 0)); }
+      if (q.ty.b === 4 && q.s && st) { const r = st.find(x => x.stride === q.s), r1 = st[0]; if (r) h +=  ' ' + gpr('p-stride', 3, S.e2rec(q.s, nf(r.gbps, 0), nf(r1.gbps, 0))); }
+      if (q.ty.b === 4 && q.o && of) { const r = of.find(x => x.offset === q.o), r0 = of[0]; if (r) h +=  ' ' + gpr('p-offset', 3, (q.sec > 4 ? S.e2off : S.e2al)(q.o, nf(r.gbps, 0), nf(r0.gbps, 0))); }
       return h;
     }});
 }
@@ -389,7 +458,7 @@ function e3() {
     worked: () => {
       let h = S.e3fb(b.deg);
       const r = rec('04-banks_banks', 'stride');
-      if (b.s && r) { const x = r.find(p => p.stride === b.s); if (x) h += ` ${recTag()} ` + S.e3rec(b.s, nf(x.ms / r[0].ms, 2)); }
+      if (b.s && r) { const x = r.find(p => p.stride === b.s); if (x) h +=  ' ' + gpr('p-bank', 4, S.e3rec(b.s, nf(x.ms / r[0].ms, 2))); }
       return h;
     },
     figure: on => {
@@ -403,6 +472,15 @@ function e3() {
 function ords() {
   document.querySelectorAll('.ord').forEach(box => {
     const r = rec(box.dataset.prog, box.dataset.table); if (!r) return;
+    /* the recorded order answers a chapter's Predict: fold the panel behind a note until it is answered */
+    const pg = (box.dataset.predGate || '').split(' ').filter(Boolean), panel = box.closest('.panel') || box;
+    if (pg.length && !pg.every(id => G.answered(id))) {
+      panel.hidden = true;
+      const nt = document.createElement('p'); nt.className = 'gated';
+      nt.innerHTML = `<span>${S.gateP(box.dataset.predHref, pg, box.dataset.predCh)}</span> <button class="btn sm" type="button">${esc(S.e9open)}</button>`;
+      nt.querySelector('button').onclick = () => { panel.hidden = false; nt.remove(); G.reveal(panel); };
+      panel.before(nt);
+    }
     const n = box.dataset.ex, items = box.dataset.items.split(','), labels = box.dataset.labels.split('|'), key = box.dataset.key;
     fixedItem(n);
     const ms = items.map(it => (r.find(x => String(x[key]) === it) || {}).ms);
@@ -444,21 +522,35 @@ function ords() {
   });
 }
 
-/* the tensor-core error question: which power of ten separates the two accumulations */
-function errRight() {
-  const r = rec('07-tensor_tensor', 'gemm'); if (!r) return null;
-  const a = r.find(x => x.kernel === 'fp16_in_fp32_acc'), b = r.find(x => x.kernel === 'fp16_in_fp16_acc');
-  if (!a || !b) return null;
-  const x = b.max_rel_err / a.max_rel_err;
-  return {x, e32: a.max_rel_err, o: 'abcd'[Math.max(0, Math.min(3, Math.round(Math.log10(x))))]};
+/* ---------- 5. occupancy of a Turing SM, 256 threads per block, no shared memory ---------- */
+function o5() {
+  if (!$('o5Q')) return;
+  let q;
+  const gen = () => {
+    q = fresh1(() => {
+      const R = pick([32, 40, 64, 80, 96, 128, 168]), lw = 4, lr = Math.floor(Math.floor(65536 / (Math.ceil(R * 32 / 256) * 256)) / 8);
+      const bl = Math.min(lw, lr, 16);
+      return {R, lr, bl, occ: bl * 8 / 32 * 100, lim: lr < lw ? 'r' : lr === lw ? 'wr' : 'w'};
+    }, function o5k(x) { return x.R; });
+    $('o5Q').innerHTML = S.o5q(q.R);
+  };
+  numeric({name: 'occ', check: 'o5C', next: 'o5N', fb: 'o5F', inputs: ['o5A', 'o5B'], labels: S.o5h, gen,
+    want: () => [q.bl, q.occ], same: (i, v, w) => close(v, w, .01, .5),
+    worked: () => S.o5ok(q.R, q.lr, q.bl, nf(q.occ), S.o5lim[q.lim]) + ` ${modTag()}`});
 }
-/* the counter question: how far below the thread count did the plain counter end */
-function cntRight() {
-  const r = rec('13-races_races', 'counter'); if (!r) return null;
-  const p = r.filter(x => x.variant === 'plain'), n = p[0].threads, hi = Math.max(...p.map(x => x.result)), lo = Math.min(...p.map(x => x.result));
-  return {lo, hi, n, o: hi === n ? 'a' : hi > n * .3 ? 'b' : 'c'};
+
+/* ---------- 7. the gap of FP16 near a running sum ---------- */
+function f7() {
+  if (!$('f7Q')) return;
+  let q;
+  const gen = () => {
+    q = fresh1(() => { const S = pick([100, 300, 600, 1500, 3000, 5000]), e = Math.floor(Math.log2(S)); return {S, e, g: 2 ** (e - 10)}; }, function f7k(x) { return x.S; });
+    $('f7Q').innerHTML = S.f7q(q.S);
+  };
+  numeric({name: 'fp16-gap', check: 'f7C', next: 'f7N', fb: 'f7F', inputs: ['f7A', 'f7B'], labels: S.f7h, gen,
+    want: () => [q.g, q.g / 2], same: (i, v, w) => close(v, w, .02),
+    worked: () => S.f7ok(q.S, q.e, q.g) + ` ${modTag()}`});
 }
-const sci = v => { const [m, e] = v.toExponential(1).split('e'); return `${nf(+m, 1)}·10${String(+e).replace(/-/, '⁻').replace(/\d/g, d => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d])}`; };
 
 /* ---------- 6. tiles in shared memory ---------- */
 function t6() {
@@ -508,7 +600,7 @@ function c8() {
       const parts = q.ops.map(o => 4 * (1 + o.extra) + 4).join(' + ');
       let h = S.c8ok(q.u, q.f, parts, q.ins.join(', ')) + ` ${modTag()}`;
       const r = rec('08-fusion_fusion', 'fusion'), z = r && r[r.length - 1];
-      if (z) h += ` ${recTag()} ` + S.c8rec(nf(z.unfused_bytes / z.n), nf(z.fused_bytes / z.n));
+      if (z) h +=  ' ' + gpr('p-fuse', 8, S.c8rec(nf(z.unfused_bytes / z.n), nf(z.fused_bytes / z.n)));
       return h;
     }});
 }
@@ -553,8 +645,11 @@ function e6() {
   const ks = roofKernels(); if (!ks.length) return;
   let cur = 0, bound = null; const done = new Set();
   const F = $('e6F'), sb = showBtn($('e6C').parentElement);
-  const worked = () => { const k = ks[cur]; return S.e6fb(nf(k.I, k.I < 1 ? 3 : 1), nf(k.gf, 0), nf(k.roof, 0), nf(k.gf / k.roof * 100, 0), k.mb) + (k.naive ? S.e6naive(nf(k.gf / k.roof * 100, 0)) : '') + ` ${recTag()} ${modTag()}`; };
-  const redraw = () => drawRoof($('e6G'), ks.filter((k, i) => done.has(i)).map(k => ({...k, cur: ks.indexOf(k) === cur})));
+  const QID = {reduce: 'red8', naive: 'mm_naive', sgemm: 'tc_sgemm_fp32'};
+  /* a kernel that is also in chapter 9's quiz keeps its share of the roof (and its point) until that quiz row is answered */
+  const qGate = k => QID[k.id] && !(store('profiling.quiz') || {})[QID[k.id]];
+  const worked = () => { const k = ks[cur]; if (qGate(k)) return S.e6q(nf(k.I, k.I < 1 ? 3 : 1), k.mb) + ` ${modTag()}`; return S.e6fb(nf(k.I, k.I < 1 ? 3 : 1), nf(k.gf, 0), nf(k.roof, 0), nf(k.gf / k.roof * 100, 0), k.mb) + (k.naive ? S.e6naive(nf(k.gf / k.roof * 100, 0)) : '') + ` ${recTag()} ${modTag()}`; };
+  const redraw = () => drawRoof($('e6G'), ks.filter((k, i) => done.has(i) && !qGate(k)).map(k => ({...k, cur: ks.indexOf(k) === cur})));
   const segB = () => $('e6B').querySelectorAll('.btn').forEach(b => { b.classList.toggle('on', b.dataset.o === bound); b.setAttribute('aria-pressed', b.dataset.o === bound); });
   const show = () => {
     const k = ks[cur];
@@ -602,7 +697,7 @@ function e7() {
     worked: () => {
       let h = S.e7fb(q.s, q.p) + ` ${modTag()}`;
       const r = rec('10-async_streams', 'timeline');
-      if (r) { const end = n => Math.max(...r.filter(x => x.streams === n).map(x => x.end_ms)), e1 = end(1), e4 = end(4); if (e1 && e4) h += ` ${recTag()} ` + S.e7rec(nf(e1, 2), nf(e4, 2), nf(e1 / e4, 2)); }
+      if (r) { const end = n => Math.max(...r.filter(x => x.streams === n).map(x => x.end_ms)), e1 = end(1), e4 = end(4); if (e1 && e4) h +=  ' ' + gpr('p-async', 10, S.e7rec(nf(e1, 2), nf(e4, 2), nf(e1 / e4, 2))); }
       return h;
     },
     figure: on => { $('e7T').innerHTML = on ? timeline() : ''; }});
@@ -641,7 +736,7 @@ function e9() {
     panel.hidden = true;
     const n = document.createElement('p'); n.className = 'gated';
     n.innerHTML = `<span>${S.e9gate}</span> <button class="btn sm" type="button">${esc(S.e9open)}</button>`;
-    n.querySelector('button').onclick = () => { panel.hidden = false; n.remove(); };
+    n.querySelector('button').onclick = () => { panel.hidden = false; n.remove(); G.reveal(panel); };
     panel.before(n);
   }
   const marks = on => document.querySelectorAll('#e9L .ps').forEach((row, i) => {
@@ -649,7 +744,9 @@ function e9() {
     row.classList.toggle('bad', on && !ok); row.classList.toggle('good', on && ok);
     row.querySelector('.mk').textContent = on ? (q[i][1] === 'p' ? 'PTX' : 'SASS') : '';
   });
-  const gen = () => {
+  let seed;
+  const gen = fresh => { seed = seeded('ptx', fresh, draw); if (store('ex.ptx.shownSeed') === seed) item('ptx').shown = true; };
+  const draw = () => {
     q = shuffle([...shuffle(PTX).slice(0, 3).map(s => [s, 'p']), ...shuffle(SASS).slice(0, 3).map(s => [s, 's'])]);
     ans = q.map(() => null); freshItem('ptx');
     $('e9L').innerHTML = q.map(([s], i) => `<div class="ps" data-i="${i}"><code>${esc(s)}</code><span class="seg"><button class="btn" data-o="p" aria-pressed="false">PTX</button><button class="btn" data-o="s" aria-pressed="false">SASS</button></span><span class="mk"></span></div>`).join('');
@@ -667,12 +764,14 @@ function e9() {
     if (ok) { fb(F, true, S.e9fb + (r === 'late' ? ' ' + S.late : '')); marks(true); sb.hidden = true; }
     else { fb(F, false, S.e9h(k) + (item('ptx').shown ? '' : ' ' + S.tryShow)); marks(item('ptx').shown); sb.hidden = item('ptx').shown; }
   };
-  sb.addEventListener('click', () => { reveal('ptx'); say(F, `<b>${S.shownH}</b> ` + S.e9fb); marks(true); sb.hidden = true; land(F); });
-  $('e9C').addEventListener('click', go); $('e9N').addEventListener('click', gen);
-  gen();
+  sb.addEventListener('click', () => { reveal('ptx'); store('ex.ptx.shownSeed', seed); say(F, `<b>${S.shownH}</b> ` + S.e9fb); marks(true); sb.hidden = true; land(F); });
+  $('e9C').addEventListener('click', go); $('e9N').addEventListener('click', () => { gen(true); G.say(S.newVar + ' ' + q.map(x => x[0]).join('; ')); });
+  gen(false);
 }
 
 /* ---------- predictions scoreboard ---------- */
+/* a question cut to n characters at a word boundary, with an ellipsis */
+const cut = (t, n) => t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…';
 async function preds() {
   const el = $('pS'); if (!el) return;
   const keys = predKeys(), val = k => G.pget(k);
@@ -697,11 +796,11 @@ async function preds() {
     const mine = ps.filter(p => keys.includes(p.id));
     const rt = mine.filter(p => val(p.id) === p.right).length;
     made += mine.length; right += rt; mine.forEach(p => seen.add(p.id));
-    const list = ps.map(p => { const v = val(p.id), cls = v === null ? '' : v === p.right ? 'ok' : 'no'; return `<li class="${cls}"><a href="${c.slug}.html#${encodeURIComponent(p.id)}">${esc(p.q.trim().slice(0, 110))}</a>${v ? ` <b>${esc(v.toUpperCase())}</b>` : ''}</li>`; }).join('');
+    const list = ps.map(p => { const v = val(p.id), cls = v === null ? '' : v === p.right ? 'ok' : 'no'; return `<li class="${cls}"><a href="${c.slug}.html#${encodeURIComponent(p.id)}">${esc(cut(p.q.trim(), 110))}</a>${v ? ` <b>${esc(S.yours(v.toUpperCase(), v === p.right, p.right.toUpperCase()))}</b>` : ''}</li>`; }).join('');
     rows += `<tr><td data-l="${S.chap}"><a href="${c.slug}.html">${c.n}. ${esc(c[lang][0])}</a><ul class="pl">${list}</ul></td><td class="n" data-l="${S.made}">${mine.length} / ${ps.length}</td><td class="n" data-l="${S.right}">${rt}</td></tr>`;
   });
   const orphan = keys.filter(k => !seen.has(k));
-  el.innerHTML = `<p>${S.predSum(made, right)}</p><table class="stack"><thead><tr><th>${S.chap}</th><th class="n">${S.made}</th><th class="n">${S.right}</th></tr></thead><tbody>${rows}</tbody></table>` +
+  el.innerHTML = `<p role="status">${S.predSum(made, right)}</p><table class="stack"><thead><tr><th>${S.chap}</th><th class="n">${S.made}</th><th class="n">${S.right}</th></tr></thead><tbody>${rows}</tbody></table>` +
     (orphan.length ? `<p class="m" style="margin-top:12px">${orphan.map(k => `<code>${esc(k)}</code>`).join(' ')}: ${S.predNoPage}</p>` : '');
 }
 
@@ -716,8 +815,6 @@ async function keys() {
   };
   ordKey('kOrdRed', '05-reduction_reduce', 'steps', 'kernel');
   ordKey('kOrdTen', '07-tensor_tensor', 'gemm', 'kernel');
-  const er = errRight(); if (er && $('kErr')) $('kErr').textContent = `×${nf(er.x, 0)}`;
-  const cr = cntRight(); if (cr && $('kCnt')) $('kCnt').textContent = S.keyCnt(nf(cr.lo), nf(cr.hi), nf(cr.n));
   const tb = $('kRoof');
   if (tb) tb.innerHTML = roofKernels().map(k => `<tr><td data-l="${S.e6k}"><code>${esc(k.name)}</code></td><td class="n" data-l="${S.axI}">${nf(k.I, k.I < 1 ? 3 : 1)}</td><td data-l="${S.e6b}">${k.mb ? S.mem : S.cmp}</td><td class="n" data-l="${S.axP}">${nf(k.gf, 0)}</td><td class="n" data-l="%">${nf(k.gf / k.roof * 100, 0)}%</td></tr>`).join('');
   const p = rec('10-async_streams', 'timeline');
@@ -726,17 +823,17 @@ async function keys() {
   if (z && $('kChain')) $('kChain').textContent = `${nf(z.unfused_bytes / z.n)} / ${nf(z.fused_bytes / z.n)}`;
   if ($('kNex')) $('kNex').textContent = GROUPS.length;
   if ($('kNit')) $('kNit').textContent = EX.length;
-  /* multiple-choice letters: read from the exercises page itself (data-right, or the record for the two computed ones) */
+  /* multiple-choice letters: read from the exercises page itself (data-right) */
   const slots = [...document.querySelectorAll('[data-key-mc]')];
   if (slots.length) {
     let doc = null;
     try { const r = await fetch('exercises.html'); if (r.ok) doc = new DOMParser().parseFromString(await r.text(), 'text/html'); } catch (e) {}
     slots.forEach(el => {
       const n = el.dataset.keyMc, box = doc && doc.querySelector(`.mc[data-ex="${n}"]`);
-      const right = n === 'err' ? (er || {}).o : n === 'counter' ? (cr || {}).o : box && box.dataset.right;
+      const right = box && box.dataset.right;
       const btn = box && right && box.querySelector(`.opts .btn[data-o="${right}"]`);
       if (!btn) { el.textContent = right && !doc ? right.toUpperCase() : doc ? S.keyMiss : S.keyOff; return; }
-      const c = btn.cloneNode(true), b = c.querySelector('b'), letter = b ? b.textContent : right.toUpperCase(); if (b) b.remove();
+      const c = btn.cloneNode(true), b = c.querySelector('b'), letter = b ? b.textContent : right.toUpperCase(); if (b) b.remove(); c.querySelectorAll('.vh').forEach(x => x.remove());
       el.innerHTML = `<b>${esc(letter)}</b>, ${c.innerHTML.trim()}`;
     });
   }
@@ -746,12 +843,7 @@ async function keys() {
 }
 
 /* ---------- start ---------- */
-safe(() => {
-  const er = errRight(), box = $('mcErr');
-  if (er && box) { box.dataset.right = er.o; const s = $('errX'); if (s) s.textContent = nf(er.x, 0); const e = $('err32'); if (e) e.textContent = sci(er.e32); }
-});
-safe(() => { const cr = cntRight(), box = $('mcCnt'); if (cr && box) { box.dataset.right = cr.o; const s = $('cntX'); if (s) s.textContent = S.keyCnt(nf(cr.lo), nf(cr.hi), nf(cr.n)); } });
-[mcs, g1, e1, e2, e3, ords, t6, c8, e6, e7, e8, e9, progress].forEach(f => safe(f));
+[mcs, g1, e1, e2, e3, o5, ords, t6, f7, c8, e6, e7, e8, e9, progress].forEach(f => safe(f));
 safe(() => keys().catch(e => console.error(e))); safe(() => preds().catch(e => console.error(e)));
 const xm = $('xMsg');
 if (xm && !G.persist) say(xm, G.t('storageBlocked'));
@@ -765,7 +857,7 @@ if (fg) {
   fg.addEventListener('click', () => { row.hidden = false; no.focus(); });
   no.addEventListener('click', () => { row.hidden = true; fg.focus(); });
   yes.addEventListener('click', () => {
-    G.forget(k => k.startsWith('pred.') || k.startsWith('ex.') || k === 'profiling.quiz' || k === 'fusion.sm4');
+    G.forget(k => k.startsWith('pred.') || k.startsWith('ex.') || k.startsWith('hook.') || k === 'profiling.quiz' || k === 'fusion.sm4');
     Object.keys(ST).forEach(k => delete ST[k]);
     row.hidden = true; progress(); safe(() => preds().catch(e => console.error(e)));
     say(xm, S.forgot + (G.persist ? '' : ' ' + G.t('storageBlocked'))); fg.focus();

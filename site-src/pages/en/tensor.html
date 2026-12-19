@@ -59,7 +59,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 <div class="w g2">
 <div>
 <h2 id="acc16">Before reading on: accumulate in what?</h2>
-<p>A tensor core computes <code>D = A·B + C</code> on small tiles. On Turing, A and B are FP16, and the sum C, D can be FP32 or FP16. The recorded program multiplies two 4096 × 4096 matrices of numbers in [0, 1) both ways through cuBLAS, and measures the error of 64 sampled elements against a reference in double precision computed from the same FP16 inputs. The error therefore measures the accumulation and, for an FP16 result, its final rounding. Input rounding is excluded. The speed to expect comes from the vendor's figures. For GeForce Turing, NVIDIA's Turing architecture whitepaper lists FP16 tensor throughput with FP32 accumulation at half the rate of FP16 accumulation, about 53.8 against 107.6 TFLOP/s.</p>
+<p>A tensor core computes <code>D = A·B + C</code> on small tiles. On Turing, A and B are FP16, and the sum C, D can be FP32 or FP16. The recorded program multiplies two 4096 × 4096 matrices of numbers in [0, 1) both ways through cuBLAS, and measures the error of 64 sampled elements against a reference in double precision computed from the same FP16 inputs. The error therefore measures the accumulation and, for an FP16 result, its final rounding. Input rounding is excluded. The speed to expect comes from the vendor's figures. For GeForce Turing, NVIDIA's Turing architecture whitepaper lists FP16 tensor throughput with FP32 accumulation at half the rate of FP16 accumulation, about 53.8 against 107.6 TFLOP/s. A GeForce card under load can run above its rated clock, so a run can exceed these figures, and the companion course <a href="https://apaznikov.github.io/compiling-neural-networks/gpu.html">Compiling neural networks</a>, which timed comparable cuBLAS calls with another cuBLAS build, other inputs and in another run, records numbers that differ from this record's.</p>
 <codefile src="programs/07-tensor/tensor.cu" lang="cuda" lines="71-76"/>
 </div>
 <div class="co predict" id="p-acc" data-right="a">
@@ -81,14 +81,14 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
   <div>
     <h2 id="range">Exponent against mantissa: what to spend 16 bits on</h2>
     <p>A floating-point number is a sign, an exponent (where the point goes) and a mantissa (the significant digits). Exponent bits buy <b>range</b>; mantissa bits buy <b>precision</b>. The step between neighbouring numbers is the value times 2<sup>−mantissa bits</sup>, so the relative error of one rounding is at most half of that, whatever the magnitude, until the number leaves the range.</p>
-    <p>In <b>FP16</b> the mantissa gets 10 bits, or 11 with the implicit leading bit, which is about three decimal digits. The largest FP16 number is 65&nbsp;504, and normal numbers stop at 6·10⁻⁵. Training gradients fall out of that range in both directions, which is why training uses loss scaling. <b>BF16</b> keeps FP32's 8 exponent bits and leaves 7 for the mantissa. That gives two to three digits with FP32's range, and a BF16 number is the upper 16 bits of an FP32 one. <b>TF32</b> is FP32 with the mantissa cut to 10 bits inside the tensor core. Tensor cores for BF16 and TF32 both need Ampere or later, so this GPU has neither.</p>
+    <p>In <b>FP16</b> the mantissa gets 10 bits, or 11 with the implicit leading bit, which is about three decimal digits. The largest FP16 number is 65,504, and normal numbers stop at 6·10⁻⁵. Training gradients fall out of that range in both directions, which is why training uses loss scaling. <b>BF16</b> keeps FP32's 8 exponent bits and leaves 7 for the mantissa. That gives two to three digits with FP32's range, and a BF16 number is the upper 16 bits of an FP32 one. <b>TF32</b> is FP32 with the mantissa cut to 10 bits inside the tensor core. Tensor cores for BF16 and TF32 both need Ampere or later, so this GPU has neither.</p>
     <p>FP8 (e4m3, e5m2) arrived with Ada and Hopper, and FP4 with Blackwell. In practice both are used with scale factors: per tensor for FP8 on Hopper and Ada, per small block of numbers for FP4 on Blackwell. FP4 e2m1 has only 15 distinct values.</p>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">model</span> Step between neighbouring numbers, against the value</div>
     <div class="fig" id="uF"><svg id="uG" role="img" aria-label="Spacing of representable numbers in FP32, BF16 and FP16 against magnitude"></svg></div>
     <div class="key" id="uK"></div>
-    <p class="cap">Both axes are logarithmic. Each line is a staircase: the step doubles at every power of two. FP16 stops at 65&nbsp;504 and below 6·10⁻⁵ turns subnormal, with a fixed step. BF16 covers FP32's range with a 7-bit mantissa, three bits fewer than FP16's.</p>
+    <p class="cap">Both axes are logarithmic. Each line is a staircase: the step doubles at every power of two. FP16 stops at 65,504 and below 6·10⁻⁵ turns subnormal, with a fixed step. BF16 covers FP32's range with a 7-bit mantissa, three bits fewer than FP16's.</p>
   </div>
 </div>
 </section>
@@ -241,7 +241,7 @@ tl.store(c_ptrs, acc.to(tl.float16))           # round once, at the end
 </details>
 <div class="co think" style="max-width:80ch"><div class="h">Think it through</div>
     <p>The record's inputs are in [0, 1), so every product is positive and the sums grow. Would FP16 accumulation do better or worse on inputs in [−1, 1), and why is that not a reason to use it?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>Usually better. With mixed signs the running sum grows like √K instead of K, so it stays where the FP16 step is small, and the error drops by a large factor. But the error is relative to the result, and a sum of mixed signs can be close to zero while the terms are not. The absolute error, set by the largest partial sums, can then be large compared with the answer. The safe choice depends on the data, which the kernel cannot see. FP32 accumulation is the default because it is much safer for most data, at half the peak.</p></details>
+    <details class="reveal"><summary>One way to see it</summary><p>Usually better. With mixed signs the running sum grows like √K instead of K, so it stays where the FP16 step is small, and the error drops by a large factor. But the error is relative to the result, and a sum of mixed signs can be close to zero while the terms are not. The absolute error, set by the largest partial sums, can then be large compared with the answer. The safe choice depends on the data, which the kernel cannot see. FP32 accumulation is the default because it is much safer for most data, at half the peak on GeForce cards such as this one.</p></details>
     </div>
 </div>
 </section>

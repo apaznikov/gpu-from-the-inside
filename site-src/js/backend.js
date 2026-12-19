@@ -361,7 +361,8 @@ function drawLive() {
     $('bKV').innerHTML = [['×' + nf(tu / tf, 2), S_.bk[0]], [`${C.P.ks.length} / ${C.PU.ks.length}`, S_.bk[1]], ['—', S_.bk[2]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
     $('bT').textContent = S_.bM;
   }
-  $('bRun').disabled = !L.g || L.busy || !!C.err;
+  $('bRun').disabled = !L.g || !!C.err;
+  if (L.busy) $('bRun').setAttribute('aria-disabled', 'true'); else $('bRun').removeAttribute('aria-disabled');
 }
 function inputs(g) {
   const d = {}; let s = 7;
@@ -414,7 +415,7 @@ async function runPlan(dev, P, inp, ref) {
 }
 async function runLive() {
   if (!L.g || L.busy || C.err) return;
-  L.busy = true; $('bRun').disabled = true;
+  L.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   try {
     const dev = L.g.dev;
     $('bSt').innerHTML = S_.st[0]; $('bPr').style.width = '10%'; await new Promise(r => setTimeout(r, 30));

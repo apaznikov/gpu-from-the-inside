@@ -54,15 +54,15 @@
     <li><a href="#ex-warp" data-ex-mark="warp">2. Divergence<span class="st"></span></a></li>
     <li><a href="#ex-memory" data-ex-mark="sectors">3. Sectors<span class="st"></span></a></li>
     <li><a href="#ex-shared" data-ex-mark="bank degree">4. Banks<span class="st"></span></a></li>
-    <li><a href="#ex-reduction" data-ex-mark="fix order-red">5. Reduction<span class="st"></span></a></li>
-    <li><a href="#ex-matmul" data-ex-mark="tiles">6. Shared-memory tiles<span class="st"></span></a></li>
-    <li><a href="#ex-tensor" data-ex-mark="err order-ten">7. Tensor cores<span class="st"></span></a></li>
+    <li><a href="#ex-reduction" data-ex-mark="fix order-red occ">5. Reduction<span class="st"></span></a></li>
+    <li><a href="#ex-matmul" data-ex-mark="tiles tile-sync">6. Shared-memory tiles<span class="st"></span></a></li>
+    <li><a href="#ex-tensor" data-ex-mark="fp16-gap order-ten">7. Tensor cores<span class="st"></span></a></li>
     <li><a href="#ex-fusion" data-ex-mark="chain">8. Fusion<span class="st"></span></a></li>
     <li><a href="#ex-profiling" data-ex-mark="roofline">9. Roofline<span class="st"></span></a></li>
     <li><a href="#ex-async" data-ex-mark="pipe">10. Pipeline<span class="st"></span></a></li>
     <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Online softmax<span class="st"></span></a></li>
     <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX and SASS<span class="st"></span></a></li>
-    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">13. A race report<span class="st"></span></a></li>
+    <li><a href="#ex-races" data-ex-mark="race-line race-mem half-barrier hist-fix">13. A race report<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">The exercises need JavaScript to check answers. The answer key is on the instructors page.</p></noscript>
@@ -118,7 +118,7 @@
   <h2 id="ex-memory">3. How many sectors does a warp touch?</h2>
   <p>Global memory is read in 32-byte sectors. When the 32 threads of a warp load one element each, the memory system collects the distinct sectors their addresses fall into and moves each sector once. The fewer sectors, the better coalesced the access.</p>
   <details class="reveal"><summary>How to work it out</summary>
-  <p>The byte address of lane <i>i</i> is <code>sizeof(T) × index(i)</code>. Its sector is that address divided by 32, rounded down. Count the distinct sectors over the 32 lanes. A <code>float</code> warp reading 32 neighbours needs 4 sectors (128 bytes). With stride 8 or more, every lane needs a sector of its own. The exercise counts 32-byte sectors, the unit of L1 and L2, and chapter 3 shows that the recorded GPU's DRAM behaves as if it moved 64 bytes at a time. See <a href="memory.html">chapter 3</a>.</p></details>
+  <p>The byte address of lane <i>i</i> is <code>sizeof(T) × index(i)</code>. Its sector is that address divided by 32, rounded down. Count the distinct sectors over the 32 lanes. A <code>float</code> warp reading 32 neighbours needs 4 sectors (128 bytes). With stride 8 or more, every lane needs a sector of its own. The exercise counts 32-byte sectors, the unit of L1 and L2, and chapter 3 shows that on the recorded GPU each miss appears to fetch 64 bytes. See <a href="memory.html">chapter 3</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="q" id="e2Q"></div>
@@ -186,7 +186,22 @@ __syncwarp();</code></button>
 <div class="panel">
   <h3 style="margin-top:0">Order four reduction kernels by recorded time</h3>
   <p class="m" style="font-size:15px">Steps 1–4 of chapter 5 each sum the same 2²⁵ floats: interleaved addressing with a divergent branch, interleaved with a strided index, sequential addressing, and the first add done during the load.</p>
-  <div class="ord" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+  <div class="ord" data-pred-gate="p-step" data-pred-href="reduction.html" data-pred-ch="5" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Occupancy of a kernel</h3>
+  <p>Occupancy is the number of warps resident on an SM as a share of the most it can hold. A block stays on the SM until it finishes, so blocks fit only while every limit allows one more: the warps, the registers, the shared memory and the number of blocks.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>A block of 256 threads is 8 warps. Count the blocks each limit allows: 32 warps ÷ 8, 65,536 registers ÷ (256 × R) rounded down, and 16 blocks. The smallest count fits. Occupancy = blocks × 8 ÷ 32. See <a href="reduction.html#occupancy">chapter 5, occupancy</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="o5Q"></div>
+  <label for="o5A">Blocks that fit on one SM</label><input type="text" inputmode="numeric" id="o5A" autocomplete="off">
+  <label for="o5B">Occupancy, %</label><input type="text" inputmode="decimal" id="o5B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="o5C">Check</button><button class="btn" id="o5N">Another one</button></div>
+  <div class="fb" id="o5F" hidden role="status"></div>
 </div>
 </div>
 </div>
@@ -200,6 +215,27 @@ __syncwarp();</code></button>
   <p>Without tiles, every thread of a matrix product reads a row of A and a column of B from global memory, which makes 2 loads for each fused multiply-add (FMA). With T × T tiles, a block copies a tile of A and a tile of B into shared memory once per step of k, and every thread then uses each copied number T times.</p>
   <details class="reveal"><summary>How to work it out</summary>
   <p>Loads per FMA = 2 ÷ T; a fraction such as 1/16 is accepted. For the DRAM traffic, assume no cache helps. Every number of A and of B is then read n ÷ T times, so the traffic is 2 · n² · (n ÷ T) · 4 bytes. Give it in GB (10⁹ bytes). See <a href="matmul.html#tiles">chapter 6, shared-memory tiles</a>.</p></details>
+  <div class="co check mc" data-right="c" data-ex="tile-sync" style="margin-top:20px">
+    <h3 class="h"><span>The loop of a tiled kernel lost its barriers. Where must it call <code>__syncthreads()</code>?</span></h3>
+<pre data-lang="cuda" data-label="the loop of chapter 6's tiled kernel, barriers removed">for (int t = 0; t &lt; n; t += TS) {
+  a[threadIdx.y][threadIdx.x] = A[r * n + t + threadIdx.x];
+  b[threadIdx.y][threadIdx.x] = B[(t + threadIdx.y) * n + c];
+  /* (1) */
+  for (int k = 0; k &lt; TS; k++) acc += a[threadIdx.y][k] * b[k][threadIdx.x];
+  /* (2) */
+}</pre>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>at (1) only</button>
+      <button class="btn" data-o="b"><b>B</b>at (2) only</button>
+      <button class="btn" data-o="c"><b>C</b>at (1) and at (2)</button>
+      <button class="btn" data-o="d"><b>D</b>nowhere: each thread reads only the tile it loaded</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="a" hidden>Without (2), a fast warp starts the next <code>t</code> and overwrites <code>a</code> and <code>b</code> while a slow warp still reads the old tile.</div>
+    <div class="why" data-o="b" hidden>Without (1), a thread reads <code>a[threadIdx.y][k]</code> before the thread that loads it has written it.</div>
+    <div class="why" data-o="c" hidden>Both orders are needed: writes before reads, and reads before the next writes.</div>
+    <div class="why" data-o="d" hidden>A thread reads a whole row of <code>a</code> and a whole column of <code>b</code>, which other threads loaded.</div>
+  </div>
 </div>
 <div class="panel ex">
   <div class="q" id="t6Q"></div>
@@ -217,21 +253,20 @@ __syncwarp();</code></button>
   <div class="chs">Chapter 7</div>
   <h2 id="ex-tensor">7. Tensor cores: speed and precision</h2>
   <p>The recorded program computes the same 4096 × 4096 product four ways: FP32 on CUDA cores (cuBLAS), FP16 inputs on tensor cores with FP32 accumulation and with FP16 accumulation (cuBLAS), and a hand-written WMMA kernel in which each warp computes one 16 × 16 tile of C and reads its operands straight from global memory.</p>
-  <div class="co check mc" id="mcErr" data-right="" data-ex="err">
-    <h3 class="h"><span>How does the error of FP16 accumulation compare with FP32 accumulation, both with FP16 inputs?</span></h3>
-    <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>about the same</button>
-      <button class="btn" data-o="b"><b>B</b>about 10 times larger</button>
-      <button class="btn" data-o="c"><b>C</b>about 100 times larger</button>
-      <button class="btn" data-o="d"><b>D</b>about 1000 times larger</button>
-    </div>
-    <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> The largest relative error with FP16 accumulation is <b id="errX"></b> times that with FP32 accumulation. FP16 keeps 11 significant bits, so once a running sum of 4096 products grows, each new product is rounded to the spacing of a large number. FP32 accumulation keeps 24 bits. The error that remains (<span id="err32"></span> here) comes from how the tensor core adds, not from the inputs, which the reference already rounds to FP16. See <a href="tensor.html">chapter 7</a>.</div>
+  <div class="panel ex" style="margin-top:20px">
+    <h3 style="margin-top:0">How coarse is an FP16 sum?</h3>
+    <div class="q" id="f7Q"></div>
+    <label for="f7A">Gap between neighbouring FP16 numbers near S</label><input type="text" inputmode="decimal" id="f7A" autocomplete="off">
+    <label for="f7B">A product below this size is lost entirely</label><input type="text" inputmode="decimal" id="f7B" autocomplete="off">
+    <div class="row"><button class="btn pri" id="f7C">Check</button><button class="btn" id="f7N">Another one</button></div>
+    <div class="fb" id="f7F" hidden role="status"></div>
   </div>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>FP16 keeps 11 significant bits, so the numbers from 2<sup>e</sup> up to 2<sup>e+1</sup> lie 2<sup>e</sup> ÷ 2<sup>10</sup> apart. Find the largest power of two not above S. The sum is rounded to the nearest FP16 number, so a product smaller than half the gap leaves it unchanged. A fraction such as 1/16 is accepted. See <a href="tensor.html#accumulation">chapter 7, accumulation</a>.</p></details>
 </div>
 <div class="panel">
   <h3 style="margin-top:0">Order the four by recorded time</h3>
-  <div class="ord" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
+  <div class="ord" data-pred-gate="p-acc p-wmma" data-pred-href="tensor.html" data-pred-ch="7" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
 </div>
 </div>
 </section>
@@ -263,7 +298,7 @@ __syncwarp();</code></button>
   <p>The roofline gives the highest speed a kernel can reach, the lower of the compute peak and memory bandwidth × arithmetic intensity, where intensity is floating-point operations per byte moved to and from DRAM. For an RTX 2080 Ti the datasheet gives about 13.4 TFLOP/s in FP32 and 616 GB/s, so the ridge lies near 22 FLOP/byte.</p>
   <p>For each kernel the page gives the operation count and the minimum byte count derived from its code, and the recorded time. Compute the intensity, decide which roof is above the point, and the chart places the kernel.</p>
   <details class="reveal"><summary>How to work it out</summary>
-  <p>Intensity = FLOP ÷ bytes. Left of the ridge the bandwidth roof is the lower one, and the kernel is memory-bound. Right of it, the compute roof is the lower one. Achieved GFLOP/s = FLOP ÷ time. Compare it with the roof at that intensity. The recording host could not read GPU performance counters, so these byte counts come from the code, not from a profiler. See <a href="profiling.html">chapter 9</a>.</p></details>
+  <p>Intensity = FLOP ÷ bytes. Left of the ridge the bandwidth roof is the lower one, and memory caps the kernel. Right of it, the compute roof is the lower one. Achieved GFLOP/s = FLOP ÷ time. Compare it with the roof at that intensity. The recording host could not read GPU performance counters, so these byte counts come from the code, not from a profiler. See <a href="profiling.html">chapter 9</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="lbl">Kernel</div>
@@ -312,12 +347,14 @@ m = m_new</pre>
   <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
     <h3 class="h"><span>Why multiply the old sum by exp(m − m_new)?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>to keep the sum below 1</button>
+      <button class="btn" data-o="a"><b>A</b>to stop exp from overflowing when x is large</button>
       <button class="btn" data-o="b"><b>B</b>its terms were taken relative to the old maximum and must be moved to the new one</button>
       <button class="btn" data-o="c"><b>C</b>to round the sum to FP16</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new). One multiplication rescales every term at once, and that lets the row be processed tile by tile.</div>
+    <div class="why" data-o="a" hidden>Subtracting the maximum inside exp(x − m_new) is what keeps exp from overflowing. The factor exp(m − m_new) is never above 1 and has another job.</div>
+    <div class="why" data-o="b" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new). One multiplication rescales every term at once, and that lets the row be processed tile by tile.</div>
+    <div class="why" data-o="c" hidden>Nothing in the update rounds to FP16. The sum stays in the precision it is kept in.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -341,10 +378,13 @@ m = m_new</pre>
       <button class="btn" data-o="a"><b>A</b><code>FFMA</code></button>
       <button class="btn" data-o="b"><b>B</b><code>IMAD</code></button>
       <button class="btn" data-o="c"><b>C</b><code>FMNMX</code></button>
-      <button class="btn" data-o="d"><b>D</b><code>LDG.E.SYS</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>FMUL</code> followed by <code>FADD</code></button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code> is a fused multiply-add in FP32. Its third operand, <code>c[0x0][0x164]</code>, reads <code>a</code> straight from the constant bank where kernel parameters live, so <code>a</code> is not loaded into a register at all. <code>IMAD</code> is the integer multiply-add that computes the index, and <code>FMNMX</code> is the <code>max</code> of relu.</div>
+    <div class="why" data-o="a" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code> is a fused multiply-add in FP32. Its third operand, <code>c[0x0][0x164]</code>, reads <code>a</code> straight from the constant bank where kernel parameters live, so <code>a</code> is not loaded into a register at all.</div>
+    <div class="why" data-o="b" hidden><code>IMAD</code> is the integer multiply-add. In this kernel it computes the index.</div>
+    <div class="why" data-o="c" hidden><code>FMNMX</code> is a floating-point minimum or maximum. In this kernel it is the <code>max</code> of relu.</div>
+    <div class="why" data-o="d" hidden><code>fma.rn</code> rounds once, after the multiply and the add. A multiply followed by an add rounds twice and can give a different result, so the compiler keeps the single <code>FFMA</code>.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -376,7 +416,10 @@ m = m_new</pre>
       <button class="btn" data-o="c"><b>C</b>line 11, the barrier</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>The report names the write at <code>races.cu:10</code> and the read at <code>races.cu:12</code>. The offsets <code>+0xa0</code> and <code>+0xc0</code> are those of the two instructions in the kernel's SASS.</div>
+    <div class="why" data-o="a" hidden>The report names the write at <code>races.cu:10</code> and the read at <code>races.cu:12</code>.</div>
+    <div class="why" data-o="b" hidden>Line 12 is the read of the pair. It reads <code>s[255 − t]</code>, which another thread writes on line 10.</div>
+    <div class="why" data-o="c" hidden>The barrier neither reads nor writes <code>s</code>. The report comes from the run with <code>barrier = false</code>, which skips it.</div>
+    <div class="why" data-o="*" hidden>racecheck names the pair by source line only when the program is built with <code>-lineinfo</code>, as the course's programs are. The offsets <code>+0xa0</code> and <code>+0xc0</code> point into the SASS.</div>
   </div>
   <div class="co check mc" data-right="c" data-ex="race-mem">
     <h3 class="h"><span>In which memory is the race?</span></h3>
@@ -386,28 +429,35 @@ m = m_new</pre>
       <button class="btn" data-o="c"><b>C</b>shared memory: <code>s</code> is written by one thread and read by another</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>Thread <code>t</code> reads <code>s[255 − t]</code>, which thread <code>255 − t</code> writes, in another warp. racecheck tracks shared memory only. In global memory each thread writes its own element of <code>d</code>, so there is no conflict there.</div>
+    <div class="why" data-o="a" hidden>In global memory each thread writes its own element of <code>d</code>, so there is no conflict there. racecheck tracks shared memory only.</div>
+    <div class="why" data-o="b" hidden>Registers are private to a thread, so no other thread can race on them.</div>
+    <div class="why" data-o="c" hidden>Thread <code>t</code> reads <code>s[255 − t]</code>, which thread <code>255 − t</code> writes, in another warp. racecheck tracks shared memory only.</div>
   </div>
-  <div class="co check mc" data-right="c" data-ex="race-fix">
-    <h3 class="h"><span>What removes the race?</span></h3>
+  <div class="co check mc" data-right="b" data-ex="half-barrier">
+    <h3 class="h"><span>Line 11 removes the race when <code>barrier</code> is true. Would <code>if (t &lt; 128) __syncthreads();</code> in its place also remove it?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>declare <code>s</code> as <code>volatile</code></button>
-      <button class="btn" data-o="b"><b>B</b><code>__syncwarp()</code> between lines 10 and 12</button>
-      <button class="btn" data-o="c"><b>C</b><code>__syncthreads()</code> between lines 10 and 12, reached by every thread</button>
-      <button class="btn" data-o="d"><b>D</b>an <code>atomicExch</code> on line 12</button>
+      <button class="btn" data-o="a"><b>A</b>yes: half the block waits, and the reverse only swaps the halves</button>
+      <button class="btn" data-o="b"><b>B</b>no: threads with <code>t ≥ 128</code> never reach the barrier, which is undefined, and they can read <code>s[255 − t]</code> before the threads below 128 have written it</button>
+      <button class="btn" data-o="c"><b>C</b>yes: <code>__syncthreads()</code> orders all of shared memory, whoever calls it</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>The read must happen after a write by another warp of the block, which only a block-wide barrier guarantees. <code>volatile</code> stops caching in registers but orders nothing between warps. <code>__syncwarp()</code> covers one warp. An atomic makes the single access indivisible but does not order it after the write. Line 11 does what C describes when the kernel is called with <code>barrier = true</code>.</div>
+    <div class="why" data-o="a" hidden>Every thread, in either half, reads an element written by a thread of the other half, so both halves need the order.</div>
+    <div class="why" data-o="b" hidden>A barrier must be reached by every thread of the block. A conditional one leaves the threads from 128 up unordered, and the program is undefined.</div>
+    <div class="why" data-o="c" hidden>A barrier orders only the threads that arrive at it, and it requires all threads of the block to arrive.</div>
   </div>
-  <div class="co check mc" id="mcCnt" data-right="" data-ex="counter">
-    <h3 class="h"><span>Each of 1,048,576 threads runs <code>*c += 1</code> on one counter. Where did the recorded runs end?</span></h3>
+  <div class="co check mc" data-right="b" data-ex="hist-fix">
+    <h3 class="h"><span>Every thread of a grid runs <code>hist[data[i]]++;</code> on a global array of 256 counters, and the counts come out too low. What makes them right?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>exactly at the number of threads</button>
-      <button class="btn" data-o="b"><b>B</b>between a third of it and all of it</button>
-      <button class="btn" data-o="c"><b>C</b>below a third of it</button>
+      <button class="btn" data-o="a"><b>A</b><code>__syncthreads();</code> after the increment</button>
+      <button class="btn" data-o="b"><b>B</b><code>atomicAdd(&amp;hist[data[i]], 1);</code></button>
+      <button class="btn" data-o="c"><b>C</b>declare <code>hist</code> as <code>volatile</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>__syncwarp();</code> before the increment</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><span class="tag rec">recorded</span> Without atomics the counter ended <span id="cntX"></span>: threads read the same old value at once and write back the same new one. <code>atomicAdd</code> reached the full count in every run.</div>
+    <div class="why" data-o="a" hidden>A barrier orders the threads of one block. Two threads can still both read the old count before either writes, and blocks never wait for each other.</div>
+    <div class="why" data-o="b" hidden>The atomic makes the read, the add and the write one indivisible step. The order of the increments does not matter for a count.</div>
+    <div class="why" data-o="c" hidden><code>volatile</code> makes every access go to memory. It does not make the read, add and write indivisible.</div>
+    <div class="why" data-o="d" hidden>It orders the lanes of one warp only, and the increment is still a separate read and write, so lanes and warps that hit the same bin still collide.</div>
   </div>
 </div>
 </div>
@@ -418,6 +468,6 @@ m = m_new</pre>
 <div class="w">
   <h2 id="predictions">Your predictions</h2>
   <p>Every chapter asks you to predict a result before it shows the measurement. The answers you gave are kept in this browser. Below they are listed by chapter and checked against the answer each chapter gives. Follow a link to see the question again.</p>
-  <div id="pS" role="status"></div>
+  <div id="pS"></div>
 </div>
 </section>

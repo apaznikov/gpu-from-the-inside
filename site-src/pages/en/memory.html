@@ -30,11 +30,11 @@
 <h1>How a warp reads memory: 32 requests, one delivery</h1>
 <p class="lead">When a warp executes a load, its 32 threads hold 32 addresses. The memory system does not move 4 bytes at a time. Its caches work in units of 32 bytes, called <b>sectors</b>, and the hardware gathers the warp's addresses and decides how many sectors to fetch. If the addresses are close, four will do. If they are scattered, it takes thirty-two, and most of what arrives is thrown away. Joining the requests is called <b>coalescing</b>.</p>
 <div class="panel chip" style="margin-top:24px">
-  <div id="hP"></div>
+  <div id="hP" role="group" aria-label="Access pattern"></div>
   <div class="mg">
     <div>
       <div class="code1" id="hC"></div>
-      <div id="hSw" class="row" style="margin-bottom:8px" hidden><span class="lbl" style="margin:0">Stride s</span><div id="hSs"></div></div>
+      <div id="hSw" class="row" style="margin-bottom:8px" hidden><span class="lbl" style="margin:0" id="hSsl">Stride s</span><div id="hSs" role="group" aria-labelledby="hSsl"></div></div>
       <div class="lbl">Top: the 32 threads of a warp. Bottom: the memory sectors they touch, 32 bytes (8 floats) each</div>
       <div class="fig" id="hF"><svg id="hS" role="img" aria-label="Which memory sectors the warp reads"></svg></div>
       <div class="key"><span><i style="background:var(--cu)"></i>bytes the program asked for</span><span><i style="background:color-mix(in srgb,var(--te) 22%,var(--s2));outline:1px solid var(--te)"></i>fetched but unused</span></div>
@@ -62,6 +62,7 @@
 <div class="co predict" id="p-offset" data-right="c">
   <div class="h">Predict</div>
   <p>Neighbouring warps run at nearly the same time. Against <code>o = 0</code>, where every warp reads four aligned sectors, the copy with <code>o = 1</code> is:</p>
+  <details class="reveal"><summary>Hint</summary><p>One warp's fifth sector is the next warp's first.</p></details>
   <div class="opts">
     <button class="btn" data-o="a"><b>A</b>about 10% slower: a fifth sector for every four, on the read side</button>
     <button class="btn" data-o="b"><b>B</b>about twice as slow: every warp's request now splits in two</button>
@@ -77,18 +78,18 @@
 <div class="w g2">
   <div>
     <h2 id="chunks">Why memory moves whole sectors</h2>
-    <p>A memory chip on a GPU (GDDR or HBM) is organised as a huge table. Opening a row takes time, so once a row is open the chip delivers a burst of neighbouring bytes. Memory therefore always delivers a run of neighbouring bytes, even if only one was asked for.</p>
-    <p>On NVIDIA GPUs the caches handle data in 32-byte <b>sectors</b>. Four sectors make a 128-byte <b>cache line</b>, and the caches fill lines sector by sector. 128 bytes is what a warp needs when its 32 threads read 32 consecutive floats, and the architecture is shaped around that case. Device memory may move more than one sector per access.</p>
+    <p>A memory chip on a GPU (GDDR or HBM) is organised as a huge table. Opening a row of the chip takes time, so once a row is open the chip delivers a burst of neighbouring bytes. Memory therefore always delivers a run of neighbouring bytes, even if only one was asked for.</p>
+    <p>On NVIDIA GPUs the caches handle data in 32-byte <b>sectors</b>. Four sectors make a 128-byte <b>cache line</b>, and the caches fill lines sector by sector. 128 bytes is what a warp needs when its 32 threads read 32 consecutive floats, and the architecture is shaped around that case.</p>
     <p>Neighbouring threads of a warp should therefore read <b>neighbouring addresses</b>. Then 32 requests become 4 sectors, and every byte fetched is used. Threads may read neighbouring addresses in any permutation as long as they land in the same sectors.</p>
     <div class="co predict" id="p-stride" data-right="b">
       <div class="h">Predict</div>
-      <p>Thread <code>i</code> copies element <code>i·s</code>. The analyser above counts 32-byte sectors, so it predicts no further loss after stride 8, where every thread has a sector to itself. In the record, as the stride grows from 1 to 32:</p>
+      <p>Thread <code>i</code> copies element <code>i·s</code>. How does the time change as the stride grows from 1 to 32?</p>
       <div class="opts">
-        <button class="btn" data-o="a"><b>A</b>the copy stops slowing down at stride 8, as the model says</button>
+        <button class="btn" data-o="a"><b>A</b>the copy stops slowing down at stride 8, where every thread has a sector to itself</button>
         <button class="btn" data-o="b"><b>B</b>it keeps slowing down to a later stride, then stays flat</button>
         <button class="btn" data-o="c"><b>C</b>it keeps slowing down all the way to 32</button>
       </div>
-      <div class="ans" hidden><p><b class="verdict"></b> In the record the time keeps growing until stride <span id="pSs">—</span> and then stays flat. A model with 64-byte DRAM accesses fits the recorded times, so device memory appears to deliver two sectors per access, although the caches handle 32-byte sectors. The recorded section below compares both models. <span class="tag rec">recorded</span></p>
+      <div class="ans" hidden><p><b class="verdict"></b> In the record the time keeps growing until stride <span id="pSs">—</span> and then stays flat. Counting 32-byte sectors predicts no further loss after stride 8, but a miss may fetch more than one sector. A model with 64-byte fetches fits the recorded times, so each miss appears to fetch 64 bytes (two sectors) from device memory, although the caches track 32-byte sectors. The record cannot tell whether L2 or DRAM sets that size. The recorded section below compares both models. <span class="tag rec">recorded</span></p>
       <div class="kv" id="pSA"></div></div>
     </div>
   </div>
@@ -96,7 +97,7 @@
     <div><b>4 B</b><span>one float: what one thread asks for</span></div>
     <div><b>32 B</b><span>a sector: the least the memory system fetches into the caches</span></div>
     <div><b>128 B</b><span>a cache line, the size of a warp's request for 32 consecutive floats</span></div>
-    <div><b>≈ 2 KB</b><span>a row inside a memory chip; once it is open, neighbouring bytes come out in a burst</span></div>
+    <div><b>≈ 2 KiB</b><span>a row inside a memory chip; once it is open, neighbouring bytes come out in a burst</span></div>
     <p class="cap">Sizes for NVIDIA, from vendor documentation, with a row size typical of GDDR chips. AMD and Apple have similar numbers and the same principle.</p>
   </div>
 </div>
@@ -136,7 +137,7 @@ P p[N];
   <div>
     <h2 id="recorded">Recorded: stride and offset on an RTX 2080 Ti</h2>
     <p>The program copies 16 million floats twice over. In the first table thread <code>i</code> reads element <code>i·s</code>, wrapping around the array, for strides 1 to 32. In the second it reads <code>i + o</code> for offsets 0 to 32. The useful data is the same every time, 4 bytes read and 4 written per thread, so bandwidth counts 8 bytes per thread. It measures what the program needed, and the hardware may have moved more.</p>
-    <p>Two models predict the stride table. Both count the bytes a warp's read touches, plus the 128 bytes it writes. One assumes device memory moves 32-byte sectors, the other 64-byte accesses (two sectors). Switch the chart to the offset table to see the answer to the alignment prediction.</p>
+    <p>Two models predict the stride table. Both count the bytes a warp's read touches, plus the 128 bytes it writes. One assumes each miss fetches a 32-byte sector, the other 64 bytes (two sectors). Switch the chart to the offset table to see the answer to the alignment prediction.</p>
     <codefile src="programs/03-coalescing/stride.cu" lang="cuda" lines="5-34"/>
     <runlog src="runs/latest/03-coalescing_stride.tsv"/>
   </div>
@@ -146,7 +147,7 @@ P p[N];
     <div class="fig" id="rF"><svg id="rC" role="img" aria-label="Copy bandwidth against the stride or the offset"></svg></div>
     <div class="key" id="rKey"></div>
     <p class="cap" id="rT"></p>
-    <p class="cap">The record has no hardware counters, because they cannot be read on the host that ran it, so the access size of device memory is inferred from the measured times. Two outside facts fit this, though neither measures device memory directly. A microbenchmark study of a Turing GPU (Dissecting the NVIDIA Turing T4 GPU via Microbenchmarking, arXiv:1903.07486, 2019, table 3.1) measured 64-byte lines in its L2 cache, and CUDA lets a program set how many bytes L2 fetches at once (<code>cudaLimitMaxL2FetchGranularity</code>).</p>
+    <p class="cap">The record has no hardware counters, because they cannot be read on the host that ran it, so the fetch size is inferred from the measured times. Two outside facts fit this, though neither measures device memory directly. A microbenchmark study of a Turing GPU (Dissecting the NVIDIA Turing T4 GPU via Microbenchmarking, arXiv:1903.07486, 2019, table 3.1) measured 64-byte lines in its L2 cache, and CUDA lets a program set how many bytes L2 fetches at once (<code>cudaLimitMaxL2FetchGranularity</code>).</p>
   </div>
 </div>
 </section>
@@ -189,7 +190,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     <p>In CUDA, coalescing is the programmer's job, because the programmer decides which index is computed from <code>threadIdx.x</code>. In Triton the programmer writes operations on a whole block, and the compiler chooses how the block is laid out over threads. A dedicated pass, called <code>Coalesce</code>, looks at which dimension of a tensor is contiguous in memory and gives it to neighbouring threads.</p>
     <div class="co think"><div class="h">Think it through</div>
     <p>A kernel reads a 4096 × 4096 row-major matrix by columns: thread <code>t</code> of a warp reads <code>m[t][c]</code>. Name two different ways to make the reads coalesced.</p>
-    <details class="reveal"><summary>One way to see it</summary><p>First, swap the roles: let neighbouring threads take neighbouring columns <code>c</code> and loop over rows, as in the matrix section. Second, if the algorithm needs columns, stage a tile through shared memory. The warp reads rows of the tile into shared memory with coalesced loads and then reads columns from there, where the cost is counted in bank conflicts instead of sectors. Chapter 4 does this and shows the padding that removes the conflicts.</p></details>
+    <details class="reveal"><summary>One way to see it</summary><p>First, swap the roles: let neighbouring threads take neighbouring columns <code>c</code> and loop over rows, as in the matrix section. Second, transpose the matrix beforehand, or, if the algorithm needs columns, stage a tile through shared memory. The warp reads rows of the tile into shared memory with coalesced loads and then reads columns from there, where the cost is counted in bank conflicts instead of sectors. Chapter 4 does this and shows the padding that removes the conflicts.</p></details>
     </div>
   </div>
   <div>

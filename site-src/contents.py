@@ -3,6 +3,8 @@
 Basis (stated on the front page): the English prose of the page at 200 words a minute, plus 1.5 minutes for each
 Predict, 3 for each Think it through, 2 for each interactive panel and 0.5 for each listing or recorded log; rounded up to 5.
 Folded text (<details>) and code are not counted as reading. The Russian pages show the English figure.
+When the site has exercises.html, the table gets one more row: its graded items (data-ex-mark lists, else h2 ids
+starting with "ex-") at EX_MIN minutes each.
 build.py calls apply() on the temporary output folder after both languages are built and before the gates.
 """
 import html
@@ -11,8 +13,20 @@ import math
 import re
 
 SKIP = re.compile(r"<(pre|code|script|style|svg|nav|footer|details|button|select|textarea)\b.*?</\1>", re.S | re.I)
-LABEL = {"en": ("About {0} min", "Chapter", "What it covers", "Minutes", "Total", "{0} h {1} min"),
-         "ru": ("Около {0} мин", "Глава", "О чём", "Минут", "Всего", "{0} ч {1} мин")}
+LABEL = {"en": ("About {0} min", "Chapter", "What it covers", "Minutes", "Total", "{0} h {1} min", "Exercises: {1} items, about {0} min each", "{0} min"),
+         "ru": ("Около {0} мин", "Глава", "О чём", "Минут", "Всего", "{0} ч {1} мин", "Упражнения: заданий {1}, около {0} мин на каждое", "{0} мин")}
+EX_MIN = 5  # minutes per exercise, as the front page states
+
+
+def exercises(out):
+    """Number of graded items on exercises.html: the item names in its data-ex-mark lists when the page has them,
+    otherwise its h2 headings whose id starts with "ex-"; 0 when there is no such page."""
+    p = out / "exercises.html"
+    if not p.exists():
+        return 0
+    s = p.read_text()
+    marks = re.findall(r'data-ex-mark="([^"]*)"', s)
+    return sum(len(m.split()) for m in marks) if marks else len(re.findall(r'<h2[^>]*\bid="ex-', s))
 
 
 def minutes(page):
@@ -29,6 +43,7 @@ def minutes(page):
 def apply(out, chapters):
     """Write 'About N min' at the start of each chapter's 'On this page' strip (both languages) and the contents table into the index pages."""
     mins = {}
+    nex = exercises(out)
     for c in chapters:
         p = out / f'{c["slug"]}.html'
         if p.exists():
@@ -55,8 +70,11 @@ def apply(out, chapters):
                 for c in chapters)
             total = sum(mins.values())
             tot = lab[5].format(total // 60, total % 60)
+            em = nex * EX_MIN
+            exr = (f'<tr><td></td><td><a href="exercises.html">{lab[6].format(EX_MIN, nex)}</a></td>'
+                   f'<td>{lab[5].format(em // 60, em % 60) if em >= 60 else lab[7].format(em)}</td></tr>' if nex else "")
             table = (f'<table class="contents"><thead><tr><th>{lab[1]}</th><th>{lab[2]}</th><th>{lab[3]}</th></tr></thead>'
-                     f'<tbody>{rows}</tbody><tfoot><tr><td></td><td>{lab[4]}</td><td>{tot}</td></tr></tfoot></table>')
+                     f'<tbody>{rows}</tbody><tfoot><tr><td></td><td>{lab[4]}</td><td>{tot}</td></tr>{exr}</tfoot></table>')
             idx.write_text(idx.read_text().replace("<!--contents-->", table))
         if idx.exists() and "<!--minutes-->" in idx.read_text():  # a page script that lists the chapters itself
             idx.write_text(idx.read_text().replace("<!--minutes-->", "<script>window.MINS=" + json.dumps(mins) + "</script>"))

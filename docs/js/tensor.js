@@ -20,7 +20,7 @@ const S_ = RU ? {
   thr: 'поток', grp: 'группа', inG: 'номер в группе',
   names: {sgemm_fp32: 'SGEMM FP32, CUDA-ядра', fp16_in_fp32_acc: 'FP16, накопление в FP32', fp16_in_fp16_acc: 'FP16, накопление в FP16', wmma_simple: 'простое WMMA'},
   rL: 'ТФЛОП/с, n = 4096', eL: 'Наибольшая относительная ошибка, 64 элемента, логарифмическая шкала',
-  rT: (a, b, c, pk, link) => `От паспортного пика (около ${pk} ТФЛОП/с): SGEMM — ${a}, FP16 с накоплением в FP32 — ${b}, с накоплением в FP16 — ${c}. Результат выше 100% означает, что карта работала выше паспортной частоты Boost (см. ${link}).`, ch9: 'главу 9',
+  rT: (a, b, c, pk, link) => `От паспортного пика (около ${pk} ТФЛОП/с): SGEMM — ${a}, FP16 с накоплением в FP32 — ${b}, с накоплением в FP16 — ${c}. Результат выше 100% означает, что карта должна была работать выше паспортной частоты Boost, ведь число операций фиксировано. Частоту под нагрузкой запись не сохраняет (см. ${link}).`, ch9: 'главу 9',
   rKV: ['накопление в FP16 быстрее, чем в FP32', 'ошибка с накоплением в FP16 больше', 'тензорные ядра (накопление в FP32) быстрее SGEMM', 'простое WMMA медленнее SGEMM'],
   eT: (x) => `У обоих путей с накоплением в FP32 на тензорных ядрах (cuBLAS и WMMA) ошибка одна и та же и в ${x} раз больше, чем у SGEMM. Статья «Numerical behavior of NVIDIA tensor cores» (PeerJ Computer Science, 2021), где измерены V100, T4 (видеокарта Turing) и A100, сообщает, что внутренние сложения отбрасывают младшие биты вместо округления к ближайшему и не хранят защитных битов. Такое поведение объяснило бы разницу, но этот прогон его не проверяет. Опорное значение для SGEMM посчитано из входов FP32, а для остальных — из входов, уже округлённых до FP16, поэтому ошибка округления входов здесь не учтена.`,
   pS1: (s, e) => `В записи накопление в FP16 быстрее в ${s} раза, а ошибка больше в ${e} ${G.pl(+String(e).replace(/\s/g, '').replace(',', '.'), 'раз', 'раза', 'раз')}.`,
@@ -44,7 +44,7 @@ const S_ = RU ? {
   thr: 'thread', grp: 'group', inG: 'index in group',
   names: {sgemm_fp32: 'SGEMM FP32, CUDA cores', fp16_in_fp32_acc: 'FP16, FP32 accumulation', fp16_in_fp16_acc: 'FP16, FP16 accumulation', wmma_simple: 'naive WMMA'},
   rL: 'TFLOP/s, n = 4096', eL: 'Largest relative error, 64 elements, log scale',
-  rT: (a, b, c, pk, link) => `Of the documented peak (about ${pk} TFLOP/s): SGEMM ${a}, FP16 with FP32 accumulation ${b}, with FP16 accumulation ${c}. A record above 100% means the card ran above the rated boost clock (see ${link}).`, ch9: 'chapter 9',
+  rT: (a, b, c, pk, link) => `Of the documented peak (about ${pk} TFLOP/s): SGEMM ${a}, FP16 with FP32 accumulation ${b}, with FP16 accumulation ${c}. A record above 100% means the card must have run above the rated boost clock, since the FLOP count is fixed. The record does not log the clock under load (see ${link}).`, ch9: 'chapter 9',
   rKV: ['FP16 accumulation faster than FP32', 'larger error with FP16 accumulation', 'tensor cores (FP32 accumulation) over SGEMM', 'naive WMMA slower than SGEMM'],
   eT: x => `Both FP32-accumulation paths on the tensor cores (cuBLAS and WMMA) show the same error, ${x} times that of SGEMM. The paper "Numerical behavior of NVIDIA tensor cores" (PeerJ Computer Science, 2021), which measured V100, T4 (a Turing GPU) and A100, reports that the internal additions truncate instead of rounding to nearest and keep no guard bits, so low bits are dropped. That would explain the gap, but this run does not test it. The reference for SGEMM is computed from the FP32 inputs, and the reference for the others from inputs already rounded to FP16, so input rounding is not part of these errors.`,
   pS1: (s, e) => `In the record FP16 accumulation is ${s} times faster, and its error is ${e} times larger.`,
@@ -287,7 +287,7 @@ async function initLive() {
 }
 async function runLive() {
   if (!LB.g || LB.busy) return;
-  LB.busy = true; $('bRun').disabled = true; $('bSt').innerHTML = S_.measuring;
+  LB.busy = true; $('bRun').setAttribute('aria-disabled', 'true'); $('bSt').innerHTML = S_.measuring;
   const {dev} = LB.g;
   const mk = src => { const b = dev.createBuffer({size: src.byteLength, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true}); new Float32Array(b.getMappedRange()).set(src); b.unmap(); return b; };
   const a = mk(LD.a), b = mk(LD.b);
@@ -306,7 +306,7 @@ async function runLive() {
     $('bSt').innerHTML = S_.done(esc(LB.g.short));
     drawLive();
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
-  [a, b, out, rd].forEach(x => x.destroy()); LB.busy = false; $('bRun').disabled = !LB.g;
+  [a, b, out, rd].forEach(x => x.destroy()); LB.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !LB.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runLive);

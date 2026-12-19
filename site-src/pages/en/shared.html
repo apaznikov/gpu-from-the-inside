@@ -35,7 +35,7 @@
 <div class="w">
 <div class="eyebrow">Chapter 4</div>
 <h1>Shared memory and banks: one word per bank per cycle</h1>
-<p class="lead">Shared memory is a fast memory that belongs to one block and sits on the SM. It answers in tens of cycles, where device memory takes hundreds. It is divided into 32 <b>banks</b>, which can serve 32 requests in the same cycle as long as each request goes to a different bank. The 4-byte word at address <code>a</code> lives in bank <code>(a / 4) mod 32</code>, and each bank hands out one word per cycle. When two threads of a warp need different words from the same bank, their requests queue. This is called a <b>bank conflict</b>. In the simulator below, a warp makes one request. Pick an access pattern and see where the 32 requests land.</p>
+<p class="lead">Shared memory is a fast memory that belongs to one block and sits on the SM. It answers in tens of cycles, where device memory takes hundreds. It is divided into 32 <b>banks</b>, each of which serves one 4-byte word per cycle. The word at address <code>a</code> lives in bank <code>(a / 4) mod 32</code>. When two threads of a warp need different words from the same bank, their requests queue. This is called a <b>bank conflict</b>. In the simulator below, a warp makes one request. Pick an access pattern and see where the 32 requests land.</p>
 <div class="panel chip" style="margin-top:24px">
   <div id="hP" style="margin-bottom:12px"></div>
   <div id="hSw" hidden style="max-width:520px;margin-bottom:12px"><label class="lbl" for="hS" style="display:flex;justify-content:space-between"><span>Stride, in 4-byte words</span><b id="hSv" class="num" style="color:var(--ink)"></b></label><input type="range" id="hS" min="1" max="33" step="1" value="2"></div>
@@ -91,7 +91,7 @@
       <li>Lanes that read the same word do not conflict. The bank sends the word to all of them at once. This is a <b>broadcast</b> when all lanes read one word and a <b>multicast</b> when groups of lanes do.</li>
       <li>Wider types change the picture. An 8-byte <code>double</code> covers two banks, and the hardware serves a warp's request in parts. Within each part the rule still holds: count distinct words per bank.</li>
     </ul>
-    <p>32 banks of 4 bytes is the layout NVIDIA documents for its GPUs, including the recorded one. Other vendors differ in detail, which the live section at the end lets you probe.</p>
+    <p>32 banks of 4 bytes is the layout NVIDIA documents for its GPUs, including the recorded one. On Turing the SM's path to shared memory moves about 64 bytes per clock (chapter 6), so even a conflict-free request of a warp takes two cycles. Other vendors differ in detail, which the live section at the end lets you probe.</p>
   </div>
   <div class="panel">
     <div class="lbl"><span class="tag mod">model</span> Passes per warp request for <code>s[lane * stride]</code>, stride 1 to 33</div>
@@ -157,6 +157,8 @@ out[...] = t[tx][ty];  // a column out</pre>
     <p>The stride kernel from the prediction ran 1024 blocks of 256 threads, 4096 reads per thread. It then ran three transposes of a 4096 × 4096 float matrix, with 32 × 8 blocks that each move a 32 × 32 tile:</p>
     <codefile src="programs/04-banks/banks.cu" lang="cuda" lines="16-29"/>
     <runlog src="runs/latest/04-banks_banks.tsv"/>
+    <h3>When it does not pay</h3>
+    <p>Shared memory helps when the threads of a block reuse each other's data, as in the tiled matrix product of chapter 6, or when it turns a column access into row accesses, as in the transpose above. It does not help a kernel that reads each value once in a coalesced pattern, such as a copy, an element-wise chain or the load phase of a reduction. Such a kernel pays only for DRAM bytes. Nor is it enough once loads from shared memory set the pace. The matrix product with shared-memory tiles reached <span id="nP1">—</span> of the FP32 peak, and the register-tiled version, still staged through shared memory, reached <span id="nP2">—</span> by reusing each loaded value from registers (chapter 6). <span class="tag rec">recorded</span> time · <span class="tag mod">model</span> FLOP and peak. The caches may already catch the reuse you meant to stage (chapter 6), and each block's allocation can lower occupancy (chapter 5).</p>
   </div>
   <div>
     <div class="panel">

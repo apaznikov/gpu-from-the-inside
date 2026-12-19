@@ -186,7 +186,7 @@ function drawTile() {
   const T = TS[+$('tT').value], meta = recMeta(PROG) || {}, lim = +meta.smem_per_block || 49152;
   const thr = T * T, sm = 2 * T * T * 4, traffic = 2 * N ** 3 * 4 / T;
   $('tTv').textContent = T + ' × ' + T; $('tT').setAttribute('aria-valuetext', T + ' × ' + T);
-  $('tKV').innerHTML = [[nf(thr), S_.tKV[0], thr > 1024], [nf(sm / 1024, sm < 1024 ? 1 : 0) + (RU ? ' КиБ' : ' KiB'), S_.tKV[1] + ` (≤ ${nf(lim / 1024)} ${RU ? 'КиБ' : 'KiB'})`, sm > lim], ['1/' + nf(T / 2), S_.tKV[2]], [nf(traffic / 1e9, 1) + (RU ? ' ГБ' : ' GB'), S_.tKV[3]], [nf(traffic / BW / 1e6, 1) + (RU ? ' мс' : ' ms'), S_.tKV[4]]]
+  $('tKV').innerHTML = [[nf(thr), S_.tKV[0], thr > 1024], [nf(sm / 1024, sm < 1024 ? 1 : 0) + (RU ? ' КиБ' : ' KiB'), S_.tKV[1] + (RU ? ` (≤ ${nf(lim / 1024)} КиБ статически, 64 КиБ динамически по запросу)` : ` (≤ ${nf(lim / 1024)} KiB static, 64 KiB dynamic with opt-in)`), sm > lim], ['1/' + nf(T / 2), S_.tKV[2]], [nf(traffic / 1e9, 1) + (RU ? ' ГБ' : ' GB'), S_.tKV[3]], [nf(traffic / BW / 1e6, 1) + (RU ? ' мс' : ' ms'), S_.tKV[4]]]
     .map(a => `<div><b class="${a[2] ? 'bad' : ''}">${a[0]}</b>${a[1]}</div>`).join('');
   $('tC').textContent = thr > 1024 ? S_.tBadT(T, thr) : sm > lim ? S_.tBadS(T) : S_.tOk(T);
 }
@@ -356,7 +356,7 @@ async function initBench() {
 function fillRand(a, seed) { let s = seed >>> 0 || 1; for (let i = 0; i < a.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; a[i] = ((s >>> 0) % 2000) / 1000 - 1; } }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev} = B.g, n = NS[B.n], nn = n * n;
   const hA = new Float32Array(nn), hB = new Float32Array(nn); fillRand(hA, 21); fillRand(hB, 37);
   const mk = (src, extra) => { const b = dev.createBuffer({size: nn * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST | (extra || 0), mappedAtCreation: !!src}); if (src) { new Float32Array(b.getMappedRange()).set(src); b.unmap(); } return b; };
@@ -385,7 +385,7 @@ async function runBench() {
     store('matmul.res', B.res);
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
-  [a, b, c, ub, rd].forEach(x => x.destroy()); B.busy = false; $('bRun').disabled = !B.g;
+  [a, b, c, ub, rd].forEach(x => x.destroy()); B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

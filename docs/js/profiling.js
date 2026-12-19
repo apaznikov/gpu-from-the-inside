@@ -1,6 +1,6 @@
 /* Chapter 9, Profiling and the roofline: the RTX 2080 Ti roofline with the course's kernels placed
    from recorded times and model FLOP/byte counts, an intensity calculator, an occupancy and
-   latency-hiding model, a "which wall" quiz, a bar chart of distance to the roof, and a live
+   latency-hiding model, a "which roof" quiz, a bar chart of distance to the roof, and a live
    WebGPU measurement of the reader's own bandwidth and FP32 peak. */
 {
 const {$, esc, nf, safe, seg, rec, recMeta, gpu, timeIt, pass, bars, store, lang} = G;
@@ -79,6 +79,7 @@ function roof(svg, cfg) {
   const [x0, x1] = cfg.xr, [y0, y1] = cfg.yr, lx0 = Math.log2(x0), lx1 = Math.log2(x1), ly0 = Math.log10(y0), ly1 = Math.log10(y1);
   const X = v => ml + (Math.log2(v) - lx0) / (lx1 - lx0) * (W - ml - mr), Y = v => mt + (1 - (Math.log10(v) - ly0) / (ly1 - ly0)) * (H - mt - mb);
   let g = '';
+  const boxes = [];  // roof labels, so the selected point's label can keep clear of them
   const xl = v => v < 1 ? '1/' + (1 / v) : v >= 1024 ? v / 1024 + 'K' : String(v);
   let xi = 0;
   for (let v = x0; v <= x1 * 1.001; v *= 4, xi++) { g += `<line x1="${X(v)}" x2="${X(v)}" y1="${mt}" y2="${H - mb}" stroke="var(--ln)" stroke-width="1"/>`; if (!nar || xi % 2 === 0) g += `<text class="ax" x="${X(v)}" y="${H - mb + 16}" text-anchor="${v === x0 ? 'start' : v * 4 > x1 * 1.001 ? 'end' : 'middle'}">${xl(v)}</text>`; }
@@ -95,6 +96,7 @@ function roof(svg, cfg) {
     c.peaks.forEach(p => {
       const r = p.v / c.bw; if (r > x1) return;
       g += `<line x1="${X(r)}" y1="${Y(p.v)}" x2="${X(x1)}" y2="${Y(p.v)}" stroke="${p.col || c.col}" stroke-width="2.5" ${p.dash || c.dash ? 'stroke-dasharray="7 5"' : ''}/>`;
+      boxes.push({x0: W - mr - 4 - p.l.length * 7.4, x1: W - mr - 4, y: Y(p.v) + (p.dash ? 15 : -6)});
       g += `<text class="lb" x="${W - mr - 4}" y="${Y(p.v) + (p.dash ? 15 : -6)}" text-anchor="end" style="font-size:13px;fill:${p.col || c.col};font-weight:600">${esc(p.l)}</text>`;
       if (p.ridge) g += `<circle cx="${X(r)}" cy="${Y(p.v)}" r="3.5" fill="${p.col || c.col}"/>`;
     });
@@ -104,7 +106,11 @@ function roof(svg, cfg) {
     g += `<g data-id="${p.id}" style="cursor:pointer"><title>${esc(p.tip)}</title><circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${p.sel ? 9 : 6}" fill="${p.col}" stroke="${p.sel ? 'var(--ink)' : 'var(--s2)'}" stroke-width="${p.sel ? 3 : 1.5}" opacity="${p.dim ? .35 : 1}"/></g>`;
   });
   const s = (cfg.pts || []).find(p => p.sel && p.x >= x0 && p.x <= x1);
-  if (s && !nar) { const tw = s.lab.length * 7.4, right = X(s.x) + 14 + tw <= W - mr || X(s.x) - 14 - tw < ml, x = right ? Math.min(X(s.x) + 14, W - mr - tw) : Math.max(X(s.x) - 14, ml + tw), y = Y(s.y) + (right && X(s.x) + 14 > W - mr - tw ? -14 : 4); g += `<text x="${x}" y="${y}" text-anchor="${right ? 'start' : 'end'}" style="font-size:13px;font-weight:600;paint-order:stroke;stroke:var(--s2);stroke-width:4px">${esc(s.lab)}</text>`; }
+  if (s && !nar) { const tw = s.lab.length * 7.4, right = X(s.x) + 14 + tw <= W - mr || X(s.x) - 14 - tw < ml, x = right ? Math.min(X(s.x) + 14, W - mr - tw) : Math.max(X(s.x) - 14, ml + tw);
+    let y = Y(s.y) + (right && X(s.x) + 14 > W - mr - tw ? -14 : 4);
+    const lx0 = right ? x : x - tw, lx1 = right ? x + tw : x, hit = yy => boxes.some(b => Math.abs(b.y - yy) < 15 && lx0 < b.x1 && lx1 > b.x0);
+    if (hit(y)) y = [Y(s.y) + 22, Y(s.y) - 16, Y(s.y) + 36].find(yy => !hit(yy)) ?? y;
+    g += `<text x="${x}" y="${y}" text-anchor="${right ? 'start' : 'end'}" style="font-size:13px;font-weight:600;paint-order:stroke;stroke:var(--s2);stroke-width:4px">${esc(s.lab)}</text>`; }
   svg.innerHTML = g;
 }
 const CEIL_2080 = (dash, col) => [{bw: BW, col: col || 'var(--ink)', dash, bl: L('DRAM ≈ 616 GB/s', 'DRAM ≈ 616 ГБ/с'),
@@ -115,35 +121,41 @@ const QZ = ['red8', 'tc_sgemm_fp32', 'mm_naive', 'saxpy65536', 'tc_fp16_in_fp16_
 const QA = {mem: 'a', cmp: 'b', low: 'c'};
 const QS = Object.assign({}, store('profiling.quiz') || {});
 const qSet = (id, o) => { if (QS[id]) return; QS[id] = o; store('profiling.quiz', QS); };
+/* "Show anyway" opens the six hidden verdicts and shares for this visit without recording an answer */
+const ANY = {v: false};
+const qHidden = id => QZ.includes(id) && !QS[id] && !ANY.v;
+const anyway = el => { ANY.v = true; safe(drawHero); safe(drawBars); const f = $(el); if (f) { f.setAttribute('tabindex', '-1'); f.focus({preventScroll: true}); } };
 
 /* ---------- hero ---------- */
 const H = {id: 'mm_register_tiles', mode: 0};
 if (!byId(H.id) && KS.length) H.id = KS[0].id;
 function drawHero() {
   const k = byId(H.id); if (!k) return;
-  const p = place(k, H.mode), fam = FAM[k.fam], hide = QZ.includes(k.id) && !QS[k.id];
+  const p = place(k, H.mode), fam = FAM[k.fam], hide = qHidden(k.id);
   roof($('hG'), {xr: [1 / 16, 4096], yr: [1e10, 3e14], ceil: CEIL_2080(0),
-    pts: KS.filter(x => x.F).map(x => { const q = place(x, H.mode); return {id: x.id, x: q.ai, y: q.perf, col: FAM[x.fam].c, sel: x.id === H.id, lab: x.name, tip: `${x.name}: ${fmtAI(q.ai)} ${FPB}, ${fmtF(q.perf)}`}; })});
-  $('hK').innerHTML = (k.F ? [[fmtAI(p.ai), L('FLOP per byte', 'ФЛОП на байт')], [fmtF(p.perf), L('achieved', 'достигнуто')], [fmtB(p.bw), L('bytes per second, this model', 'байт в секунду, эта модель')], [hide ? '—' : nf(p.frac * 100) + '%', L('of the roof at this intensity', 'от крыши при этой интенсивности')]]
+    pts: KS.filter(x => x.F && !qHidden(x.id)).map(x => { const q = place(x, H.mode); return {id: x.id, x: q.ai, y: q.perf, col: FAM[x.fam].c, sel: x.id === H.id, lab: x.name, tip: `${x.name}: ${fmtAI(q.ai)} ${FPB}, ${fmtF(q.perf)}`}; })});
+  $('hK').innerHTML = (k.F ? [[fmtAI(p.ai), L('FLOP per byte', 'ФЛОП на байт')], [hide ? '—' : fmtF(p.perf), L('achieved', 'достигнуто')], [hide ? '—' : fmtB(p.bw), L('bytes per second, this model', 'байт в секунду, эта модель')], [hide ? '—' : nf(p.frac * 100) + '%', L('of the roof at this intensity', 'от крыши при этой интенсивности')]]
     : [['0', L('FLOP', 'ФЛОП')], [fmtB(p.bw), L('bytes per second', 'байт в секунду')], [nf(p.frac * 100) + '%', L('of DRAM peak', 'от пика DRAM')], [nf(k.ms, 3) + L(' ms', ' мс'), L('recorded time', 'записанное время')]]).map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   const w = $('hW');
   const above = k.F && p.frac > 1.2;
   w.className = 'wall ' + (hide ? '' : above ? 'low' : p.wall);
-  w.innerHTML = hide ? L('<b>Verdict hidden.</b> This kernel is one of the six in <a href="#quiz">Which wall are you hitting?</a> below. Its verdict and its share of the roof appear here once you answer it there.', '<b>Вердикт скрыт.</b> Это ядро — одно из шести в задании <a href="#quiz">«В какую стену вы упираетесь?»</a> ниже. Вердикт и доля крыши появятся здесь, когда вы на него ответите.')
+  w.innerHTML = hide ? L('<b>Verdict hidden.</b> This kernel is one of the six in <a href="#quiz">Which roof limits you?</a> below. Its point on the chart, its speed, its verdict and its share of the roof appear once you answer it there.', '<b>Вердикт скрыт.</b> Это ядро — одно из шести в задании <a href="#quiz">«Какая крыша вас ограничивает?»</a> ниже. Его точка на графике, скорость, вердикт и доля крыши появятся, когда вы на него ответите.') + ` <button class="btn sm" type="button" id="hAny">${esc(G.t('showAnyway'))}</button>`
     : above ? L('<b>Above the DRAM roof.</b> With this byte count the kernel would need more bandwidth than DRAM has. Many of the reloads that the model counts were served by caches. Switch to "compulsory".', '<b>Выше крыши DRAM.</b> С таким счётом байтов ядру нужна была бы пропускная способность больше, чем у DRAM. Многие повторные чтения, которые считает модель, обслужили кэши. Переключите на «обязательные».')
-    : p.wall === 'mem' ? L('<b>Memory wall.</b> The kernel moves bytes close to the DRAM limit. Only fewer bytes make it faster.', '<b>Стена памяти.</b> Ядро гонит байты близко к пределу DRAM. Ускорить его можно, только уменьшив число байтов.')
-    : p.wall === 'cmp' ? L('<b>Compute wall.</b> The kernel runs close to the peak of its units. Only faster units or fewer operations help.', '<b>Стена вычислений.</b> Ядро работает близко к пику своих блоков. Помогут только более быстрые блоки или меньше операций.')
-    : L(`<b>Below both walls.</b> The roof here is ${p.side === 'mem' ? 'the DRAM slope' : 'the peak of the units'}, and the kernel reaches a small part of it. It is mostly waiting on latency, launches, poor access patterns or more traffic than the model counts, or it hits a limit inside the SM that this chart does not draw, such as shared-memory loads per FMA (chapter 6).`,
-        `<b>Ниже обеих стен.</b> Крыша здесь — ${p.side === 'mem' ? 'наклон DRAM' : 'пик вычислительных блоков'}, а ядро достигает малой её части. В основном оно ждёт задержек, запусков, неудачного доступа к памяти или трафика больше, чем считает модель, либо упирается в предел внутри SM, которого этот график не показывает, например в число загрузок из разделяемой памяти на одну FMA (глава 6).`);
+    : p.wall === 'mem' ? L('<b>Memory roof.</b> The kernel moves bytes close to the DRAM limit. Only fewer bytes make it faster.', '<b>Крыша памяти.</b> Ядро гонит байты близко к пределу DRAM. Ускорить его можно, только уменьшив число байтов.')
+    : p.wall === 'cmp' ? L('<b>Compute roof.</b> The kernel runs close to the peak of its units. Only faster units or fewer operations help.', '<b>Крыша вычислений.</b> Ядро работает близко к пику своих блоков. Помогут только более быстрые блоки или меньше операций.')
+    : L(`<b>Below both roofs.</b> The roof here is ${p.side === 'mem' ? 'the DRAM slope' : 'the peak of the units'}, and the kernel reaches a small part of it. It is mostly waiting on latency, launches, poor access patterns or more traffic than the model counts, or it hits a limit inside the SM that this chart does not draw, such as shared-memory loads per FMA (chapter 6).`,
+        `<b>Ниже обеих крыш.</b> Крыша здесь — ${p.side === 'mem' ? 'наклон DRAM' : 'пик вычислительных блоков'}, а ядро достигает малой её части. В основном оно ждёт задержек, запусков, неудачного доступа к памяти или трафика больше, чем считает модель, либо упирается в предел внутри SM, которого этот график не показывает, например в число загрузок из разделяемой памяти на одну FMA (глава 6).`);
+  if (hide) $('hAny').onclick = () => anyway('hW');
   $('hT').innerHTML = `${L('Chapter', 'Глава')} ${fam.ch}. ${L('Recorded time', 'Записанное время')} ${nf(k.ms, k.ms < 1 ? 4 : 3)} ${L('ms', 'мс')}. ${esc(k.fx)}`;
 }
 safe(() => {
   if (!KS.length) return;
   const fams = Object.keys(FAM).filter(f => KS.some(k => k.fam === f));
   $('hS').innerHTML = fams.map(f => `<optgroup label="${esc(FAM[f].n)} · ${L('chapter', 'глава')} ${FAM[f].ch}">${KS.filter(k => k.fam === f).map(k => `<option value="${k.id}"${k.id === H.id ? ' selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
-  $('hS').addEventListener('change', e => { H.id = e.target.value; safe(drawHero); });
-  seg($('hM'), [L('compulsory', 'обязательные'), L('as issued, no cache', 'по коду, без кэша')], 0, i => { H.mode = i; drawHero(); });
-  $('hL').innerHTML = `${tagRec()} ${L('times', 'время')} · ${tagMod()} ${L('FLOP and bytes', 'ФЛОП и байты')} · ${L('ceilings: vendor peaks', 'потолки: пики по спецификации')} · ${esc((recMeta('06-matmul_matmul') || {}).device || '')}`;
+  const heroSay = () => G.say($('hS').selectedOptions[0].textContent + ': ' + G.kvText($('hK')) + '. ' + $('hW').innerText.replace(G.t('showAnyway'), ''));
+  $('hS').addEventListener('change', e => { H.id = e.target.value; safe(drawHero); heroSay(); });
+  seg($('hM'), [L('compulsory', 'обязательные'), L('as issued, no cache', 'по коду, без кэша')], 0, i => { H.mode = i; drawHero(); heroSay(); });
+  $('hL').innerHTML = `${tagRec()} ${L('times', 'время')} · ${tagMod()} ${L('FLOP and bytes', 'ФЛОП и байты')} · ${L('roofs: vendor peaks', 'крыши: пики по спецификации')} · ${esc((recMeta('06-matmul_matmul') || {}).device || '')}`;
   $('hLg').innerHTML = fams.filter(f => f !== 'transpose').map(f => `<span><i style="background:${FAM[f].c}"></i>${esc(FAM[f].n)} (${FAM[f].ch})</span>`).join('');
   $('hG').addEventListener('click', e => { const t = e.target.closest('[data-id]'); if (t) { H.id = t.dataset.id; $('hS').value = H.id; drawHero(); } });
   new ResizeObserver(() => safe(drawHero)).observe($('hF'));
@@ -179,14 +191,15 @@ function drawAI() {
   $('aNv').textContent = nf(n); $('aN').setAttribute('aria-valuetext', nf(n));
   $('aK').innerHTML = [[fmtAI(ai), L('FLOP per byte', 'ФЛОП на байт')], [nf(ridge, 0), L('ridge of the units used', 'точка излома этих блоков')], [ai < ridge ? L('memory', 'память') : L('compute', 'вычисления'), L('the bound', 'ограничение')],
     [tMin < 1e-3 ? nf(tMin * 1e6, 1) + L(' µs', ' мкс') : nf(tMin * 1e3, 2) + L(' ms', ' мс'), L('bound at the rated boost clock of an RTX 2080 Ti', 'граница при номинальной частоте Boost у RTX 2080 Ti')]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-  $('aT').textContent = (o.mm ? L(`Compulsory bytes only: ${A.o === 5 ? 'three inputs and one output (Q, K, V, O)' : 'two inputs and one output'}. Intensity grows with size, so large problems are compute-bound. ${A.p ? 'FP16 counted at the tensor-core peak with FP16 accumulation.' : 'FP32 counted at the CUDA-core peak.'}`, `Только обязательные байты: ${A.o === 5 ? 'три входа и выход (Q, K, V, O)' : 'два входа и выход'}. Интенсивность растёт с размером, поэтому большие задачи упираются в вычисления. ${A.p ? 'FP16 считается по пику тензорных ядер с накоплением в FP16.' : 'FP32 считается по пику ядер CUDA.'}`)
-    : L(`Intensity does not depend on n, so an element-wise operation is memory-bound at any size. ${A.p ? 'Halving the bytes with FP16 doubles the intensity and halves the time.' : ''} Arithmetic counted at the FP32 peak.`, `Интенсивность не зависит от n, поэтому поэлементная операция упирается в память при любом размере. ${A.p ? 'FP16 вдвое уменьшает байты, вдвое поднимает интенсивность и вдвое сокращает время.' : ''} Арифметика считается по пику FP32.`));
+  $('aT').textContent = (o.mm ? L(`Compulsory bytes only: ${A.o === 5 ? 'three inputs and one output (Q, K, V, O)' : 'two inputs and one output'}. Intensity grows with size, so large problems are capped by compute. ${A.p ? 'FP16 counted at the tensor-core peak with FP16 accumulation.' : 'FP32 counted at the CUDA-core peak.'}`, `Только обязательные байты: ${A.o === 5 ? 'три входа и выход (Q, K, V, O)' : 'два входа и выход'}. Интенсивность растёт с размером, поэтому большие задачи ограничены вычислениями. ${A.p ? 'FP16 считается по пику тензорных ядер с накоплением в FP16.' : 'FP32 считается по пику ядер CUDA.'}`)
+    : L(`Intensity does not depend on n, so an element-wise operation is capped by memory at any size. ${A.p ? 'Halving the bytes with FP16 doubles the intensity and halves the time.' : ''} Arithmetic counted at the FP32 peak.`, `Интенсивность не зависит от n, поэтому поэлементная операция ограничена памятью при любом размере. ${A.p ? 'FP16 вдвое уменьшает байты, вдвое поднимает интенсивность и вдвое сокращает время.' : ''} Арифметика считается по пику FP32.`));
 }
 safe(() => {
   const setRange = () => { const o = OPS[A.o], el = $('aN'); el.min = o.r[0]; el.max = o.r[1]; el.value = o.v; };
-  seg($('aP'), OPS.map(o => esc(o.n)), A.o, i => { A.o = i; setRange(); drawAI(); });
-  seg($('aPr'), ['FP32', 'FP16'], 0, i => { A.p = i; drawAI(); });
-  $('aN').addEventListener('input', drawAI);
+  const aiSay = () => G.say(G.kvText($('aK')));
+  seg($('aP'), OPS.map(o => esc(o.n)), A.o, i => { A.o = i; setRange(); drawAI(); aiSay(); });
+  seg($('aPr'), ['FP32', 'FP16'], 0, i => { A.p = i; drawAI(); aiSay(); });
+  $('aN').addEventListener('input', () => { drawAI(); aiSay(); });
   setRange(); drawAI();
 });
 
@@ -195,8 +208,8 @@ function drawQuiz() {
   const items = QZ.map(byId).filter(Boolean);
   $('qZ').innerHTML = items.map(k => {
     const p = place(k, 0);
-    return `<div class="panel" data-q="${k.id}"><h3>${esc(k.name)}</h3><div class="m">${tagRec()} ${nf(k.ms, k.ms < 1 ? 4 : 3)} ${L('ms', 'мс')} · ${tagMod()} ${fmtAI(p.ai)} ${FPB} · ${L('chapter', 'глава')} ${FAM[k.fam].ch}</div>
-      <div class="opts"><button class="btn" data-o="a"><b>A</b>${L('memory bandwidth', 'пропускная способность памяти')}</button><button class="btn" data-o="b"><b>B</b>${L('compute', 'вычисления')}</button><button class="btn" data-o="c"><b>C</b>${L('neither: it is mostly waiting', 'ни то ни другое: оно в основном ждёт')}</button></div>
+    return `<div class="panel" data-q="${k.id}"><h3 id="qh-${k.id}">${esc(k.name)}</h3><div class="m">${tagRec()} ${nf(k.ms, k.ms < 1 ? 4 : 3)} ${L('ms', 'мс')} · ${tagMod()} ${fmtAI(p.ai)} ${FPB} · ${L('chapter', 'глава')} ${FAM[k.fam].ch}</div>
+      <div class="opts" role="group" aria-labelledby="qh-${k.id}"><button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>${L('at the memory roof', 'у крыши памяти')}</button><button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>${L('at the compute roof', 'у крыши вычислений')}</button><button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>${L('below both roofs (by compulsory bytes)', 'ниже обеих крыш (по обязательным байтам)')}</button></div>
       <div class="ans" hidden></div></div>`;
   }).join('');
   const answer = (box, o, save) => {
@@ -211,7 +224,7 @@ function drawQuiz() {
         : p.wall === 'mem' ? L('Only fewer bytes would make it faster.', 'Ускорить его можно, только уменьшив число байтов.') : L('Only faster units or fewer operations would make it faster.', 'Ускорить его могут только более быстрые блоки или меньше операций.'));
     const done = items.filter(x => QS[x.id]), ok = done.filter(x => QS[x.id] === QA[place(x, 0).wall]);
     $('qS').textContent = done.length ? L(`Right on the first try: ${ok.length} of ${done.length}.`, `С первой попытки верно: ${ok.length} из ${done.length}.`) : '';
-    if (save && H.id === k.id) safe(drawHero);
+    if (save) { safe(drawHero); safe(drawBars); G.say(a.innerText); }  // the chart gains this kernel's point whichever one is selected
   };
   $('qZ').querySelectorAll('[data-q]').forEach(box => {
     box.querySelector('.opts').addEventListener('click', e => { const b = e.target.closest('.btn'); if (b) answer(box, b.dataset.o, true); });
@@ -220,17 +233,23 @@ function drawQuiz() {
 }
 safe(drawQuiz);
 
-/* ---------- recorded: distance to the roof ---------- */
-safe(() => {
+/* ---------- recorded: distance to the roof (the quiz's six kernels wait for their answers, like the chart at the top) ---------- */
+function drawBars() {
   if (!KS.length) return;
-  const it = KS.map(k => ({k, p: place(k, 0)}));
-  const mx = Math.max(1, ...it.map(x => x.p.frac));
+  const it = KS.map(k => ({k, p: place(k, 0), h: qHidden(k.id)}));
+  const mx = Math.max(1, ...it.filter(x => !x.h).map(x => x.p.frac));
+  const nh = it.filter(x => x.h).length;
+  let note = $('bG');
+  if (nh && !note) { note = document.createElement('p'); note.className = 'gated'; note.id = 'bG'; $('bB').before(note); }
+  if (note && !nh) note.remove();
+  else if (note) { note.innerHTML = `<span>${L(`${nh} of these kernels ${nh === 1 ? 'is' : 'are'} in the quiz <a href="#quiz">Which roof limits you?</a> above. ${nh === 1 ? 'Its bar appears' : 'Their bars appear'} once you answer ${nh === 1 ? 'it' : 'them'} there.`, `Из этих ядер ${nh} — в задании <a href="#quiz">«Какая крыша вас ограничивает?»</a> выше. ${nh === 1 ? 'Его полоса появится' : 'Их полосы появятся'}, когда вы на ${nh === 1 ? 'него' : 'них'} ответите.`)}</span> <button class="btn sm" type="button">${esc(G.t('showAnyway'))}</button>`; note.querySelector('button').onclick = () => anyway('bB'); }
   $('bL').innerHTML = `${tagRec()} ${L('time', 'время')} · ${tagMod()} ${L('compulsory bytes and FLOP: percent of the roof at each kernel\'s intensity', 'обязательные байты и ФЛОП: процент от крыши при интенсивности каждого ядра')}`;
-  bars($('bB'), it.map(({k, p}) => ({label: `<span title="${esc(k.name)}">${esc(k.fam === 'saxpy' ? k.name.replace(', n = ', ' ') : k.name.replace(/, [nL] = .*/, '').replace(/:.*/, ''))}</span>`, value: p.frac, cls: p.frac >= .6 ? 'lo' : '', text: nf(p.frac * 100) + '%'})), mx);
-  const over = it.filter(x => x.p.frac > 1).map(x => x.k.name);
-  $('bT').textContent = L(`Teal: at least 60% of the roof. Transposes are measured against DRAM bandwidth alone, since they do no arithmetic.${over.length ? ` Above 100%: ${over.join('; ')}. "Reading the roofline" explains how a point can sit above a vendor ceiling.` : ''}`,
-    `Бирюзовые: не меньше 60% от крыши. Транспонирование сравнивается только с пропускной способностью DRAM, ведь арифметики в нём нет.${over.length ? ` Выше 100%: ${over.join('; ')}. Как точка может оказаться выше потолка из спецификации, объяснено в разделе «Как читать roofline».` : ''}`);
-});
+  bars($('bB'), it.map(({k, p, h}) => ({label: `<span title="${esc(k.name)}">${esc(k.fam === 'saxpy' ? k.name.replace(', n = ', ' ') : k.name.replace(/, [nL] = .*/, '').replace(/:.*/, ''))}</span>`, value: h ? 0 : p.frac, cls: !h && p.frac >= .6 ? 'lo' : '', text: h ? '—' : nf(p.frac * 100) + '%'})), mx);
+  const over = it.filter(x => !x.h && x.p.frac > 1).map(x => x.k.name);
+  $('bT').textContent = L(`Teal: at least 60% of the roof. Transposes are measured against DRAM bandwidth alone, since they do no arithmetic.${over.length ? ` Above 100%: ${over.join('; ')}. "Reading the roofline" explains how a point can sit above a vendor roof.` : ''}`,
+    `Бирюзовые: не меньше 60% от крыши. Транспонирование сравнивается только с пропускной способностью DRAM, ведь арифметики в нём нет.${over.length ? ` Выше 100%: ${over.join('; ')}. Как точка может оказаться выше крыши из спецификации, объяснено в разделе «Как читать roofline».` : ''}`);
+}
+safe(drawBars);
 
 /* ---------- live: your roofline ---------- */
 const NV4 = 1 << 22, FMA_T = 256 * 1024, ITERS = 2048;
@@ -244,7 +263,7 @@ function drawLive() {
   roof($('yG'), {xr: [1 / 16, 256], yr: [1e9, 3e13], ceil});
   $('yL').innerHTML = r ? `${tagLive()} ${L('Your GPU', 'Ваша видеокарта')}: ${esc(r.name)} · ${L('dashed: RTX 2080 Ti, vendor peaks', 'пунктир: RTX 2080 Ti, пики по спецификации')}` : `${tagMod()} ${L('RTX 2080 Ti, vendor peaks; run the measurement to add yours', 'RTX 2080 Ti, пики по спецификации; запустите замер, чтобы добавить свою')}`;
   $('yK').innerHTML = r ? [[fmtB(r.bw), L('copy bandwidth', 'пропускная способность копирования')], [fmtF(r.fp), L('FP32 FMA rate', 'темп FMA в FP32')], [nf(r.fp / r.bw, 1), L('your ridge, FLOP per byte', 'ваша точка излома, ФЛОП на байт')]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('') : '';
-  $('yT').textContent = r && r.fb ? L('This ran on a software adapter rather than a GPU. The CPU emulates the shaders, so these ceilings say nothing about a GPU.', 'Замер шёл на программном адаптере, а не на видеокарте. Шейдеры эмулирует процессор, и эти потолки ничего не говорят о видеокарте.') : r ? L(`On your GPU a kernel needs about ${nf(r.fp / r.bw, 0)} FLOP per byte to stop being memory-bound. The RTX 2080 Ti needs about ${nf(P32 / BW, 0)}.`, `На вашей видеокарте ядру нужно около ${nf(r.fp / r.bw, 0)} ФЛОП на байт, чтобы перестать упираться в память. Для RTX 2080 Ti нужно около ${nf(P32 / BW, 0)}.`) : '';
+  $('yT').textContent = r && r.fb ? L('This ran on a software adapter rather than a GPU. The CPU emulates the shaders, so these roofs say nothing about a GPU.', 'Замер шёл на программном адаптере, а не на видеокарте. Шейдеры эмулирует процессор, и эти крыши ничего не говорят о видеокарте.') : r ? L(`On your GPU a kernel needs about ${nf(r.fp / r.bw, 0)} FLOP per byte before memory stops capping it. The RTX 2080 Ti needs about ${nf(P32 / BW, 0)}.`, `На вашей видеокарте ядру нужно около ${nf(r.fp / r.bw, 0)} ФЛОП на байт, чтобы память перестала его ограничивать. Для RTX 2080 Ti нужно около ${nf(P32 / BW, 0)}.`) : '';
 }
 async function initLive() {
   const g = await gpu($('vSt')); if (!g) return;
@@ -254,7 +273,7 @@ async function initLive() {
 }
 async function runLive() {
   if (!V.g || V.busy) return;
-  V.busy = true; $('vRun').disabled = true;
+  V.busy = true; $('vRun').setAttribute('aria-disabled', 'true');
   const {dev} = V.g, nv = Math.min(NV4, Math.floor(V.g.limits.maxStorageBufferBindingSize / 16));
   const a = dev.createBuffer({size: nv * 16, usage: GPUBufferUsage.STORAGE}), b = dev.createBuffer({size: nv * 16, usage: GPUBufferUsage.STORAGE}), o = dev.createBuffer({size: FMA_T * 16, usage: GPUBufferUsage.STORAGE});
   try {
@@ -270,9 +289,9 @@ async function runLive() {
     store('profiling.res', V.res); drawLive();
     $('vSt').innerHTML = L(`<b>Done.</b> Measured on ${esc(V.g.short)}. The result is saved in this browser.`, `<b>Готово.</b> Замер сделан на ${esc(V.g.short)}. Результат сохранён в этом браузере.`);
   } catch (e) { $('vSt').innerHTML = L('<b>The measurement stopped</b> with an error.', '<b>Замер прервался</b> с ошибкой.') + `<details><summary>${L('The browser\'s message', 'Сообщение браузера')}</summary><code>${esc(e.message || e)}</code></details>`; }
-  a.destroy(); b.destroy(); o.destroy(); V.busy = false; $('vRun').disabled = !V.g;
+  a.destroy(); b.destroy(); o.destroy(); V.busy = false; $('vRun').removeAttribute('aria-disabled'); $('vRun').disabled = !V.g;
 }
-$('vRun').textContent = L('Measure both ceilings', 'Измерить оба потолка');
+$('vRun').textContent = L('Measure both roofs', 'Измерить обе крыши');
 $('vRun').addEventListener('click', runLive);
 new ResizeObserver(() => safe(drawLive)).observe($('yF'));
 initLive();
