@@ -32,6 +32,7 @@ int main() {
     for (size_t i = 0; i < n; i++) h[i] = unit(s);
     HK(cudaMemcpy(in, h.data(), n * 4, cudaMemcpyHostToDevice));
     HK(cudaMemset(out, 0xff, n * 4));  // NaN: an element never written cannot pass
+    HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
     stage() = 1;
     transpose(in, out, rows, cols);
     SOFT(v, cudaGetLastError());

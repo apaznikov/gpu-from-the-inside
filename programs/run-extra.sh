@@ -6,8 +6,9 @@
 #   ./run-extra.sh assign   with one GPU: each assignment harness built (assignments/build.sh)
 #                           and run on the starter, which must FAIL, and on every other file
 #                           found for it under $SOLUTIONS (default /sol): DIR/NAME/NAME.cu, a
-#                           reference that must PASS, and DIR/cheats/NAME/*.cu, cheats that must
-#                           FAIL; set ARCH for the build (default native);
+#                           reference that must PASS, DIR/cheats/NAME/*.cu, cheats that must
+#                           FAIL, and DIR/controls/NAME/*.cu, other correct solutions that must
+#                           PASS; set ARCH for the build (default native);
 #   ./run-extra.sh multi    with two or more GPUs in the container (their number from NGPUS,
 #                           which container.sh sets, or from nvidia-smi): peer copies and
 #                           all-reduce on the pairs and groups that number allows;
@@ -74,6 +75,9 @@ assign)
     for c in "$sol/cheats/$a"/*.cu; do
       if [ -f "$c" ]; then variant "$a" "cheat-$(basename "$c" .cu)" "$c"; fi
     done
+    for c in "$sol/controls/$a"/*.cu; do
+      if [ -f "$c" ]; then variant "$a" "control-$(basename "$c" .cu)" "$c"; fi
+    done
   done
   rm -rf "$bin"
   ;;
@@ -107,7 +111,9 @@ multi)
   ;;
 sums)
   cd "$out"
-  sha256sum PREREG.md *.tsv *.err *.txt > SHA256SUMS
+  set -- PREREG.md
+  for f in *.tsv *.err *.txt; do if [ -f "$f" ]; then set -- "$@" "$f"; fi; done  # a run may lack a kind
+  sha256sum "$@" > SHA256SUMS
   ;;
 *) echo "mode is single, assign, multi or sums" >&2; exit 1 ;;
 esac

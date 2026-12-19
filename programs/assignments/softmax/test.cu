@@ -95,6 +95,7 @@ int main() {
     for (size_t i = 0; i < n; i++) h[i] = c.lo + (c.hi - c.lo) * unit(s);
     HK(cudaMemcpy(in, h.data(), n * 4, cudaMemcpyHostToDevice));
     HK(cudaMemset(out, 0xff, n * 4));  // NaN: an element never written fails
+    HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
     stage() = 1;
     softmax_rows(in, out, c.rows, c.cols);
     SOFT(v, cudaGetLastError());

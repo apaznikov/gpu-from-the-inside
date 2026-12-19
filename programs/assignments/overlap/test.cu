@@ -78,6 +78,7 @@ int main() {
   int shift = int(mix(s) % 1000);
   fill(host, shift);
   HK(cudaMemset(dev, 0, size_t(N) * 4));
+  HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
   stage() = 1;
   process(host, dev, N, CH, ITERS);
   SOFT(v, cudaGetLastError());

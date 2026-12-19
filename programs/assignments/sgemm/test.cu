@@ -42,6 +42,7 @@ int main() {
       if (std::fabs(acc - ref[size_t(r) * n + c]) > TOL * scale) { std::fprintf(stderr, "cuBLAS reference wrong\n"); std::exit(2); }
     }
     HK(cudaMemset(C, 0xff, nn * 4));  // NaN: an element never written cannot pass
+    HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
     stage() = 1;
     sgemm(A, B, C, n);
     SOFT(v, cudaGetLastError());

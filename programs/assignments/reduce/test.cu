@@ -24,6 +24,7 @@ int main() {
     double ref = 0;
     for (int i = 0; i < n; i++) ref += h[i];
     HK(cudaMemset(scratch, 0xff, size_t(SCRATCH_FLOATS) * 4));
+    HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
     stage() = 1;
     float got = reduce_sum(in, n, scratch);
     SOFT(v, cudaGetLastError());

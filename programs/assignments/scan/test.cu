@@ -24,6 +24,7 @@ int main() {
   std::printf("table\tcorrectness\nn\twrong_elements\n");
   for (int n : {1, 31, 1024, 1025, 1 << 20, NMAX, NT}) {  // the timed size last
     HK(cudaMemset(out, 0xff, size_t(NMAX) * 4));  // -1 everywhere: an element never written fails
+    HK(cudaDeviceSynchronize());  // the harness's memset is finished before the student's code runs, on any stream
     stage() = 1;
     inclusive_scan(in, out, n, scratch);
     SOFT(v, cudaGetLastError());
