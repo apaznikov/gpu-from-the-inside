@@ -1,0 +1,42 @@
+build: overlap from /w/programs/assignments/overlap/overlap.cu
+build: ok, /tmp/tmp.SDIUMCczHl/overlap-starter
+build exit 0
+FAIL: slower than the target
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443521111812922	(set ASSIGN_SEED to this value to repeat the data)
+# chunks	8 of 2097152 floats
+# copy_engines	3
+# iters	1605
+table	stages
+stage	ms
+copy_in_h	0.6984
+kernel_k	0.6197
+copy_out_d	0.6475
+table	model
+quantity	ms
+one_stream	15.725
+pipeline	6.854
+target	8.225
+implausible_below	4.470
+table	correctness
+n	chunks	wrong_elements
+16777216	8	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+one_stream	15.5543	15.5429	15.5651	0.1	22	0
+yours	15.5616	15.5515	15.5849	0.2	22	0
+table	time
+variant	ms	of_pipeline	of_one_stream
+one_stream	15.554	2.27	1.00
+yours	15.562	2.27	1.00
+target	8.225	1.20	
+verdict	FAIL
+exit 1

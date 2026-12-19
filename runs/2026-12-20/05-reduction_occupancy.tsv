@@ -1,0 +1,65 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# max_warps_per_sm	32
+# max_blocks_per_sm	16
+# regs_per_sm	65536
+# smem_per_sm	65536
+table	kernels
+kernel	regs_per_thread	static_smem_bytes	suggested_block
+r1_interleaved_divergent	12	1024	1024
+r3_sequential_addressing	12	1024	1024
+r4_add_during_load	14	1024	1024
+r6_fully_unrolled	12	1024	1024
+r7_many_per_thread	10	1024	1024
+r8_warp_shuffle	12	32	1024
+grid_sync	16	32	1024
+table	occupancy
+kernel	block	blocks_per_sm	warps_per_sm	occupancy
+r1_interleaved_divergent	64	16	32	1.000
+r1_interleaved_divergent	128	8	32	1.000
+r1_interleaved_divergent	256	4	32	1.000
+r1_interleaved_divergent	512	2	32	1.000
+r1_interleaved_divergent	1024	1	32	1.000
+r3_sequential_addressing	64	16	32	1.000
+r3_sequential_addressing	128	8	32	1.000
+r3_sequential_addressing	256	4	32	1.000
+r3_sequential_addressing	512	2	32	1.000
+r3_sequential_addressing	1024	1	32	1.000
+r4_add_during_load	64	16	32	1.000
+r4_add_during_load	128	8	32	1.000
+r4_add_during_load	256	4	32	1.000
+r4_add_during_load	512	2	32	1.000
+r4_add_during_load	1024	1	32	1.000
+r6_fully_unrolled	64	16	32	1.000
+r6_fully_unrolled	128	8	32	1.000
+r6_fully_unrolled	256	4	32	1.000
+r6_fully_unrolled	512	2	32	1.000
+r6_fully_unrolled	1024	1	32	1.000
+r7_many_per_thread	64	16	32	1.000
+r7_many_per_thread	128	8	32	1.000
+r7_many_per_thread	256	4	32	1.000
+r7_many_per_thread	512	2	32	1.000
+r7_many_per_thread	1024	1	32	1.000
+r8_warp_shuffle	64	16	32	1.000
+r8_warp_shuffle	128	8	32	1.000
+r8_warp_shuffle	256	4	32	1.000
+r8_warp_shuffle	512	2	32	1.000
+r8_warp_shuffle	1024	1	32	1.000
+grid_sync	64	16	32	1.000
+grid_sync	128	8	32	1.000
+grid_sync	256	4	32	1.000
+grid_sync	512	2	32	1.000
+grid_sync	1024	1	32	1.000
+# cooperative_launch	1
+# grid_sync_blocks	272 (4 per SM)
+table	single_kernel
+variant	blocks	ms	gbps	sum	check
+two_launches_r8	272	0.2661	504.4	33554432	ok
+one_launch_grid_sync	272	0.2676	501.5	33554432	ok

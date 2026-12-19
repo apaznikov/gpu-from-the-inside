@@ -1,0 +1,136 @@
+<!--{"title":"Несколько видеокарт","desc":"Копирование и all-reduce на восьми картах GeForce RTX 2080 Ti на PCIe: доступ к памяти соседа, коммутаторы PCIe, алгоритмическая и шинная пропускная способность NCCL, вариант через хост для сравнения и модель того, что изменил бы NVLink.","js":["multigpu.js"]}-->
+<style>
+.mg-fig{min-height:300px}
+.mg-tab td,.mg-tab th{font-variant-numeric:tabular-nums}.mg-tab td.n,.mg-tab th.n{text-align:right}
+.mg-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.mg-key i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:3px}
+@media(forced-colors:active){.mg-key i{forced-color-adjust:none}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 15</div>
+<h1>Несколько видеокарт: копирование, коммутаторы PCIe и all-reduce</h1>
+<p class="lead">До сих пор каждая глава работала с одной видеокартой. На хосте, где записана эта глава, восемь карт GeForce RTX 2080 Ti на PCIe 3.0 без NVLink. Четыре из них стоят под одним коммутатором PCIe, четыре — под другим, и у каждого коммутатора один восходящий канал к процессору и его памяти. Виджет ниже рисует это дерево и путь, по которому идёт передача. Выберите передачу, чтобы увидеть, через какие каналы она проходит.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="tS" style="margin-bottom:12px"></div>
+  <div class="fig mg-fig" id="tF"><svg id="tG" role="img" aria-label="Восемь видеокарт под двумя коммутаторами PCIe ниже процессора и памяти хоста, с путём выбранной передачи"></svg></div>
+  <div class="mg-key" id="tK"></div>
+  <p class="cap" id="tC"></p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="peer-sec">
+<div class="w g2">
+<div>
+<h2 id="peer">Доступ к памяти соседа и копирование через хост</h2>
+<p>CUDA позволяет одной видеокарте читать и писать память другой напрямую, по PCIe или NVLink, если драйвер включает для этой пары <b>доступ к памяти соседа</b> (peer access). <code>cudaDeviceCanAccessPeer</code> сообщает, возможен ли он, а <code>cudaMemcpyPeer</code> копирует между двумя видеокартами в любом случае. Без доступа к памяти соседа драйвер ведёт копию через буфер в памяти хоста, и данные поднимаются с первой видеокарты и опускаются на вторую.</p>
+<p>На этом хосте <code>cudaDeviceCanAccessPeer</code> вернул <span id="pA"></span>. Журнал самой NCCL в том же прогоне пишет «P2P is disabled» для каждой из 24 упорядоченных пар с общим коммутатором, а каждую пару, которую использует, под одним коммутатором или через два, соединяет через SHM, разделяемую память хоста (<a id="pLog" href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_nccl-info-8.txt">его исходный файл</a>). Запись показывает, что доступ к памяти соседа выключен, но не показывает почему.</p>
+<codefile src="programs/15-multigpu/p2p.cu" lang="cuda" lines="60-81"/>
+<runlog src="runs/latest/15-multigpu_topo.txt" lines="1-9"/>
+<p class="cap"><code>nvidia-smi topo -m</code> в начале части прогона с несколькими видеокартами. PIX: между двумя видеокартами не больше одного моста PCIe, здесь общий коммутатор. NODE: через мосты хоста одного процессора. Ни у одной пары нет NV#, соединения NVLink.</p>
+</div>
+<div class="co predict" id="p-copy" data-right="b">
+  <div class="h">Предскажите</div>
+  <p>Программа копирует 1 ГиБ с GPU 0 на GPU 1, у которых общий коммутатор, и с GPU 0 на GPU 4, у которых коммутаторы разные. Ни у одной пары нет доступа к памяти соседа, поэтому обе копии поднимаются в память хоста и опускаются обратно. Канал PCIe передаёт данные в обе стороны одновременно, в каждую с полной скоростью. Как соотносятся две копии?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>с GPU 0 на 1 примерно вдвое быстрее: путь не выходит за один коммутатор</button>
+    <button class="btn" data-o="b"><b>B</b>скорость примерно одинаковая</button>
+    <button class="btn" data-o="c"><b>C</b>с GPU 0 на 4 быстрее: она идёт через два восходящих канала, а не через один</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Обе копии проходят восходящий канал коммутатора GPU 0 вверх и восходящий канал вниз. Для GPU 0 → 1 это один и тот же канал в двух направлениях, а канал PCIe передаёт каждое направление с полной скоростью, поэтому по модели коммутатор не важен. <span id="pB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="copy-sec">
+<div class="w g2">
+  <div>
+    <h2 id="copies">Записано: копирование между видеокартами</h2>
+    <p>Программа измеряет <code>cudaMemcpyPeerAsync</code> от 1 МиБ до 1 ГиБ для двух пар под одним коммутатором (PIX) и двух пар под разными коммутаторами (NODE), а также скорость копирования из закреплённой памяти хоста на каждую видеокарту как потолок PCIe.</p>
+    <p id="cP" data-gate="p-copy"></p>
+    <div data-gate="p-copy"><runlog src="runs/latest/15-multigpu_p2p.tsv" lines="78-115"/></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB" data-gate="p-copy"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="ar-sec">
+<div class="w g2">
+<div>
+<h2 id="allreduce">All-reduce: алгоритмическая и шинная пропускная способность</h2>
+<p><b>All-reduce</b> оставляет на каждой видеокарте поэлементную сумму буферов всех видеокарт. Это шаг обучения с параллелизмом по данным, который складывает градиенты. NCCL, библиотека коллективных операций NVIDIA, выполняет его для больших буферов по кольцу. Каждая видеокарта отправляет долю данных соседу и получает от другого соседа за 2(n − 1) шагов по S ÷ n байт, так что всего каждая видеокарта отправляет и получает 2(n − 1) ÷ n × S байт.</p>
+<p>nccl-tests, тест NVIDIA для NCCL, сообщает две скорости (его <a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md">PERFORMANCE.md</a>). <b>Алгоритмическая пропускная способность</b> algbw = S ÷ t для S байт на видеокарту. <b>Шинная пропускная способность</b> busbw = algbw × 2(n − 1) ÷ n — скорость, которую выдерживает канал каждой видеокарты в кольце; по словам документа, её можно сравнивать «с пиковой пропускной способностью оборудования независимо от числа участников». Программа курса вычисляет обе так же.</p>
+<codefile src="programs/15-multigpu/allreduce.cu" lang="cuda" lines="103-118"/>
+<p>Без доступа к памяти соседа NCCL соединяет соседей через память хоста, и её журнал называет транспорт каждого соединения SHM, разделяемая память хоста. В all-reduce каждая видеокарта отправляет и получает одновременно.</p>
+</div>
+<div class="co predict" id="p-pair" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>NCCL выполняет all-reduce буфера в 1 ГиБ на GPU 0 и 1, под одним коммутатором, и на GPU 0 и 4, под двумя. Обе видеокарты пары одновременно отправляют данные вверх, в память хоста, и получают их оттуда, а каждый коммутатор связан с хостом своим единственным восходящим каналом. У какой пары шинная пропускная способность выше?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>у GPU 0 и 1: они ближе друг к другу</button>
+    <button class="btn" data-o="b"><b>B</b>ни у какой: обе пары используют каналы одного вида</button>
+    <button class="btn" data-o="c"><b>C</b>у GPU 0 и 4, до двух раз</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> GPU 0 и 1 отправляют вверх по одному и тому же восходящему каналу и получают по нему же, так что в каждом направлении две передачи делят один канал. У GPU 0 и 4 по своему восходящему каналу. <span id="pC"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="arrec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ar-recorded">Записано: all-reduce на 2, 4 и 8 видеокартах</h2>
+    <p class="m" id="aW">Ответьте на вопрос выше, чтобы увидеть записанные скорости.</p>
+    <p id="aP" data-gate="p-pair"></p>
+    <table class="stack mg-tab" data-gate="p-pair"><thead><tr><th>GPU</th><th class="n">algbw</th><th class="n">busbw</th><th class="n">делят канал</th><th class="n">предел <span class="tag mod">модель</span></th></tr></thead><tbody id="aTab"></tbody></table>
+    <p class="cap" id="aU" data-gate="p-pair"></p>
+    <details class="reveal" data-gate="p-pair"><summary>Исходные записи для 2 и 4 видеокарт</summary><runlog src="runs/latest/15-multigpu_allreduce_2pix.tsv" lines="19-56"/><runlog src="runs/latest/15-multigpu_allreduce_2node.tsv" lines="19-56"/><runlog src="runs/latest/15-multigpu_allreduce_4.tsv" lines="21-39"/></details>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="aL"></div>
+    <div id="aM" style="margin-bottom:10px"></div>
+    <div class="fig" id="aF" data-gate="p-pair"><svg id="aG" role="img" aria-label="Записанная пропускная способность all-reduce в зависимости от размера буфера для 2, 4 и 8 видеокарт и варианта через хост"></svg></div>
+    <div class="mg-key" id="aK"></div>
+    <p class="cap" id="aT"></p>
+    <div data-gate="p-pair"><runlog src="runs/latest/15-multigpu_allreduce_8.tsv" lines="25-44"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="nv-sec">
+<div class="w">
+<div class="g2">
+  <div>
+    <h2 id="nvlink">Что изменил бы NVLink: модель</h2>
+    <p>NVLink — прямое соединение видеокарт NVIDIA. По описанию архитектуры Turing у чипа TU102 в RTX 2080 Ti два канала NVLink x8, каждый до 25 ГБ/с в каждую сторону, то есть 50 ГБ/с в каждую сторону через мост NVLink, и мост соединяет две карты. По описанию архитектуры Volta у видеокарты для центров обработки данных V100 шесть каналов и всего 300 ГБ/с, а серверные платы соединяют восемь таких карт сеткой. Ничего из этого в курсе не измерялось; панель лишь подставляет цифры производителя в модель кольца.</p>
+    <p>В модели кольца all-reduce S байт на n видеокартах длится 2(n − 1) ÷ n × S ÷ B, если канал каждой видеокарты передаёт B байт в секунду в каждую сторону, то есть busbw = B. Выберите размер буфера, чтобы сравнить записанные пары с парой, соединённой мостом NVLink.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="nL"></div>
+    <label class="lbl" for="nS"><span>Буфер на видеокарту</span> <b id="nSv"></b></label>
+    <input type="range" id="nS" min="13" max="30" step="1" value="30" style="min-height:44px;width:100%">
+    <div id="nB" style="margin-top:12px"></div>
+    <p class="cap" id="nT"></p>
+  </div>
+</div>
+<div style="max-width:80ch;margin-top:24px">
+    <div class="co think"><div class="h">Подумайте</div>
+    <p id="kQ"></p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p id="kA"></p></details>
+    </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="end-sec">
+<div class="w">
+  <h2 id="nolive">Почему в этой главе нет живого замера</h2>
+  <p>Странице WebGPU достаётся один адаптер, одна видеокарта, поэтому браузер не может измерить копирование или all-reduce между видеокартами. Чтобы запустить программы этой главы, нужна машина как минимум с двумя видеокартами NVIDIA, CUDA 12 и NCCL; команды для двух видеокарт есть на <a href="instructors.html#rerun">странице «Преподавателям»</a>. Сначала запустите <code>nvidia-smi topo -m</code>: на машине с NVLink или с доступом к памяти соседа по PCIe те же программы идут другими путями, и модель выше подскажет, чего ждать.</p>
+</div>
+</section>

@@ -1,0 +1,40 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# bytes	n input bytes read once
+# grid	544 blocks of 256 threads for the two hand-written kernels
+table	histogram
+data	variant	n	ms	gbps	check
+uniform	global_atomics	16777216	4.5254	3.7	ok
+uniform	shared_private	16777216	0.0413	406.1	ok
+uniform	cub	16777216	0.0472	355.2	ok
+uniform	global_atomics	67108864	18.0884	3.7	ok
+uniform	shared_private	67108864	0.1532	438.0	ok
+uniform	cub	67108864	0.1628	412.3	ok
+uniform	global_atomics	268435456	72.3306	3.7	ok
+uniform	shared_private	268435456	0.6584	407.7	ok
+uniform	cub	268435456	0.6164	435.5	ok
+skewed	global_atomics	16777216	7.0356	2.4	ok
+skewed	shared_private	16777216	0.1414	118.6	ok
+skewed	cub	16777216	0.0958	175.1	ok
+skewed	global_atomics	67108864	28.1219	2.4	ok
+skewed	shared_private	67108864	0.5431	123.6	ok
+skewed	cub	67108864	0.3475	193.1	ok
+skewed	global_atomics	268435456	112.4689	2.4	ok
+skewed	shared_private	268435456	2.1516	124.8	ok
+skewed	cub	268435456	1.3540	198.2	ok
+single	global_atomics	16777216	9.2533	1.8	ok
+single	shared_private	16777216	0.2703	62.1	ok
+single	cub	16777216	0.0407	411.9	ok
+single	global_atomics	67108864	36.9954	1.8	ok
+single	shared_private	67108864	1.0609	63.3	ok
+single	cub	67108864	0.1270	528.5	ok
+single	global_atomics	268435456	147.9619	1.8	ok
+single	shared_private	268435456	4.2210	63.6	ok
+single	cub	268435456	0.4731	567.4	ok

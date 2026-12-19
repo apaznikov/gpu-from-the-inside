@@ -8,7 +8,7 @@ const PEAK = 13.4e3, BW = 616;   // vendor figures for the RTX 2080 Ti: GFLOP/s 
 
 const S_ = RU ? {
   kn: ['Наивное', 'Коалесцированное', 'Тайлы в разделяемой памяти', 'Регистровые тайлы'],
-  step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на прогноз ниже',
+  step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на вопрос «Предскажите» ниже',
   kv: ['ГФЛОП/с', 'потоков в блоке', 'элементов C на поток', 'загрузок из глобальной памяти на FMA', 'чтений разделяемой памяти на FMA', 'секторов на загрузку варпа, A · B'],
   hT: [
     (k, n) => `Поток считает один элемент C. На шаге k = ${k} из ${n} каждый поток сам читает одно число A и одно число B из глобальной памяти. Соседние потоки берут соседние строки C, и варп образует столбик 16 × 2, а его загрузка A задевает 16 строк.`,
@@ -38,7 +38,7 @@ const S_ = RU ? {
   fT: (link, ridge, feed, got) => `Roofline (${link}) ограничивает ядро по его интенсивности. Левее точки излома, около ${ridge} ФЛОП на байт, где наклонная крыша пересекает пик FP32, предел задаёт DRAM. Здесь интенсивность посчитана по коду, как будто каждая загрузка идёт в DRAM. Точки наивных ядер лежат выше крыши памяти. Значит, часть повторных чтений обслужили L1 и L2, и настоящая интенсивность этих ядер правее. Регистровые тайлы стоят на 16 ФЛОП на байт, левее точки излома. При такой интенсивности DRAM могла бы питать около ${feed} ГФЛОП/с, а ядро даёт ${got}, поэтому ограничивает его не DRAM. Предел лежит внутри SM, где загрузки из разделяемой памяти и слоты выдачи питают FMA (см. раздел о регистровых тайлах).`, ch9s: 'глава 9',
   v: ['Наивное, по строкам', 'Наивное, по столбцам', 'Тайлы 16 × 16', 'Регистры 4 × 4', 'Регистры 8 × 8'],
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер сделан на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
+  done: n => `<b>Готово.</b> Замер сделан на ${n}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   liveL: (n, N) => `Ваша видеокарта: ${n}, n = ${N}, ГФЛОП/с`, modelL: 'Для масштаба: запись CUDA на RTX 2080 Ti, ГФЛОП/с — не ваша видеокарта',
   ok: 'проверено', bad: 'ошибка в результате',
   bKV: ['ГФЛОП/с, лучшая версия', 'быстрее версии 1', 'проверка'],
@@ -76,7 +76,7 @@ const S_ = RU ? {
   fT: (link, ridge, feed, got) => `A roofline (${link}) bounds a kernel by its intensity. Left of the ridge point, at about ${ridge} FLOP per byte, where 616 GB/s × intensity meets the FP32 peak, DRAM sets the limit. Here intensity is counted from the code as if every load went to DRAM. The naive kernels sit above the memory roof, so L1 and L2 served part of the repeated reads and their real intensity lies further right. The register tiles sit at 16 FLOP per byte, left of the ridge. At that intensity DRAM could still feed about ${feed} GFLOP/s, and the kernel reaches ${got}, so DRAM is not what limits it. The limit lies inside the SM, where shared-memory loads and issue slots feed the FMAs (see the register-tile section).`, ch9s: 'chapter 9',
   v: ['Naive, by rows', 'Naive, by columns', 'Tiles 16 × 16', 'Registers 4 × 4', 'Registers 8 × 8'],
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
+  done: n => `<b>Done.</b> Measured on ${n}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   liveL: (n, N) => `Your GPU: ${n}, n = ${N}, GFLOP/s`, modelL: 'For scale: the CUDA record on an RTX 2080 Ti, GFLOP/s, not your GPU',
   ok: 'checked', bad: 'wrong result',
   bKV: ['GFLOP/s, best version', 'faster than version 1', 'check'],
@@ -391,4 +391,33 @@ $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);
 safe(drawBench);
 initBench();
+}
+
+/* ---------- recorded (runs/2026-12-20): cuBLASLt and CUTLASS beside the chapter's kernels ---------- */
+{
+const {$, nf, rec, lang, safe, esc} = G;
+const L = (en, ru) => lang === 'ru' ? ru : en;
+safe(() => {
+  const R = rec('06-matmul_libraries', 'kernels'), old = rec('06-matmul_matmul', 'kernels');
+  if (!R || !$('lbB')) return;
+  const ns = [...new Set(R.map(r => r.n))];
+  const NAME = {naive: L('naive', 'наивное'), coalesced: L('coalesced', 'коалесцированное'), smem_tiles: L('shared-memory tiles', 'тайлы в разделяемой памяти'), register_tiles: L('register tiles', 'регистровые тайлы'), cublas: 'cuBLAS', cublaslt: 'cuBLASLt', cutlass_simt: 'CUTLASS SIMT'};
+  const at = (n, k) => R.find(r => r.n === n && r.kernel === k);
+  let cur = 0;
+  const draw = () => {
+    const n = ns[cur], mx = Math.max(...R.map(r => r.gflops));
+    G.bars($('lbB'), R.filter(r => r.n === n).map(r => ({label: NAME[r.kernel] || esc(r.kernel), value: r.gflops, cls: ['cublas', 'cublaslt', 'cutlass_simt'].includes(r.kernel) ? 'lo' : '', text: nf(r.gflops)})), mx);
+    $('lbT').innerHTML = L(`n = ${n}: cuBLASLt at ${nf(at(n, 'cublaslt').gflops / at(n, 'cublas').gflops * 100, 1)}% of cuBLAS and CUTLASS at ${nf(at(n, 'cutlass_simt').gflops / at(n, 'cublas').gflops * 100, 1)}%. One scale for both sizes.`,
+      `n = ${n}: cuBLASLt — ${nf(at(n, 'cublaslt').gflops / at(n, 'cublas').gflops * 100, 1)}% от cuBLAS, CUTLASS — ${nf(at(n, 'cutlass_simt').gflops / at(n, 'cublas').gflops * 100, 1)}%. Шкала одна для обоих размеров.`);
+  };
+  $('lbL').innerHTML = G.recLabel('06-matmul_libraries', L('SGEMM, GFLOP/s', 'SGEMM, ГФЛОП/с'));
+  G.seg($('lbM'), ns.map(n => `n = ${n}`), 0, i => { cur = i; safe(draw); });
+  draw();
+  const n0 = ns[0], n1 = ns[ns.length - 1], hand = ['naive', 'coalesced', 'smem_tiles', 'register_tiles'];
+  const dev = old ? Math.max(...hand.map(k => { const o = old.find(r => r.kernel === k); return o ? Math.abs(at(n0, k).gflops / o.gflops - 1) : 0; })) : null;
+  const zero = R.every(r => r.max_rel_err === 0);
+  const drop = k => at(n1, k).gflops / at(n0, k).gflops - 1, LIB = ['cublas', 'cublaslt', 'cutlass_simt'].map(k => -drop(k) * 100), lo = Math.min(...LIB), hi = Math.max(...LIB);
+  $('lbP').innerHTML = L(`${dev !== null ? `At n = ${n0} the chapter's four kernels run within ${nf(dev * 100, 1)}% of their rates in the record above, made eight days earlier on the same model of GPU. ` : ''}cuBLASLt and cuBLAS stay within ${nf(Math.max(...ns.map(n => Math.abs(at(n, 'cublaslt').gflops / at(n, 'cublas').gflops - 1))) * 100, 1)}% of each other, as two interfaces to the same kernels should. CUTLASS's default SGEMM reached ${nf(at(n0, 'cutlass_simt').gflops / at(n0, 'cublas').gflops * 100, 1)}% and ${nf(at(n1, 'cutlass_simt').gflops / at(n1, 'cublas').gflops * 100, 1)}% of cuBLAS at the two sizes recorded, where the prediction written before the run was 60 to 90%. At these sizes a template library with the tiles of this chapter is level with the vendor library. ${zero ? 'Every kernel at both sizes matched cuBLAS bit for bit (largest relative difference 0), as in the record above; at other sizes a library may split the sum over k and round differently. ' : ''}From ${n0} to ${n1} the libraries lost ${nf(lo, 0)} to ${nf(hi, 0)}% of their rate and the register tiles ${nf(-drop('register_tiles') * 100, 1)}%. Each number is one process, and identical code varied by 3 to 37% between processes in this run (<a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/README.md">see the run's README</a>), so the record does not establish that trend.`,
+    `${dev !== null ? `При n = ${n0} четыре ядра главы работают в пределах ${nf(dev * 100, 1)}% от своих скоростей в записи выше, сделанной на восемь дней раньше на видеокарте той же модели. ` : ''}cuBLASLt и cuBLAS расходятся не больше чем на ${nf(Math.max(...ns.map(n => Math.abs(at(n, 'cublaslt').gflops / at(n, 'cublas').gflops - 1))) * 100, 1)}%, как и положено двум интерфейсам к одним и тем же ядрам. SGEMM CUTLASS по умолчанию достиг ${nf(at(n0, 'cutlass_simt').gflops / at(n0, 'cublas').gflops * 100, 1)}% и ${nf(at(n1, 'cutlass_simt').gflops / at(n1, 'cublas').gflops * 100, 1)}% от cuBLAS на двух записанных размерах, а прогноз, записанный до прогона, был 60–90%. На этих размерах библиотека шаблонов с тайлами этой главы держится наравне с библиотекой производителя. ${zero ? 'Каждое ядро на обоих размерах совпало с cuBLAS до бита (наибольшая относительная разница 0), как и в записи выше; на других размерах библиотека может делить сумму по k на части и округлять иначе. ' : ''}От ${n0} к ${n1} библиотеки потеряли от ${nf(lo, 0)} до ${nf(hi, 0)}% скорости, а регистровые тайлы — ${nf(-drop('register_tiles') * 100, 1)}%. Каждое число получено в одном процессе, а один и тот же код в этом прогоне расходился между процессами на 3–37% (<a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/README.md">см. README прогона</a>), так что эту тенденцию запись не устанавливает.`);
+});
 }

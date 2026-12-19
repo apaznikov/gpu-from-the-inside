@@ -36,7 +36,7 @@ const S_ = RU ? {
   ver: ['шаг 1', 'шаг 2', 'шаг 3', 'шаг 4', 'шаг 7', 'шаг 8', 'копирование'],
   liveL: n => `ГБ/с прочитано (копирование: прочитано + записано), ваша видеокарта: ${n}`, modelL: 'Доля скорости копирования по модели, не замер',
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер на: ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
+  done: n => `<b>Готово.</b> Замер на: ${n}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   noSg: 'нет subgroups', bad: 'сумма не сошлась',
   liveT: (a, b, pc) => `От шага 1 до лучшего — ×${a}. Лучший шаг даёт ${b} ГБ/с, ${pc}% скорости копирования. Все суммы сверены с суммой на процессоре.`,
   modelT: 'Пунктир показывает модель, в которой ядро упирается либо в память, либо в число выданных шагов варпов и барьеров из таблицы выше, смотря что медленнее. Константа подобрана грубо, поэтому модель предсказывает форму кривой, но не сами числа.',
@@ -73,7 +73,7 @@ const S_ = RU ? {
   ver: ['step 1', 'step 2', 'step 3', 'step 4', 'step 7', 'step 8', 'copy'],
   liveL: n => `GB/s read (copy: read + written), your GPU: ${n}`, modelL: 'Share of copy speed in a model, not a measurement',
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on: ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
+  done: n => `<b>Done.</b> Measured on: ${n}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   noSg: 'no subgroups', bad: 'sum does not match',
   liveT: (a, b, pc) => `From step 1 to the best: ×${a}. The best step reaches ${b} GB/s, ${pc}% of the copy rate. Every sum was checked against the CPU's.`,
   modelT: 'Dashed: a model in which a kernel is limited either by memory or by the warp-level steps and barriers counted in the table above, whichever is slower. The constant is rough, so the model predicts the shape of the curve but not the numbers.',
@@ -304,4 +304,27 @@ $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);
 safe(drawBench);
 initBench();
+}
+
+/* ---------- recorded (runs/2026-12-20): the occupancy API and one launch with grid.sync() ---------- */
+{
+const {$, nf, rec, lang, safe} = G;
+const L = (en, ru) => lang === 'ru' ? ru : en;
+safe(() => {
+  const K = rec('05-reduction_occupancy', 'kernels'), O = rec('05-reduction_occupancy', 'occupancy'), S1 = rec('05-reduction_occupancy', 'single_kernel');
+  if (!K || !O || !S1 || !$('oaR')) return;
+  const regs = K.map(k => k.regs_per_thread), occ = O.map(o => o.occupancy), sug = [...new Set(K.map(k => k.suggested_block))];
+  const bs = [...new Set(O.map(o => o.block))], same = Math.min(...occ) === Math.max(...occ);
+  const steps = K.map(k => (k.kernel.match(/^r(\d+)_/) || [])[1]).filter(Boolean);
+  $('oaR').innerHTML = L(`The program asked about ${steps.length} of the chapter's eight kernels (steps ${steps.join(', ')}) and the grid-sync kernel. They use ${Math.min(...regs)} to ${Math.max(...regs)} registers per thread${same ? `, and every one of them reaches an occupancy of ${nf(occ[0] * 100)}% at every block size from ${bs[0]} to ${bs[bs.length - 1]}` : ''}. The suggested block is ${sug.join(' or ')} threads. Occupancy is the same for all the kernels it asked about, so it does not explain why their times differ. <span class="tag rec">${G.t('recorded')}</span>`,
+    `Программа спросила о ${steps.length} из восьми ядер главы (шаги ${steps.join(', ')}) и о ядре с барьером для сетки. Они используют от ${Math.min(...regs)} до ${Math.max(...regs)} регистров на поток${same ? `, и каждое достигает занятости ${nf(occ[0] * 100)}% при любом размере блока от ${bs[0]} до ${bs[bs.length - 1]}` : ''}. Предлагаемый размер блока — ${sug.join(' или ')} ${G.pl(sug[sug.length - 1], 'поток', 'потока', 'потоков')}. Занятость у всех ядер, о которых спросила программа, одна и та же, поэтому разницу в их времени она не объясняет. <span class="tag rec">${G.t('recorded')}</span>`);
+  const two = S1.find(r => r.variant === 'two_launches_r8'), one = S1.find(r => r.variant === 'one_launch_grid_sync');
+  const per = (G.recMeta('05-reduction_occupancy').grid_sync_blocks || '').match(/\((\d+)/);
+  $('oaL').innerHTML = G.recLabel('05-reduction_occupancy', L('the warp-shuffle reduction to one number, 2<sup>25</sup> floats', 'редукция с обменом внутри варпа до одного числа, 2<sup>25</sup> чисел float'));
+  $('oaKV').innerHTML = [[nf(two.ms, 4) + ' ' + L('ms', 'мс'), L('two launches', 'два запуска')], [nf(one.ms, 4) + ' ' + L('ms', 'мс'), L('one launch, grid.sync()', 'один запуск, grid.sync()')],
+    [nf(one.blocks), L(`blocks, ${per ? per[1] : '?'} per SM`, `блоков, по ${per ? per[1] : '?'} на SM`)]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  const d = (one.ms - two.ms) * 1000;
+  $('oaT').innerHTML = L(`Both versions read at about ${nf(two.gbps, 0)} GB/s and produce the right sum. They differ by ${nf(Math.abs(d), 1)} µs, ${nf(Math.abs(d) / 10 / two.ms, 1)}% of the time, which is less than identical code varied between processes in this run. A second launch and a grid-wide barrier both cost little against about ${nf(two.ms * 1000, 0)} µs of reading; the cooperative launch is worth having when a kernel needs many barriers across the grid, not one.`,
+    `Обе версии читают со скоростью около ${nf(two.gbps, 0)} ГБ/с и дают верную сумму. Они различаются на ${nf(Math.abs(d), 1)} мкс, ${nf(Math.abs(d) / 10 / two.ms, 1)}% времени, а это меньше, чем один и тот же код расходился между процессами в этом прогоне. Второй запуск и барьер для всей сетки стоят мало по сравнению с примерно ${nf(two.ms * 1000, 0)} мкс чтения; кооперативный запуск полезен, когда ядру нужно много барьеров для всей сетки, а не один.`);
+});
 }

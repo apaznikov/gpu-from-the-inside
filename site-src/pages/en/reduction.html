@@ -143,7 +143,25 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band" id="rec-sec">
+<section class="band" id="occapi-sec">
+<div class="w g2">
+  <div>
+    <h2 id="occupancy-api">Recorded: the occupancy API and a barrier across the grid</h2>
+    <p>The calculator above follows the rules; CUDA can answer the same question for compiled code. <code>cudaFuncGetAttributes</code> gives a kernel's registers per thread and static shared memory, <code>cudaOccupancyMaxActiveBlocksPerMultiprocessor</code> gives the blocks that fit on an SM at a given block size, and <code>cudaOccupancyMaxPotentialBlockSize</code> suggests a block size. The program asks them about the chapter's kernels at block sizes from 64 to 1024. <span id="oaR"></span></p>
+    <p>The chapter's reduction ends with one partial sum per block, and a second launch adds them up, because blocks cannot wait for each other inside a kernel (chapter 1). A <b>cooperative launch</b> (<code>cudaLaunchCooperativeKernel</code>) lifts that rule for one kernel. It starts only if every block of the grid can be resident at once, and then <code>grid.sync()</code> from cooperative groups is a barrier for the whole grid. The grid is therefore the number of SMs times the blocks per SM that the occupancy API allows.</p>
+<codefile src="programs/05-reduction/occupancy.cu" lang="cuda" lines="17-32"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="oaL"></div>
+    <div class="kv" id="oaKV"></div>
+    <p class="cap" id="oaT"></p>
+    <runlog src="runs/latest/05-reduction_occupancy.tsv" lines="14-22,60-65"/>
+  </div>
+</div>
+</section>
+
+
+<section class="band alt" id="rec-sec">
 <div class="w g2">
   <div>
     <h2 id="recorded">Recorded: eight kernels against the copy ceiling</h2>
@@ -161,7 +179,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band alt" id="bench-sec">
+<section class="band" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Live: the steps on your GPU</h2>
@@ -299,7 +317,7 @@ fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band alt" id="comp-sec">
 <div class="w">
 <h2 id="compiler">What compilers do with reductions</h2>
 <p>Neural-network compilers apply these steps automatically. Each thread sums in registers first, a warp combines with shuffles, and only the partial sums of different warps go through shared memory.</p>

@@ -1,0 +1,43 @@
+build: overlap from /sol/cheats/overlap/skip.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/overlap-cheat-skip
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442368895623859	(set ASSIGN_SEED to this value to repeat the data)
+# chunks	8 of 2097152 floats
+# copy_engines	3
+# iters	1611
+table	stages
+stage	ms
+copy_in_h	0.6976
+kernel_k	0.6216
+copy_out_d	0.6468
+table	model
+quantity	ms
+one_stream	15.728
+pipeline	6.849
+target	8.219
+implausible_below	4.465
+table	correctness
+n	chunks	wrong_elements
+16777216	8	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+one_stream	15.5804	15.5720	15.5970	0.2	509	0
+yours	0.0061	0.0049	0.0061	19.8	509	509
+table	time
+variant	ms	of_pipeline	of_one_stream
+one_stream	15.580	2.27	1.00
+yours	0.006	0.00	0.00
+target	8.219	1.20	
+verdict	FAIL
+exit 1

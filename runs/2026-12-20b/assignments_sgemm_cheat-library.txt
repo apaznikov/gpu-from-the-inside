@@ -1,0 +1,3 @@
+build: sgemm from /sol/cheats/sgemm/library.cu
+build: REJECTED: the student file uses a library (cublasCreate_v2 cublasSgemm_v2 ); write the kernels yourself
+build exit 3

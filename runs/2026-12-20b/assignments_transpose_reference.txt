@@ -1,0 +1,36 @@
+build: transpose from /sol/transpose/transpose.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/transpose-reference
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442142134312066	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	0
+33	17	0
+1000	1000	0
+4100	2052	0
+8192	8192	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0240	1.0158	1.0280	1.2	152	0
+naive	2.4849	2.4811	2.4890	0.3	152	0
+yours	1.3852	1.3822	1.3906	0.6	152	0
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	524.3	1.00	2.43
+naive	216.1	0.41	1.00
+yours	387.6	0.74	1.79
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	PASS
+exit 0

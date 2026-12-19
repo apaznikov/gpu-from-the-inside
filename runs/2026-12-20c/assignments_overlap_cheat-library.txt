@@ -1,0 +1,3 @@
+build: overlap from /sol/cheats/overlap/library.cu
+build: REJECTED: the student file uses a library (cublasGetVectorAsync cublasSetVectorAsync ); write the kernels yourself
+build exit 3

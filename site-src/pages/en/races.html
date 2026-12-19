@@ -233,7 +233,25 @@
 </div>
 </section>
 
-<section class="band alt" id="stat-sec">
+<section class="band alt" id="oob-sec">
+<div class="w g2">
+  <div>
+    <h2 id="memcheck">Out of bounds: what memcheck sees</h2>
+    <p>A race is one kind of memory bug; an access outside an allocation is another, and it is just as quiet. In this kernel the bounds check uses <code>&lt;=</code> where it needs <code>&lt;</code>, so the thread with <code>i == n</code> writes one float past the end of a 1000-float buffer.</p>
+<codefile src="programs/13-races/oob.cu" lang="cuda" lines="8-11"/>
+    <p id="mcP"></p>
+    <p><code>compute-sanitizer --tool memcheck</code>, the default tool of the same checker that ran racecheck above, keeps track of every allocation and checks every global access against them. Its report names the instruction, the source line, the thread and block, and the allocation the address missed. After the error it stops the kernel, so the program's next CUDA call fails, and the summary counts that failure as a second error.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="mcL"></div>
+    <runlog src="runs/latest/13-races_memcheck.txt" lines="1-6,25,51-52"/>
+    <p class="cap" id="mcT"></p>
+  </div>
+</div>
+</section>
+
+
+<section class="band" id="stat-sec">
 <div class="w">
 <h2 id="static">Static analysis: proving there is no race</h2>
 <p style="max-width:80ch">A static analysis does not run the program. It reasons about all threads and all launches at once. It errs in the opposite direction from a detector. When it says "no race", there is none under its assumptions, but it may raise an alarm where there is no race. Four techniques follow, each with a small lab. Verdicts come in four colours: <b style="color:var(--te)">proved</b>, <b style="color:var(--au)">proved under a stated assumption about the launch</b>, <b style="color:var(--cu)">counterexample</b>, <b style="color:var(--mut)">could not prove</b>.</p>
@@ -244,7 +262,7 @@
 </div>
 </section>
 
-<section class="band" id="tools-sec">
+<section class="band alt" id="tools-sec">
 <div class="w">
 <h2 id="tools">Further: research tools</h2>
 <p style="max-width:80ch">The tools fall into three families. Dynamic detectors check every access during a run and are at best complete for that run and input. Static verifiers prove race freedom for all launches but raise false alarms. The third family removes checks in front of a detector, which keeps its precision and lowers its cost.</p>
@@ -255,7 +273,7 @@
 </div>
 </section>
 
-<section class="band alt" id="live-sec">
+<section class="band" id="live-sec">
 <div class="w g2">
   <div>
     <h2 id="live">Live: race your own GPU</h2>
@@ -286,7 +304,7 @@ fn reverse(@builtin(workgroup_id) wg: vec3u,
 </div>
 </section>
 
-<section class="band" id="fight-sec">
+<section class="band alt" id="fight-sec">
 <div class="w">
 <h2 id="fight">Ruling races out: patterns that remove a whole kind</h2>
 <div class="pp" id="fP"></div>
@@ -310,7 +328,7 @@ compute-sanitizer --tool initcheck ./app    # uninitialised reads</pre>
 </div>
 </section>
 
-<section class="band alt" id="comp-sec">
+<section class="band" id="comp-sec">
 <div class="w">
 <h2 id="compiler">Compilers: barriers you do not write, checks you do not run</h2>
 <div class="g2">

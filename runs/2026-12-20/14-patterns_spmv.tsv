@@ -1,0 +1,24 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# rows	1048576 (square matrices)
+# bytes	8 per nonzero + 4 * (rows + 1) row pointers + 4 * rows for x + 4 * rows for y
+# flops	2 per nonzero
+table	matrices
+matrix	nnz	mean_row	max_row	rows_over_32
+uniform	8386706	8.00	12	0
+powerlaw	8093875	7.72	65536	25678
+table	spmv
+matrix	variant	ms	gbps	gflops	max_rel_err	check
+uniform	scalar_thread_per_row	0.6533	122.0	25.7	2.35e-07	ok
+uniform	vector_warp_per_row	0.5837	136.5	28.7	1.75e-07	ok
+uniform	cusparse	0.2580	308.8	65.0	2.26e-07	ok
+powerlaw	scalar_thread_per_row	2.8103	27.5	5.8	4.94e-06	ok
+powerlaw	vector_warp_per_row	0.6881	112.4	23.5	2.68e-07	ok
+powerlaw	cusparse	0.2540	304.5	63.7	6.84e-07	ok

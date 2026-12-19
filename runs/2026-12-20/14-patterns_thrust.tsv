@@ -1,0 +1,16 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	thrust
+operation	variant	n	ms	rate	unit	check
+sort	thrust_sort_uint32	16777216	1.829	9.175	gkeys_per_s	ok
+reduce	ch5_unrolled_last_warp_one_pass	33554432	0.2358	569.3	gbps	ok
+reduce	ch5_warp_shuffle_one_pass	33554432	0.2461	545.4	gbps	ok
+reduce	ch5_warp_shuffle_two_passes	33554432	0.2485	540.1	gbps	ok
+reduce	thrust_reduce	33554432	0.2510	534.6	gbps	ok

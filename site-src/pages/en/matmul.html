@@ -164,7 +164,26 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band" id="libs-sec">
+<div class="w g2">
+  <div>
+    <h2 id="libraries">Recorded: cuBLASLt and CUTLASS beside the chapter's kernels</h2>
+    <p>cuBLAS is not the only library route. <b>cuBLASLt</b> is its lower-level matrix-multiply interface: the caller describes the operation and the layouts, asks a heuristic for an algorithm and may add an epilogue such as a bias or an activation. <b>CUTLASS</b> is NVIDIA's open-source collection of C++ templates for matrix multiply. It spells out the tiling of this chapter level by level, from the block down to the thread, with a pipeline of stages. The program instantiates its default SGEMM on CUDA cores, without tensor cores, from the release named in its record.</p>
+<codefile src="programs/06-matmul/libraries.cu" lang="cuda" lines="69-76"/>
+    <p id="lbP" data-gate="p-err"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lbL"></div>
+    <div id="lbM" style="margin-bottom:10px"></div>
+    <div id="lbB"></div>
+    <p class="cap" id="lbT"></p>
+    <div data-gate="p-err"><runlog src="runs/latest/06-matmul_libraries.tsv" lines="12-29"/></div>
+  </div>
+</div>
+</section>
+
+
+<section class="band alt" id="comp-sec">
 <div class="w">
 <h2 id="compiler">What cuBLAS still does, and who writes it for you</h2>
 <div style="max-width:80ch">

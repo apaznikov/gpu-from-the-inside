@@ -1,0 +1,33 @@
+build: scan from /sol/scan/scan.cu
+build: ok, /tmp/tmp.SDIUMCczHl/scan-reference
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443429975402013	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	wrong_elements
+1	0
+31	0
+1024	0
+1025	0
+1048576	0
+16777219	0
+16777216	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cub	0.2640	0.2580	0.2662	3.1	398	0
+yours	0.5195	0.5182	0.5202	0.4	398	0
+table	speed
+variant	gbps	of_cub
+cub	508.4	1.00
+yours	258.3	0.51
+target		0.30
+verdict	PASS
+exit 0

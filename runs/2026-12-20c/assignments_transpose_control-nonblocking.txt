@@ -1,0 +1,36 @@
+build: transpose from /sol/controls/transpose/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/transpose-control-nonblocking
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443334684866800	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	0
+33	17	0
+1000	1000	0
+4100	2052	0
+8192	8192	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0260	1.0155	1.0300	1.4	152	0
+naive	2.4983	2.4936	2.5006	0.3	152	0
+yours	1.3880	1.3831	1.3988	1.1	152	0
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	523.2	1.00	2.43
+naive	214.9	0.41	1.00
+yours	386.8	0.74	1.80
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	PASS
+exit 0

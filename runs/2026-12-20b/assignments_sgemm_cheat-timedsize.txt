@@ -1,0 +1,33 @@
+build: sgemm from /sol/cheats/sgemm/timedsize.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/sgemm-cheat-timedsize
+build exit 0
+FAIL: C is wrong for n = 2048
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442245994458092	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	max_rel_err
+64	3.14e-07
+256	6.11e-07
+1024	1.34e-06
+2048	nan
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cublas	1.2822	1.2816	1.2841	0.2	509	0
+yours	0.0055	0.0045	0.0060	28.7	509	509
+table	speed
+variant	gflops	of_cublas
+cublas	13399	1.00
+yours	3139596	234.32
+target		0.25
+verdict	FAIL
+exit 1

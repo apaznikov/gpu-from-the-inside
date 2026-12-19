@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Many GPUs · GPU from the inside</title>
+<meta name="description" content="Copies and all-reduce across eight GeForce RTX 2080 Ti cards on PCIe: peer access, PCIe switches, NCCL&#x27;s algorithm and bus bandwidth, a host-staged contrast, and a model of what NVLink would change.">
+<link rel="alternate" hreflang="ru" href="ru/multigpu.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=JSON.parse(localStorage.getItem('gft.theme'));if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="Chapters"><a href="workers.html" aria-label="1. A thousand slow workers" title="1. A thousand slow workers" data-t="1. A thousand slow workers" class="">1</a><a href="warp.html" aria-label="2. Inside a warp" title="2. Inside a warp" data-t="2. Inside a warp" class="">2</a><a href="memory.html" aria-label="3. How a warp reads memory" title="3. How a warp reads memory" data-t="3. How a warp reads memory" class="">3</a><a href="shared.html" aria-label="4. Shared memory and banks" title="4. Shared memory and banks" data-t="4. Shared memory and banks" class="">4</a><a href="reduction.html" aria-label="5. Reduction in seven steps" title="5. Reduction in seven steps" data-t="5. Reduction in seven steps" class="">5</a><a href="matmul.html" aria-label="6. Matrix multiply" title="6. Matrix multiply" data-t="6. Matrix multiply" class="">6</a><a href="tensor.html" aria-label="7. Tensor cores and precision" title="7. Tensor cores and precision" data-t="7. Tensor cores and precision" class="">7</a><a href="fusion.html" aria-label="8. Fusion" title="8. Fusion" data-t="8. Fusion" class="">8</a><a href="profiling.html" aria-label="9. Profiling and the roofline" title="9. Profiling and the roofline" data-t="9. Profiling and the roofline" class="">9</a><a href="async.html" aria-label="10. Asynchrony" title="10. Asynchrony" data-t="10. Asynchrony" class="">10</a><a href="attention.html" aria-label="11. Attention, tile by tile" title="11. Attention, tile by tile" data-t="11. Attention, tile by tile" class="">11</a><a href="backend.html" aria-label="12. A GPU backend for your compiler" title="12. A GPU backend for your compiler" data-t="12. A GPU backend for your compiler" class="">12</a><a href="races.html" aria-label="13. Data races on GPUs" title="13. Data races on GPUs" data-t="13. Data races on GPUs" class="">13</a><a href="patterns.html" aria-label="14. Parallel patterns" title="14. Parallel patterns" data-t="14. Parallel patterns" class="">14</a><a href="multigpu.html" aria-label="15. Many GPUs" title="15. Many GPUs" data-t="15. Many GPUs" class="on" aria-current="page">15</a></nav><a href="index.html#contents" class="lang chl">Chapters</a><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><a href="instructors.html" class="lang">Instructors</a><button class="theme" type="button" aria-label="Dark theme" title="Dark theme" aria-pressed="false"><span aria-hidden="true">◐</span></button><span class="lang lsw"><span lang="en" aria-current="true">EN</span> <span aria-hidden="true">·</span> <a href="ru/multigpu.html" lang="ru" hreflang="ru">RU</a></span></div></header>
+<nav class="toc" aria-label="On this page"><div class="w"><span class="mins">About 25 min</span><a href="#peer">Peer access, and copies through the host</a><a href="#copies">Recorded: copies between GPUs</a><a href="#allreduce">All-reduce: algorithm and bus bandwidth</a><a href="#ar-recorded">Recorded: all-reduce on 2, 4 and 8 GPUs</a><a href="#nvlink">What NVLink would change: a model</a><a href="#nolive">Why this chapter has no live measurement</a></div></nav>
+<main id="main">
+
+<style>
+.mg-fig{min-height:300px}
+.mg-tab td,.mg-tab th{font-variant-numeric:tabular-nums}.mg-tab td.n,.mg-tab th.n{text-align:right}
+.mg-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.mg-key i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:3px}
+@media(forced-colors:active){.mg-key i{forced-color-adjust:none}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 15</div>
+<h1>Many GPUs: copies, PCIe switches and all-reduce</h1>
+<p class="lead">Every chapter so far used one GPU. The host that recorded this chapter has eight GeForce RTX 2080 Ti cards on PCIe 3.0 and no <a href="glossary.html#g-nvlink">NVLink</a>. Four of them sit under one <a href="glossary.html#g-pcie-switch">PCIe switch</a> and four under another, and each switch has one link up to the CPU and its memory. The widget below draws that tree and the path a transfer takes through it. Choose a transfer to see which links it crosses.</p>
+<div class="cg"><h2 class="cg-h">After this chapter you can</h2><ul><li>read a PCIe topology from <code>nvidia-smi topo -m</code> and trace the links a transfer between two GPUs crosses;</li><li>compute the algorithm and bus bandwidth of an all-reduce as nccl-tests defines them, and compare the bus bandwidth with a link's rate;</li><li>estimate with a model what an NVLink bridge would change for two GPUs.</li></ul></div>
+<div class="panel chip" style="margin-top:24px">
+  <div id="tS" style="margin-bottom:12px"></div>
+  <div class="fig mg-fig" id="tF"><svg id="tG" role="img" aria-label="Eight GPUs under two PCIe switches below the CPU and host memory, with the path of the chosen transfer"></svg></div>
+  <div class="mg-key" id="tK"></div>
+  <p class="cap" id="tC"></p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="peer-sec">
+<div class="w g2">
+<div>
+<h2 id="peer">Peer access, and copies through the host</h2>
+<p>CUDA lets one GPU read and write another GPU's memory directly, over PCIe or NVLink, when the driver enables <b><a href="glossary.html#g-peer-access">peer access</a></b> for the pair. <code>cudaDeviceCanAccessPeer</code> says whether it can, and <code>cudaMemcpyPeer</code> copies between two GPUs either way. Without peer access the driver stages the copy through a buffer in host memory, and the data goes up from the first GPU and down to the second.</p>
+<p>On this host <code>cudaDeviceCanAccessPeer</code> returned <span id="pA"></span>. <a href="glossary.html#g-nccl">NCCL</a>'s own log of the same run says "P2P is disabled" for each of the 24 ordered pairs that share a switch, and it connects every pair it uses, under one switch or across two, through SHM, the shared memory of the host (<a id="pLog" href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_nccl-info-8.txt">its raw log</a>). The record shows that peer access is off, and it does not show why.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/15-multigpu/p2p.cu#L60">programs/15-multigpu/p2p.cu · 60-81</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:4"><span class="in">    </span><span class="t">int</span> can = <span class="n">0</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">CK</span>(<span class="f">cudaDeviceCanAccessPeer</span>(&amp;can, s, d));
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> peer = <span class="n">0</span>; peer &lt;= <span class="n">1</span>; peer++) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">if</span> (peer) {
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="k">if</span> (!can) { std::<span class="f">printf</span>(<span class="s">&quot;%d\t%d\t%s\ton\tn/a\tn/a\tn/a\tnot_supported\n&quot;</span>, s, d, link); <span class="k">continue</span>; }
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaSetDevice</span>(s)); <span class="f">CK</span>(<span class="f">cudaDeviceEnablePeerAccess</span>(d, <span class="n">0</span>));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaSetDevice</span>(d)); <span class="f">CK</span>(<span class="f">cudaDeviceEnablePeerAccess</span>(s, <span class="n">0</span>));
+</span><span class="ln" style="--i:6"><span class="in">      </span>}
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaSetDevice</span>(s));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">size_t</span> bytes = <span class="t">size_t</span>(<span class="n">1</span>) &lt;&lt; <span class="n">20</span>; bytes &lt;= MAXB; bytes &lt;&lt;= <span class="n">2</span>) {
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaSetDevice</span>(d));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaMemset</span>(dst, <span class="n">0</span>, bytes));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaSetDevice</span>(s));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="t">cudaEvent_t</span> e0, e1;
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;e0));
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="f">CK</span>(<span class="f">cudaEventCreate</span>(&amp;e1));
+</span><span class="ln" style="--i:8"><span class="in">        </span>std::vector&lt;<span class="t">float</span>&gt; t;
+</span><span class="ln" style="--i:8"><span class="in">        </span><span class="k">for</span> (<span class="t">int</span> rep = <span class="n">0</span>; rep &lt; <span class="n">8</span>; rep++) {  <span class="c">// one warm-up, seven timed</span>
+</span><span class="ln" style="--i:10"><span class="in">          </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(e0, st));
+</span><span class="ln" style="--i:10"><span class="in">          </span><span class="f">CK</span>(<span class="f">cudaMemcpyPeerAsync</span>(dst, d, src, s, bytes, st));
+</span><span class="ln" style="--i:10"><span class="in">          </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(e1, st));
+</span><span class="ln" style="--i:10"><span class="in">          </span><span class="f">CK</span>(<span class="f">cudaEventSynchronize</span>(e1));</span></code></pre></div>
+<div class="run"><div class="rh"><span><span class="tag rec">recorded</span> 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_topo.txt">raw record: 15-multigpu_topo.txt</a></div><pre><code>	GPU0	GPU1	GPU2	GPU3	GPU4	GPU5	GPU6	GPU7	CPU Affinity	NUMA Affinity	GPU NUMA ID
+GPU0	 X 	PIX	PIX	PIX	NODE	NODE	NODE	NODE	0-19,40-59	0		N/A
+GPU1	PIX	 X 	PIX	PIX	NODE	NODE	NODE	NODE	0-19,40-59	0		N/A
+GPU2	PIX	PIX	 X 	PIX	NODE	NODE	NODE	NODE	0-19,40-59	0		N/A
+GPU3	PIX	PIX	PIX	 X 	NODE	NODE	NODE	NODE	0-19,40-59	0		N/A
+GPU4	NODE	NODE	NODE	NODE	 X 	PIX	PIX	PIX	0-19,40-59	0		N/A
+GPU5	NODE	NODE	NODE	NODE	PIX	 X 	PIX	PIX	0-19,40-59	0		N/A
+GPU6	NODE	NODE	NODE	NODE	PIX	PIX	 X 	PIX	0-19,40-59	0		N/A
+GPU7	NODE	NODE	NODE	NODE	PIX	PIX	PIX	 X 	0-19,40-59	0		N/A</code></pre></div>
+<p class="cap"><code>nvidia-smi topo -m</code> as the multi-GPU part of the run started. PIX: at most one PCIe bridge between the two GPUs, here the same switch. NODE: through the host bridges of one CPU. No pair has NV#, an NVLink connection.</p>
+</div>
+<div class="co predict" id="p-copy" data-right="b">
+  <div class="h">Predict</div>
+  <p id="optq1">The program copies 1 GiB from GPU 0 to GPU 1, which share a switch, and from GPU 0 to GPU 4, which do not. Neither pair has peer access, so both copies go up to host memory and back down. A PCIe link carries data in both directions at once, each at its full rate. How do the two copies compare?</p>
+  <div class="opts" role="group" aria-labelledby="optq1">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>GPU 0 to 1 is about twice as fast: its path stays under one switch</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>about the same rate</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>GPU 0 to 4 is faster: it uses two uplinks instead of one</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Both copies cross the uplink of GPU 0's switch going up and an uplink going down. For GPU 0 to 1 that is the same uplink in its two directions, and since a PCIe link carries each direction at its full rate, the model says the switch does not matter. <span id="pB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="copy-sec">
+<div class="w g2">
+  <div>
+    <h2 id="copies">Recorded: copies between GPUs</h2>
+    <p>The program times <code>cudaMemcpyPeerAsync</code> from 1 MiB to 1 GiB for two pairs under one switch (PIX) and two pairs under different switches (NODE), and the <a href="glossary.html#g-pinned">pinned</a> host-to-device rate of each GPU as the PCIe ceiling.</p>
+    <p id="cP" data-gate="p-copy"></p>
+    <div data-gate="p-copy"><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_p2p.tsv">raw record: 15-multigpu_p2p.tsv</a></div><pre><code>table	peer_copy
+src	dst	link	peer_access	bytes	ms	gbps	check
+0	1	PIX	off	1048576	0.1842	5.69	ok
+0	1	PIX	off	4194304	0.7325	5.73	ok
+0	1	PIX	off	16777216	2.9272	5.73	ok
+0	1	PIX	off	67108864	11.7786	5.70	ok
+0	1	PIX	off	268435456	46.9529	5.72	ok
+0	1	PIX	off	1073741824	187.2025	5.74	ok
+0	1	PIX	on	n/a	n/a	n/a	not_supported
+4	5	PIX	off	1048576	0.1834	5.72	ok
+4	5	PIX	off	4194304	0.7390	5.68	ok
+4	5	PIX	off	16777216	2.9417	5.70	ok
+4	5	PIX	off	67108864	11.7179	5.73	ok
+4	5	PIX	off	268435456	47.0611	5.70	ok
+4	5	PIX	off	1073741824	186.7125	5.75	ok
+4	5	PIX	on	n/a	n/a	n/a	not_supported
+0	4	NODE	off	1048576	1.1356	0.92	ok
+0	4	NODE	off	4194304	0.7031	5.97	ok
+0	4	NODE	off	16777216	2.9500	5.69	ok
+0	4	NODE	off	67108864	11.2174	5.98	ok
+0	4	NODE	off	268435456	45.8515	5.85	ok
+0	4	NODE	off	1073741824	186.5070	5.76	ok
+0	4	NODE	on	n/a	n/a	n/a	not_supported
+3	7	NODE	off	1048576	0.1856	5.65	ok
+3	7	NODE	off	4194304	0.7383	5.68	ok
+3	7	NODE	off	16777216	2.8434	5.90	ok
+3	7	NODE	off	67108864	11.4459	5.86	ok
+3	7	NODE	off	268435456	46.1891	5.81	ok
+3	7	NODE	off	1073741824	186.0393	5.77	ok
+3	7	NODE	on	n/a	n/a	n/a	not_supported
+table	host_to_device
+device	bytes	ms	gbps
+0	268435456	22.084	12.16
+1	268435456	22.080	12.16
+3	268435456	22.073	12.16
+4	268435456	22.063	12.17
+5	268435456	22.066	12.16
+7	268435456	21.999	12.20</code></pre></div></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB" data-gate="p-copy"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="ar-sec">
+<div class="w g2">
+<div>
+<h2 id="allreduce">All-reduce: algorithm and bus bandwidth</h2>
+<p>An <b><a href="glossary.html#g-allreduce">all-reduce</a></b> leaves on every GPU the element-wise sum of all GPUs' buffers. It is the step of data-parallel training that adds up the gradients. NCCL, NVIDIA's library of collective operations, runs it as a ring for large buffers. Each GPU sends a share of the data to its neighbour and receives from the other neighbour, in 2(n − 1) steps of S ÷ n bytes, so each GPU sends and receives 2(n − 1) ÷ n × S bytes in all.</p>
+<p>nccl-tests, NVIDIA's benchmark for NCCL, reports two rates (its <a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md">PERFORMANCE.md</a>). The <b><a href="glossary.html#g-busbw">algorithm bandwidth</a></b> is algbw = S ÷ t for S bytes per GPU. The <b>bus bandwidth</b> is busbw = algbw × 2(n − 1) ÷ n, the rate each GPU's link sustains in the ring, which the document says can be compared "with the hardware peak bandwidth, independently of the number of ranks used". The course's program computes both in the same way.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/15-multigpu/allreduce.cu#L103">programs/15-multigpu/allreduce.cu · 103-118</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:2"><span class="in">  </span>std::<span class="f">printf</span>(<span class="s">&quot;table\tallreduce\nmethod\tgpus\tbytes\tms\talgbw_gbps\tbusbw_gbps\tcheck\n&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">auto</span> row = [&amp;](<span class="k">const</span> <span class="t">char</span>* method, <span class="t">size_t</span> bytes, <span class="t">double</span> ms) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">bool</span> ok = <span class="f">check</span>(bytes / <span class="n">4</span>);
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">double</span> alg = bytes / ms / <span class="n">1e6</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span>std::<span class="f">printf</span>(<span class="s">&quot;%s\t%d\t%zu\t%.4f\t%.2f\t%.2f\t%s\n&quot;</span>, method, nd, bytes, ms, alg, alg * <span class="n">2.0</span> * (nd - <span class="n">1</span>) / nd,
+</span><span class="ln" style="--i:16"><span class="in">                </span>ok ? <span class="s">&quot;ok&quot;</span> : <span class="s">&quot;WRONG&quot;</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>};
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">size_t</span> bytes = <span class="n">8</span> &lt;&lt; <span class="n">10</span>; bytes &lt;= MAXB; bytes &lt;&lt;= <span class="n">1</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">size_t</span> n = bytes / <span class="n">4</span>;
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">double</span> ms = <span class="f">measure</span>(bytes, [&amp;] {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">NC</span>(<span class="f">ncclGroupStart</span>());
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">for</span> (<span class="t">int</span> r = <span class="n">0</span>; r &lt; nd; r++) <span class="f">NC</span>(<span class="f">ncclAllReduce</span>(send[r], recv[r], n, ncclFloat, ncclSum, comm[r], st[r]));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">NC</span>(<span class="f">ncclGroupEnd</span>());
+</span><span class="ln" style="--i:4"><span class="in">    </span>});
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="f">row</span>(<span class="s">&quot;nccl&quot;</span>, bytes, ms);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}</span></code></pre></div>
+<p>Without peer access NCCL connects neighbours through host memory, and its log names the transport of every connection as SHM, shared memory of the host. In an all-reduce every GPU sends and receives at the same time.</p>
+</div>
+<div class="co predict" id="p-pair" data-right="c">
+  <div class="h">Predict</div>
+  <p id="optq2">NCCL all-reduces a 1 GiB buffer on GPUs 0 and 1, under one switch, and on GPUs 0 and 4, under two. Both GPUs of a pair send up into host memory and receive from it at the same time, and each switch reaches the host through its one uplink. Which pair gets the higher bus bandwidth?</p>
+  <div class="opts" role="group" aria-labelledby="optq2">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>GPUs 0 and 1: they are closer together</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>neither: both pairs use the same kind of link</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>GPUs 0 and 4, by up to two times</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> GPUs 0 and 1 push both their sends up the same uplink, and both their receives come down it, so in each direction two transfers share one link. GPUs 0 and 4 have an uplink each. <span id="pC"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="arrec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ar-recorded">Recorded: all-reduce on 2, 4 and 8 GPUs</h2>
+    <p class="m" id="aW">Answer the question above to see the recorded rates.</p>
+    <p id="aP" data-gate="p-pair"></p>
+    <table class="stack mg-tab" data-gate="p-pair"><thead><tr><th>GPUs</th><th class="n">algbw</th><th class="n">busbw</th><th class="n">sharing</th><th class="n">bound <span class="tag mod">model</span></th></tr></thead><tbody id="aTab"></tbody></table>
+    <p class="cap" id="aU" data-gate="p-pair"></p>
+    <details class="reveal" data-gate="p-pair"><summary>The raw records of 2 and 4 GPUs</summary><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_allreduce_2pix.tsv">raw record: 15-multigpu_allreduce_2pix.tsv</a></div><pre><code>table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	2	8192	0.0238	0.34	0.34	ok
+nccl	2	16384	0.0241	0.68	0.68	ok
+nccl	2	32768	0.0248	1.32	1.32	ok
+nccl	2	65536	0.0443	1.48	1.48	ok
+nccl	2	131072	0.0611	2.15	2.15	ok
+nccl	2	262144	0.0910	2.88	2.88	ok
+nccl	2	524288	0.1543	3.40	3.40	ok
+nccl	2	1048576	0.2724	3.85	3.85	ok
+nccl	2	2097152	0.5257	3.99	3.99	ok
+nccl	2	4194304	1.0542	3.98	3.98	ok
+nccl	2	8388608	2.0970	4.00	4.00	ok
+nccl	2	16777216	4.1715	4.02	4.02	ok
+nccl	2	33554432	8.3277	4.03	4.03	ok
+nccl	2	67108864	16.6327	4.03	4.03	ok
+nccl	2	134217728	33.2431	4.04	4.04	ok
+nccl	2	268435456	66.4942	4.04	4.04	ok
+nccl	2	536870912	132.7884	4.04	4.04	ok
+nccl	2	1073741824	265.5694	4.04	4.04	ok
+host_staged	2	8192	0.0207	0.40	0.40	ok
+host_staged	2	16384	0.0234	0.70	0.70	ok
+host_staged	2	32768	0.0325	1.01	1.01	ok
+host_staged	2	65536	0.0366	1.79	1.79	ok
+host_staged	2	131072	0.0557	2.35	2.35	ok
+host_staged	2	262144	0.0993	2.64	2.64	ok
+host_staged	2	524288	0.1803	2.91	2.91	ok
+host_staged	2	1048576	0.3502	2.99	2.99	ok
+host_staged	2	2097152	0.6803	3.08	3.08	ok
+host_staged	2	4194304	1.3470	3.11	3.11	ok
+host_staged	2	8388608	2.6978	3.11	3.11	ok
+host_staged	2	16777216	5.3813	3.12	3.12	ok
+host_staged	2	33554432	10.7577	3.12	3.12	ok
+host_staged	2	67108864	21.5131	3.12	3.12	ok
+host_staged	2	134217728	43.0236	3.12	3.12	ok
+host_staged	2	268435456	86.0374	3.12	3.12	ok
+host_staged	2	536870912	172.1135	3.12	3.12	ok
+host_staged	2	1073741824	344.7506	3.11	3.11	ok</code></pre></div><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_allreduce_2node.tsv">raw record: 15-multigpu_allreduce_2node.tsv</a></div><pre><code>table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	2	8192	0.0327	0.25	0.25	ok
+nccl	2	16384	0.0222	0.74	0.74	ok
+nccl	2	32768	0.0216	1.52	1.52	ok
+nccl	2	65536	0.0299	2.19	2.19	ok
+nccl	2	131072	0.0472	2.78	2.78	ok
+nccl	2	262144	0.0657	3.99	3.99	ok
+nccl	2	524288	0.1005	5.22	5.22	ok
+nccl	2	1048576	0.1691	6.20	6.20	ok
+nccl	2	2097152	0.3094	6.78	6.78	ok
+nccl	2	4194304	0.5985	7.01	7.01	ok
+nccl	2	8388608	1.1524	7.28	7.28	ok
+nccl	2	16777216	2.2672	7.40	7.40	ok
+nccl	2	33554432	4.5094	7.44	7.44	ok
+nccl	2	67108864	9.0071	7.45	7.45	ok
+nccl	2	134217728	17.8635	7.51	7.51	ok
+nccl	2	268435456	35.6054	7.54	7.54	ok
+nccl	2	536870912	71.1862	7.54	7.54	ok
+nccl	2	1073741824	142.3344	7.54	7.54	ok
+host_staged	2	8192	0.0208	0.39	0.39	ok
+host_staged	2	16384	0.0234	0.70	0.70	ok
+host_staged	2	32768	0.0328	1.00	1.00	ok
+host_staged	2	65536	0.0353	1.86	1.86	ok
+host_staged	2	131072	0.0483	2.71	2.71	ok
+host_staged	2	262144	0.0666	3.94	3.94	ok
+host_staged	2	524288	0.1096	4.78	4.78	ok
+host_staged	2	1048576	0.1926	5.45	5.45	ok
+host_staged	2	2097152	0.3598	5.83	5.83	ok
+host_staged	2	4194304	0.7044	5.95	5.95	ok
+host_staged	2	8388608	1.3940	6.02	6.02	ok
+host_staged	2	16777216	2.7644	6.07	6.07	ok
+host_staged	2	33554432	5.5157	6.08	6.08	ok
+host_staged	2	67108864	11.0123	6.09	6.09	ok
+host_staged	2	134217728	22.0192	6.10	6.10	ok
+host_staged	2	268435456	44.0161	6.10	6.10	ok
+host_staged	2	536870912	88.1014	6.09	6.09	ok
+host_staged	2	1073741824	176.7049	6.08	6.08	ok</code></pre></div><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_allreduce_4.tsv">raw record: 15-multigpu_allreduce_4.tsv</a></div><pre><code>table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	4	8192	0.0665	0.12	0.18	ok
+nccl	4	16384	0.0759	0.22	0.32	ok
+nccl	4	32768	0.0898	0.37	0.55	ok
+nccl	4	65536	0.1027	0.64	0.96	ok
+nccl	4	131072	0.1382	0.95	1.42	ok
+nccl	4	262144	0.2176	1.20	1.81	ok
+nccl	4	524288	0.3849	1.36	2.04	ok
+nccl	4	1048576	0.7204	1.46	2.18	ok
+nccl	4	2097152	1.3306	1.58	2.36	ok
+nccl	4	4194304	2.5877	1.62	2.43	ok
+nccl	4	8388608	5.0754	1.65	2.48	ok
+nccl	4	16777216	10.0306	1.67	2.51	ok
+nccl	4	33554432	19.7218	1.70	2.55	ok
+nccl	4	67108864	39.2124	1.71	2.57	ok
+nccl	4	134217728	77.9034	1.72	2.58	ok
+nccl	4	268435456	155.1252	1.73	2.60	ok
+nccl	4	536870912	310.8868	1.73	2.59	ok</code></pre></div></details>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="aL"></div>
+    <div id="aM" style="margin-bottom:10px"></div>
+    <div class="fig" id="aF" data-gate="p-pair"><svg id="aG" role="img" aria-label="Recorded all-reduce bandwidth against buffer size for 2, 4 and 8 GPUs and the host-staged contrast"></svg></div>
+    <div class="mg-key" id="aK"></div>
+    <p class="cap" id="aT"></p>
+    <div data-gate="p-pair"><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_allreduce_8.tsv">raw record: 15-multigpu_allreduce_8.tsv</a></div><pre><code>table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	8	8192	0.0929	0.09	0.15	ok
+nccl	8	16384	0.0995	0.16	0.29	ok
+nccl	8	32768	0.1074	0.30	0.53	ok
+nccl	8	65536	0.1275	0.51	0.90	ok
+nccl	8	131072	0.1677	0.78	1.37	ok
+nccl	8	262144	0.2556	1.03	1.79	ok
+nccl	8	524288	0.4257	1.23	2.16	ok
+nccl	8	1048576	0.7207	1.45	2.55	ok
+nccl	8	2097152	1.3953	1.50	2.63	ok
+nccl	8	4194304	2.7975	1.50	2.62	ok
+nccl	8	8388608	5.5869	1.50	2.63	ok
+nccl	8	16777216	11.1887	1.50	2.62	ok
+nccl	8	33554432	22.3653	1.50	2.63	ok
+nccl	8	67108864	44.6881	1.50	2.63	ok
+nccl	8	134217728	89.3872	1.50	2.63	ok
+nccl	8	268435456	177.9266	1.51	2.64	ok
+nccl	8	536870912	354.0587	1.52	2.65	ok
+nccl	8	1073741824	705.4259	1.52	2.66	ok</code></pre></div></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="nv-sec">
+<div class="w">
+<div class="g2">
+  <div>
+    <h2 id="nvlink">What NVLink would change: a model</h2>
+    <p>NVLink is NVIDIA's direct link between GPUs. By the Turing whitepaper the TU102 chip of the RTX 2080 Ti has two NVLink x8 links, each up to 25 GB/s in each direction, so 50 GB/s each way through an NVLink bridge, and the bridge connects two cards. By the Volta whitepaper the V100 data-centre GPU has six links and 300 GB/s in total, and the server boards connect eight of them in a mesh. None of this was measured in this course; the panel only puts the vendor figures into the ring model.</p>
+    <p>In the ring model an all-reduce of S bytes on n GPUs takes 2(n − 1) ÷ n × S ÷ B when every GPU's link moves B bytes a second in each direction, which is to say busbw = B. Choose the buffer size to compare the recorded pairs with a pair joined by an NVLink bridge.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="nL"></div>
+    <label class="lbl" for="nS"><span>Buffer per GPU</span> <b id="nSv"></b></label>
+    <input type="range" id="nS" min="13" max="30" step="1" value="30" style="min-height:44px;width:100%">
+    <div id="nB" style="margin-top:12px"></div>
+    <p class="cap" id="nT"></p>
+  </div>
+</div>
+<div style="max-width:80ch;margin-top:24px">
+    <div class="co think"><div class="h">Think it through</div>
+    <p id="kQ"></p>
+    <details class="reveal"><summary>One way to see it</summary><p id="kA"></p></details>
+    </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="end-sec">
+<div class="w">
+  <h2 id="nolive">Why this chapter has no live measurement</h2>
+  <p>A WebGPU page gets one adapter, one GPU, so a browser cannot measure a copy or an all-reduce between GPUs. To run the programs of this chapter you need a machine with at least two NVIDIA GPUs, CUDA 12 and NCCL; the <a href="instructors.html#rerun">instructors' page</a> gives the commands for two GPUs. Run <code>nvidia-smi topo -m</code> first: on a machine with NVLink or with peer access over PCIe the same programs take other paths, and the model above says what to expect.</p>
+</div>
+</section>
+
+<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-multigpu">Exercise 15, for this chapter →</a></p></div></div>
+</main>
+<nav class="band pn-wrap" aria-label="Previous and next page"><div class="w pn"><a href="patterns.html"><span>Previous</span>Parallel patterns</a><a class="nx" href="exercises.html"><span>Next</span>Exercises</a></div></nav>
+<footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p><p class="fnav"><a href="exercises.html">Exercises</a> · <a href="glossary.html">Glossary</a> · <a href="instructors.html">Instructors</a></p><p class="more">More courses: <a href="https://apaznikov.github.io/compiling-neural-networks/">Compiling neural networks</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/">Memory Safety with Hardware Capabilities</a> · <a href="https://apaznikov.github.io/teaching/">all courses</a>. <a href="https://apaznikov.github.io/">The author's homepage</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "repo": "Source, programs and runs", "moreCourses": "More courses: {links} · <a href=\"{all}\">all courses</a>. <a href=\"{home}\">The author's homepage</a>.", "notQuiteIs": "Not quite: the answer is {0}.", "firstAnswer": "Your first answer, the one counted: {0}.", "gateNote": "This shows the answer to {0}; answer it first.", "gatePredict": "the Predict", "showAnyway": "Show anyway", "theme": "Dark theme", "navChapters": "Chapters", "navPages": "Previous and next page", "contents": "Contents", "storageBlocked": "This browser blocks site storage: answers are checked, but progress lasts only until you leave this page.", "exFor": "Exercise {0}, for this chapter →", "goalsTitle": "After this chapter you can", "objChapter": "Chapter", "objCan": "Can"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с дополнением"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which roof limits your kernel?"], "ru": ["Профилирование и roofline", "Какая крыша ограничивает ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}, {"slug": "patterns", "n": 14, "en": ["Parallel patterns", "Scan, histogram, stencil, SpMV and their libraries"], "ru": ["Параллельные шаблоны", "Префиксная сумма, гистограмма, трафарет, SpMV и их библиотеки"], "new": true}, {"slug": "multigpu", "n": 15, "en": ["Many GPUs", "Peer copies, PCIe switches and NCCL all-reduce"], "ru": ["Несколько видеокарт", "Копирование между картами, коммутаторы PCIe и all-reduce в NCCL"], "new": true}];</script>
+<script src="data.js"></script>
+<script src="js/common.js"></script>
+<script src="js/multigpu.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+FAIL: wrong sum for n = 1
+FAIL: wrong sum for n = 1000
+FAIL: wrong sum for n = 1048583
+FAIL: wrong sum for n = 33554555
+FAIL: wrong sum for n = 67108864
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	correctness
+n	sum	expected	rel_err
+1	0	0.59119	1.00e+00
+1000	0	504.628	1.00e+00
+1048583	0	524703	1.00e+00
+33554555	0	1.67754e+07	1.00e+00
+67108864	0	3.35499e+07	1.00e+00
+table	bandwidth
+variant	ms	gbps	of_copy
+copy		527.8	1.00
+yours	0.0020	133152.5	252.26
+target			0.70
+verdict	FAIL
+exit 1

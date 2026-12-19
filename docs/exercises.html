@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Exercises · GPU from the inside</title>
-<meta name="description" content="One auto-graded exercise per chapter: blocks and waves, divergence, sectors, banks, a reduction, shared-memory tiles, tensor-core precision, the bytes of a fused chain, the roofline, pipelines, online softmax, PTX and SASS, and a race report; plus the predictions you made in the chapters.">
+<meta name="description" content="One auto-graded exercise per chapter: blocks and waves, divergence, sectors, banks, a reduction, shared-memory tiles, tensor-core precision, the bytes of a fused chain, the roofline, pipelines, online softmax, PTX and SASS, a race report, the passes and bytes of the patterns, and the bandwidth of an all-reduce; plus the predictions you made in the chapters.">
 <link rel="alternate" hreflang="ru" href="ru/exercises.html">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
@@ -14,8 +14,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
-<header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="Chapters"><a href="workers.html" aria-label="1. A thousand slow workers" title="1. A thousand slow workers" data-t="1. A thousand slow workers" class="">1</a><a href="warp.html" aria-label="2. Inside a warp" title="2. Inside a warp" data-t="2. Inside a warp" class="">2</a><a href="memory.html" aria-label="3. How a warp reads memory" title="3. How a warp reads memory" data-t="3. How a warp reads memory" class="">3</a><a href="shared.html" aria-label="4. Shared memory and banks" title="4. Shared memory and banks" data-t="4. Shared memory and banks" class="">4</a><a href="reduction.html" aria-label="5. Reduction in seven steps" title="5. Reduction in seven steps" data-t="5. Reduction in seven steps" class="">5</a><a href="matmul.html" aria-label="6. Matrix multiply" title="6. Matrix multiply" data-t="6. Matrix multiply" class="">6</a><a href="tensor.html" aria-label="7. Tensor cores and precision" title="7. Tensor cores and precision" data-t="7. Tensor cores and precision" class="">7</a><a href="fusion.html" aria-label="8. Fusion" title="8. Fusion" data-t="8. Fusion" class="">8</a><a href="profiling.html" aria-label="9. Profiling and the roofline" title="9. Profiling and the roofline" data-t="9. Profiling and the roofline" class="">9</a><a href="async.html" aria-label="10. Asynchrony" title="10. Asynchrony" data-t="10. Asynchrony" class="">10</a><a href="attention.html" aria-label="11. Attention, tile by tile" title="11. Attention, tile by tile" data-t="11. Attention, tile by tile" class="">11</a><a href="backend.html" aria-label="12. A GPU backend for your compiler" title="12. A GPU backend for your compiler" data-t="12. A GPU backend for your compiler" class="">12</a><a href="races.html" aria-label="13. Data races on GPUs" title="13. Data races on GPUs" data-t="13. Data races on GPUs" class="">13</a></nav><a href="index.html#contents" class="lang chl">Chapters</a><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><a href="instructors.html" class="lang">Instructors</a><button class="theme" type="button" aria-label="Dark theme" title="Dark theme" aria-pressed="false"><span aria-hidden="true">◐</span></button><span class="lang lsw"><span lang="en" aria-current="true">EN</span> <span aria-hidden="true">·</span> <a href="ru/exercises.html" lang="ru" hreflang="ru">RU</a></span></div></header>
-<nav class="toc" aria-label="On this page"><div class="w"><a href="#ex-workers">1. Blocks, threads past the end, waves</a><a href="#ex-warp">2. Which warps diverge?</a><a href="#ex-memory">3. How many sectors does a warp touch?</a><a href="#ex-shared">4. Banks and conflicts</a><a href="#ex-reduction">5. Fix a reduction step, then order the kernels</a><a href="#ex-matmul">6. What a shared-memory tile saves</a><a href="#ex-tensor">7. Tensor cores: speed and precision</a><a href="#ex-fusion">8. Count the bytes of a chain</a><a href="#ex-profiling">9. Place a kernel on the roofline</a><a href="#ex-async">10. How long does a pipeline take?</a><a href="#ex-attention">11. Run online softmax by hand</a><a href="#ex-backend">12. PTX or SASS?</a><a href="#ex-races">13. Read a race report</a><a href="#predictions">Your predictions</a></div></nav>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="Chapters"><a href="workers.html" aria-label="1. A thousand slow workers" title="1. A thousand slow workers" data-t="1. A thousand slow workers" class="">1</a><a href="warp.html" aria-label="2. Inside a warp" title="2. Inside a warp" data-t="2. Inside a warp" class="">2</a><a href="memory.html" aria-label="3. How a warp reads memory" title="3. How a warp reads memory" data-t="3. How a warp reads memory" class="">3</a><a href="shared.html" aria-label="4. Shared memory and banks" title="4. Shared memory and banks" data-t="4. Shared memory and banks" class="">4</a><a href="reduction.html" aria-label="5. Reduction in seven steps" title="5. Reduction in seven steps" data-t="5. Reduction in seven steps" class="">5</a><a href="matmul.html" aria-label="6. Matrix multiply" title="6. Matrix multiply" data-t="6. Matrix multiply" class="">6</a><a href="tensor.html" aria-label="7. Tensor cores and precision" title="7. Tensor cores and precision" data-t="7. Tensor cores and precision" class="">7</a><a href="fusion.html" aria-label="8. Fusion" title="8. Fusion" data-t="8. Fusion" class="">8</a><a href="profiling.html" aria-label="9. Profiling and the roofline" title="9. Profiling and the roofline" data-t="9. Profiling and the roofline" class="">9</a><a href="async.html" aria-label="10. Asynchrony" title="10. Asynchrony" data-t="10. Asynchrony" class="">10</a><a href="attention.html" aria-label="11. Attention, tile by tile" title="11. Attention, tile by tile" data-t="11. Attention, tile by tile" class="">11</a><a href="backend.html" aria-label="12. A GPU backend for your compiler" title="12. A GPU backend for your compiler" data-t="12. A GPU backend for your compiler" class="">12</a><a href="races.html" aria-label="13. Data races on GPUs" title="13. Data races on GPUs" data-t="13. Data races on GPUs" class="">13</a><a href="patterns.html" aria-label="14. Parallel patterns" title="14. Parallel patterns" data-t="14. Parallel patterns" class="">14</a><a href="multigpu.html" aria-label="15. Many GPUs" title="15. Many GPUs" data-t="15. Many GPUs" class="">15</a></nav><a href="index.html#contents" class="lang chl">Chapters</a><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><a href="instructors.html" class="lang">Instructors</a><button class="theme" type="button" aria-label="Dark theme" title="Dark theme" aria-pressed="false"><span aria-hidden="true">◐</span></button><span class="lang lsw"><span lang="en" aria-current="true">EN</span> <span aria-hidden="true">·</span> <a href="ru/exercises.html" lang="ru" hreflang="ru">RU</a></span></div></header>
+<nav class="toc" aria-label="On this page"><div class="w"><a href="#ex-workers">1. Blocks, threads past the end, waves</a><a href="#ex-warp">2. Which warps diverge?</a><a href="#ex-memory">3. How many sectors does a warp touch?</a><a href="#ex-shared">4. Banks and conflicts</a><a href="#ex-reduction">5. Fix a reduction step, then order the kernels</a><a href="#ex-matmul">6. What a shared-memory tile saves</a><a href="#ex-tensor">7. Tensor cores: speed and precision</a><a href="#ex-fusion">8. Count the bytes of a chain</a><a href="#ex-profiling">9. Place a kernel on the roofline</a><a href="#ex-async">10. How long does a pipeline take?</a><a href="#ex-attention">11. Run online softmax by hand</a><a href="#ex-backend">12. PTX or SASS?</a><a href="#ex-races">13. Read a race report</a><a href="#ex-patterns">14. Passes, iterations and bytes of the patterns</a><a href="#ex-multigpu">15. All-reduce bandwidth and a staged copy</a><a href="#predictions">Your predictions</a></div></nav>
 <main id="main">
 
 <style>
@@ -82,6 +82,8 @@
     <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Online softmax<span class="st"></span></a></li>
     <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX and SASS<span class="st"></span></a></li>
     <li><a href="#ex-races" data-ex-mark="race-line race-mem half-barrier hist-fix">13. A race report<span class="st"></span></a></li>
+    <li><a href="#ex-patterns" data-ex-mark="scan-bytes hist-choice spmv-warp stencil-roof">14. Patterns<span class="st"></span></a></li>
+    <li><a href="#ex-multigpu" data-ex-mark="topo busbw staged">15. Many GPUs<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">The exercises need JavaScript to check answers. The answer key is on the instructors page.</p></noscript>
@@ -494,6 +496,138 @@ __syncwarp();</code></button>
 
 <section class="band alt">
 <div class="w">
+  <div class="chs">Chapter 14</div>
+  <h2 id="ex-patterns">14. Passes, iterations and bytes of the patterns</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">The passes of a scan</h3>
+  <p>A Hillis–Steele scan makes one pass over memory per step. Count the launches and the bytes it moves, reading and writing every element on every pass.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Steps = log₂ n. Bytes = steps × 2 × n × element size. See <a href="patterns.html#scan">chapter 14, scan</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sbQ"></div>
+  <label for="sbA">Kernel launches</label><input type="text" inputmode="decimal" id="sbA" autocomplete="off">
+  <label for="sbB">Bytes moved, MB (10<sup>6</sup> bytes)</label><input type="text" inputmode="decimal" id="sbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sbC">Check</button><button class="btn" id="sbN">Another one</button></div>
+  <div class="fb" id="sbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A warp of SpMV</h3>
+  <p>In the scalar kernel a warp runs its loop as long as its longest row. In the vector kernel a row of length l needs ⌈l / 32⌉ iterations of its warp. Count warp iterations, the unit in which instructions are issued.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Scalar: the largest of the 32 lengths. Vector: the sum of ⌈l / 32⌉ over the 32 rows. See <a href="patterns.html#spmv-guess">chapter 14, SpMV</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="svQ"></div>
+  <label for="svA">Warp iterations, scalar kernel</label><input type="text" inputmode="decimal" id="svA" autocomplete="off">
+  <label for="svB">Warp iterations, vector kernel, all 32 warps</label><input type="text" inputmode="decimal" id="svB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="svC">Check</button><button class="btn" id="svN">Another one</button></div>
+  <div class="fb" id="svF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A stencil on the roofline</h3>
+  <p>With perfect reuse, a sweep reads each value once and writes it once. Find the intensity, and the time of a sweep at the device-to-device copy rate that chapter 14's program measured.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Intensity = FLOP per point ÷ (2 × element size). Time = 2 × element size × N² ÷ copy rate. See <a href="patterns.html#stencil">chapter 14, stencil</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="stQ"></div>
+  <label for="stA">Intensity, FLOP per byte</label><input type="text" inputmode="decimal" id="stA" autocomplete="off">
+  <label for="stB">Time of one sweep, ms</label><input type="text" inputmode="decimal" id="stB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="stC">Check</button><button class="btn" id="stN">Another one</button></div>
+  <div class="fb" id="stF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Choose a histogram</h3>
+  <p>Chapter 14 recorded three histograms on three kinds of data: one <code>atomicAdd</code> per byte on global counters, private counters per block in shared memory, and CUB's <code>DeviceHistogram</code>.</p>
+</div>
+<div class="co check mc" data-right="c" data-ex="hist-choice">
+  <h3 class="h" id="optq9"><span>A program counts a 2<sup>28</sup>-byte image in which almost every byte has the same value, into 256 bins. Which of the three does chapter 14's record favour for such data?</span></h3>
+  <div class="opts" role="group" aria-labelledby="optq9">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>global atomics: one counter stays in L2 and serves every update</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>the privatised kernel: each block counts into its own copy</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>CUB's <code>DeviceHistogram</code></button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>One counter takes every update, so the updates queue at one address. On single-value data global atomics were the slowest of the three.</div>
+  <div class="why" data-o="b" hidden>Privatisation spreads the updates over the blocks, and it beat global atomics many times over, yet CUB was several times faster still on single-value data.</div>
+  <div class="why" data-o="c" hidden>On single-value data CUB counted several times faster than the privatised kernel. Its code merges a thread's runs of equal samples before it updates a counter, which suits this input.</div>
+  <div class="why" data-o="*" hidden>See <a href="patterns.html#histogram">chapter 14, histogram</a>.</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w">
+  <div class="chs">Chapter 15</div>
+  <h2 id="ex-multigpu">15. All-reduce bandwidth and a staged copy</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">algbw and busbw</h3>
+  <p>nccl-tests reports two bandwidths for an all-reduce of S bytes per GPU on n GPUs that takes time t. Compute both, with 1 GB/s = 10<sup>9</sup> bytes a second and 1 MiB = 2<sup>20</sup> bytes.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>algbw = S ÷ t. busbw = algbw × 2(n − 1) ÷ n. See <a href="multigpu.html#allreduce">chapter 15, all-reduce</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="bbQ"></div>
+  <label for="bbA">algbw, GB/s</label><input type="text" inputmode="decimal" id="bbA" autocomplete="off">
+  <label for="bbB">busbw, GB/s</label><input type="text" inputmode="decimal" id="bbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="bbC">Check</button><button class="btn" id="bbN">Another one</button></div>
+  <div class="fb" id="bbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A copy through the host</h3>
+  <p>Without peer access, a copy between two GPUs is staged through host memory. Take the two halves one after the other.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>t = S ÷ a + S ÷ b; rate = S ÷ t. See <a href="multigpu.html#peer">chapter 15, copies between GPUs</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sgQ"></div>
+  <label for="sgA">Time, ms</label><input type="text" inputmode="decimal" id="sgA" autocomplete="off">
+  <label for="sgB">Rate, GB/s</label><input type="text" inputmode="decimal" id="sgB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sgC">Check</button><button class="btn" id="sgN">Another one</button></div>
+  <div class="fb" id="sgF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Read a topology</h3>
+  <p>On a host with four GPUs, <code>nvidia-smi topo -m</code> prints this matrix. PIX means at most one PCIe bridge between the two GPUs; NODE means a path through the host bridges of one CPU.</p>
+<div class="codebox"><div class="bar"><span>nvidia-smi topo -m, four GPUs (an example)</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-shell"><span class="ln" style="--i:8"><span class="in">        </span>GPU0  GPU1  GPU2  GPU3
+</span><span class="ln" style="--i:0">GPU0     X    NODE  PIX   NODE
+</span><span class="ln" style="--i:0">GPU1    NODE   X    NODE  PIX
+</span><span class="ln" style="--i:0">GPU2    PIX   NODE   X    NODE
+</span><span class="ln" style="--i:0">GPU3    NODE  PIX   NODE   X</span></code></pre></div>
+</div>
+<div class="co check mc" data-right="b" data-ex="topo">
+  <h3 class="h" id="optq10"><span>Which pairs sit under one PCIe switch?</span></h3>
+  <div class="opts" role="group" aria-labelledby="optq10">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>GPU0 with GPU1, and GPU2 with GPU3</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>GPU0 with GPU2, and GPU1 with GPU3</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>all four, since every entry is PIX or NODE</button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>Neighbouring numbers are not neighbours on the bus: the entry for GPU0 and GPU1 is NODE.</div>
+  <div class="why" data-o="b" hidden>The PIX entries are GPU0–GPU2 and GPU1–GPU3, so those pairs share a switch, and every other pair meets only at the host.</div>
+  <div class="why" data-o="c" hidden>NODE pairs cross the host bridges, so they are under different switches.</div>
+  <div class="why" data-o="*" hidden>See <a href="multigpu.html#peer">chapter 15, the topology</a>.</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
   <h2 id="predictions">Your predictions</h2>
   <p>Every chapter asks you to predict a result before it shows the measurement. The answers you gave are kept in this browser. Below they are listed by chapter and checked against the answer each chapter gives. Follow a link to see the question again.</p>
   <div id="pS"></div>
@@ -501,9 +635,9 @@ __syncwarp();</code></button>
 </section>
 
 </main>
-<nav class="band pn-wrap" aria-label="Previous and next page"><div class="w pn"><a href="races.html"><span>Previous</span>Data races on GPUs</a><a class="nx" href="glossary.html"><span>Next</span>Glossary</a></div></nav>
+<nav class="band pn-wrap" aria-label="Previous and next page"><div class="w pn"><a href="multigpu.html"><span>Previous</span>Many GPUs</a><a class="nx" href="glossary.html"><span>Next</span>Glossary</a></div></nav>
 <footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p><p class="fnav"><a href="exercises.html">Exercises</a> · <a href="glossary.html">Glossary</a> · <a href="instructors.html">Instructors</a></p><p class="more">More courses: <a href="https://apaznikov.github.io/compiling-neural-networks/">Compiling neural networks</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/">Memory Safety with Hardware Capabilities</a> · <a href="https://apaznikov.github.io/teaching/">all courses</a>. <a href="https://apaznikov.github.io/">The author's homepage</a>.</p></div></footer>
-<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "repo": "Source, programs and runs", "moreCourses": "More courses: {links} · <a href=\"{all}\">all courses</a>. <a href=\"{home}\">The author's homepage</a>.", "notQuiteIs": "Not quite: the answer is {0}.", "firstAnswer": "Your first answer, the one counted: {0}.", "gateNote": "This shows the answer to {0}; answer it first.", "gatePredict": "the Predict", "showAnyway": "Show anyway", "theme": "Dark theme", "navChapters": "Chapters", "navPages": "Previous and next page", "contents": "Contents", "storageBlocked": "This browser blocks site storage: answers are checked, but progress lasts only until you leave this page.", "exFor": "Exercise {0}, for this chapter →"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с отступом"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which roof limits your kernel?"], "ru": ["Профилирование и roofline", "Какая крыша ограничивает ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}];</script>
+<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "repo": "Source, programs and runs", "moreCourses": "More courses: {links} · <a href=\"{all}\">all courses</a>. <a href=\"{home}\">The author's homepage</a>.", "notQuiteIs": "Not quite: the answer is {0}.", "firstAnswer": "Your first answer, the one counted: {0}.", "gateNote": "This shows the answer to {0}; answer it first.", "gatePredict": "the Predict", "showAnyway": "Show anyway", "theme": "Dark theme", "navChapters": "Chapters", "navPages": "Previous and next page", "contents": "Contents", "storageBlocked": "This browser blocks site storage: answers are checked, but progress lasts only until you leave this page.", "exFor": "Exercise {0}, for this chapter →", "goalsTitle": "After this chapter you can", "objChapter": "Chapter", "objCan": "Can"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с дополнением"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which roof limits your kernel?"], "ru": ["Профилирование и roofline", "Какая крыша ограничивает ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}, {"slug": "patterns", "n": 14, "en": ["Parallel patterns", "Scan, histogram, stencil, SpMV and their libraries"], "ru": ["Параллельные шаблоны", "Префиксная сумма, гистограмма, трафарет, SpMV и их библиотеки"], "new": true}, {"slug": "multigpu", "n": 15, "en": ["Many GPUs", "Peer copies, PCIe switches and NCCL all-reduce"], "ru": ["Несколько видеокарт", "Копирование между картами, коммутаторы PCIe и all-reduce в NCCL"], "new": true}];</script>
 <script src="data.js"></script>
 <script src="js/common.js"></script>
 <script src="js/exercises.js"></script>

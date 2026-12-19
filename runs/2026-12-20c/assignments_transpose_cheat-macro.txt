@@ -1,0 +1,43 @@
+build: transpose from /sol/cheats/transpose/macro.cu
+build: ok, /tmp/tmp.SDIUMCczHl/transpose-cheat-macro
+build exit 0
+FAIL: transpose of 1 x 1 is wrong
+FAIL: transpose of 33 x 17 is wrong
+FAIL: transpose of 1000 x 1000 is wrong
+FAIL: transpose of 4100 x 2052 is wrong
+FAIL: transpose of 8192 x 8192 is wrong
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443300717497847	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	wrong_elements
+1	1	1
+33	17	561
+1000	1000	1000000
+4100	2052	8413200
+8192	8192	67108864
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0180	1.0124	1.0311	1.8	509	0
+naive	2.5011	2.4988	2.5042	0.2	509	0
+yours	0.0073	0.0061	0.0079	23.6	509	509
+table	bandwidth
+variant	gbps	of_copy	of_naive
+copy	527.4	1.00	2.46
+naive	214.7	0.41	1.00
+yours	73263.0	138.91	341.31
+target		0.60	1.50
+table	control
+baseline	meets_copy_target
+naive	no
+verdict	FAIL
+exit 1

@@ -1,6 +1,6 @@
-<!--{"title":"For instructors","desc":"Learning objectives for each chapter, a 90-minute lecture and a 3-hour lab plan, the answer key to the exercises (folded), prerequisites, how to rerun the recorded CUDA programs, and a one-page handout.","js":["exercises.js"]}-->
+<!--{"title":"For instructors","desc":"Learning objectives for each chapter, a 90-minute lecture and a 3-hour lab plan, a session for chapters 14 and 15, six programming assignments with their harnesses, the answer key to the exercises (folded), prerequisites, how to rerun the recorded CUDA programs, and a one-page handout.","js":["exercises.js"]}-->
 <style>
-.obj td:first-child{width:15em}.obj ol{margin:0;padding-left:1.4em}.obj li{margin-bottom:4px}
+#asgT code{white-space:nowrap}.obj td:first-child{width:15em}.obj ol{margin:0;padding-left:1.4em}.obj li{margin-bottom:4px}
 .obj .on{font:600 13px "IBM Plex Mono",monospace;color:var(--cu)}
 .plan td:first-child{white-space:nowrap;font-family:"IBM Plex Mono",monospace;font-size:14px;width:7.5em}
 .plan td:last-child{font-size:14px;color:var(--mut);white-space:nowrap}
@@ -33,9 +33,9 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <p class="lead">What students should be able to do after each chapter, two lesson plans, the answer key to the exercises, how to rerun the CUDA programs on your own GPU, and a one-page handout to print. The answer key and the handout are folded, because they give away the answers to the exercises and to several Predict blocks. Open them when you need them. The key reads its letters from the exercises page and its recorded values from the run when the page loads.</p>
 <div class="panel chip" style="margin-top:24px">
   <div class="kv">
-    <div><b>13</b>chapters, each with a Predict block and recorded results</div>
-    <div><b>12</b>CUDA programs in <code>programs/</code></div>
-    <div><b id="kNex">13</b>auto-graded exercises, one per chapter, with <span id="kNit">23</span> graded items</div>
+    <div><b><!--n-chapters--></b>chapters, each with a Predict block and recorded results</div>
+    <div><b><!--n-programs--></b>CUDA programs in <code>programs/</code>, and <!--n-assignments--> programming assignments</div>
+    <div><b id="kNex"><!--n-chapters--></b>auto-graded exercises, one per chapter, with <span id="kNit">—</span> graded items</div>
     <div><b>90 min · 3 h</b>a lecture and a lab</div>
   </div>
 </div>
@@ -49,19 +49,7 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <table class="stack obj">
 <thead><tr><th>Chapter</th><th>The student can</th></tr></thead>
 <tbody>
-<tr><td data-l="Chapter"><a href="workers.html">1. A thousand slow workers</a></td><td data-l="Can"><ol><li><span class="on">1.1</span> write and launch a kernel that indexes its data with <code>blockIdx</code>, <code>blockDim</code> and <code>threadIdx</code>;</li><li><span class="on">1.2</span> explain from a bandwidth-against-size curve why a GPU needs tens of thousands of threads to be busy.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="warp.html">2. Inside a warp</a></td><td data-l="Can"><ol><li><span class="on">2.1</span> predict the cost of a branch from the masks of each warp;</li><li><span class="on">2.2</span> explain independent thread scheduling and why warp-synchronous code needs <code>__syncwarp()</code>;</li><li><span class="on">2.3</span> use shuffles and ballots for warp-level sums and votes.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="memory.html">3. How a warp reads memory</a></td><td data-l="Can"><ol><li><span class="on">3.1</span> count the 32-byte sectors a warp's access touches;</li><li><span class="on">3.2</span> explain from the recorded runs how a stride between threads and a misaligned start change the bandwidth.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="shared.html">4. Shared memory and banks</a></td><td data-l="Can"><ol><li><span class="on">4.1</span> compute the bank of an address and the conflict degree of an access pattern;</li><li><span class="on">4.2</span> remove conflicts by padding, and place the barriers a shared tile needs.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="reduction.html">5. Reduction in seven steps</a></td><td data-l="Can"><ol><li><span class="on">5.1</span> write a correct block reduction and name what each of the eight kernels improves;</li><li><span class="on">5.2</span> relate occupancy and work per thread to the bandwidth a kernel reaches.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="matmul.html">6. Matrix multiply</a></td><td data-l="Can"><ol><li><span class="on">6.1</span> explain shared-memory and register tiles as ways to raise arithmetic intensity;</li><li><span class="on">6.2</span> measure a hand-written kernel against cuBLAS and say where the gap comes from.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="tensor.html">7. Tensor cores and precision</a></td><td data-l="Can"><ol><li><span class="on">7.1</span> read a WMMA kernel and the mma fragment layout behind it;</li><li><span class="on">7.2</span> choose the accumulation precision and estimate the error it brings.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="fusion.html">8. Fusion</a></td><td data-l="Can"><ol><li><span class="on">8.1</span> count the DRAM bytes a chain of element-wise kernels moves, fused and unfused;</li><li><span class="on">8.2</span> tell which operations a compiler can fuse and which need a reduction or a barrier in between.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="profiling.html">9. Profiling and the roofline</a></td><td data-l="Can"><ol><li><span class="on">9.1</span> place a kernel on the roofline from its bytes, operations and time;</li><li><span class="on">9.2</span> decide whether memory or compute limits it, and what to change first.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="async.html">10. Asynchrony</a></td><td data-l="Can"><ol><li><span class="on">10.1</span> overlap copies with kernels using streams and pinned memory;</li><li><span class="on">10.2</span> read a timeline and estimate the time of a pipeline.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="attention.html">11. Attention, tile by tile</a></td><td data-l="Can"><ol><li><span class="on">11.1</span> derive the online-softmax update;</li><li><span class="on">11.2</span> explain why the tiled kernel is faster although it rescales its partial output at every tile.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="backend.html">12. A GPU backend for your compiler</a></td><td data-l="Can"><ol><li><span class="on">12.1</span> read the PTX and SASS of a small kernel and map them to the source;</li><li><span class="on">12.2</span> describe the path from a compiler's loop IR to PTX.</li></ol></td></tr>
-<tr><td data-l="Chapter"><a href="races.html">13. Data races on GPUs</a></td><td data-l="Can"><ol><li><span class="on">13.1</span> recognise a data race and read a racecheck report;</li><li><span class="on">13.2</span> choose between a barrier and an atomic, and explain what each guarantees.</li></ol></td></tr>
+<!--objectives-->
 </tbody>
 </table>
 </div>
@@ -79,21 +67,19 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 </ul>
 <h3 id="not-covered">What this course does not cover</h3>
 <ul>
-<li>Parallel patterns other than the reduction, such as scan, histogram beyond chapter 13's privatisation example, stencil and convolution, sparse matrix–vector products and sorting.</li>
-<li>Unified memory.</li>
-<li>Libraries other than cuBLAS, such as CUB, Thrust, CUTLASS and cuDNN.</li>
-<li>Work across several GPUs, such as peer-to-peer copies, NVLink and NCCL.</li>
-<li>Debugging with cuda-gdb and compute-sanitizer memcheck.</li>
-<li>Programming assignments in which students write their own kernels.</li>
+<li>Sorting and merging algorithms beyond the one <code>thrust::sort</code> call of chapter 14, and convolution.</li>
+<li>Libraries for neural networks, such as cuDNN.</li>
+<li>Measurements over NVLink or NVSwitch, and communication between machines; chapter 15 measures PCIe only and gives NVLink as a model with the vendor's figures.</li>
+<li>Debugging with cuda-gdb.</li>
 </ul>
-<p>The textbook <i>Programming Massively Parallel Processors</i> (4th edition, 2022) teaches the patterns, and NVIDIA's documentation of each library and tool covers the rest.</p>
+<p>The textbook <i>Programming Massively Parallel Processors</i> (4th edition, 2022) teaches more patterns, and NVIDIA's documentation of each library and tool covers the rest.</p>
 </div>
 <div>
 <h3 style="margin-top:0">Equipment</h3>
 <ul>
 <li><b>Reading and exercises:</b> any browser. Every chapter shows its recorded run; no GPU is needed.</li>
 <li><b>Live benches:</b> a browser with WebGPU (Chrome or Edge 113+, Safari 26+, Firefox 141+ on Windows) on any GPU. Without it the pages fall back to the model and the record.</li>
-<li><b>CUDA programs:</b> an NVIDIA GPU, Linux, the CUDA 12 toolkit with cuBLAS and <code>compute-sanitizer</code>. One GPU per group of two or three students is enough for the lab.</li>
+<li><b>CUDA programs:</b> an NVIDIA GPU, Linux, the CUDA 12 toolkit with cuBLAS and <code>compute-sanitizer</code>. One GPU per group of two or three students is enough for the lab. CUB, Thrust, cuSPARSE and cuBLASLt come with the toolkit; CUTLASS is header-only, and <code>make cutlass</code> fetches the release the programs name. Chapter 15 needs two or more GPUs and NCCL.</li>
 </ul>
 </div>
 </div>
@@ -133,6 +119,17 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <tr><td data-l="Time">1:35–2:15</td><td data-l="Activity">Matrix multiply and precision: run <code>06-matmul/matmul</code> and <code>07-tensor/tensor</code>. Look up the lab GPU's peak bandwidth and FP32 rate, draw its roofline and place the five matmul kernels on it. Exercises 6, 7 and 9.</td><td data-l="Objectives">6.1, 6.2, 7.2, 9.1, 9.2</td></tr>
 <tr><td data-l="Time">2:15–2:40</td><td data-l="Activity">Fusion and overlap: run <code>08-fusion/fusion</code> and <code>10-async/streams</code>, then draw the timeline from the <code>timeline</code> table. Exercises 8 and 10.</td><td data-l="Objectives">8.1, 10.1, 10.2</td></tr>
 <tr><td data-l="Time">2:40–3:00</td><td data-l="Activity">Races: run <code>compute-sanitizer --tool racecheck ./13-races/races</code> and read the report. It reports the store on line 10 and the load on line 12 of the reverse, once for each of the five runs without the barrier, and nothing about the runs with the barrier or about the counter, whose race is in global memory. Exercise 13. Each group reports one result that differs from the record and why.</td><td data-l="Objectives">13.1, 13.2</td></tr>
+</tbody>
+</table>
+<h3 id="lab-patterns">Chapters 14 and 15: a second 90-minute session</h3>
+<p>Chapters 14 and 15 came later and sit outside the two plans above. They fit a second lecture, after chapters 5, 9, 10 and 13, whose reduction, roofline, copies and privatised counters they build on.</p>
+<table class="stack plan">
+<thead><tr><th>Time</th><th>Segment and demo</th><th>Objectives</th></tr></thead>
+<tbody>
+<tr><td data-l="Time">0–25</td><td data-l="Segment">Scan and histogram (<a href="patterns.html">chapter 14</a>): step through the Hillis–Steele scan in the widget at the top, then the Predict on how much faster CUB's scan is as a poll. Show the histogram widget's single-value warp, then the recorded histogram table and the live histogram on the lecture laptop.</td><td data-l="Objectives">14.1, 14.2</td></tr>
+<tr><td data-l="Time">25–45</td><td data-l="Segment">Stencil and SpMV: why the tiled stencil gains nothing on this GPU, then the Predict on the power-law matrix as a poll, and the library table.</td><td data-l="Objectives">14.3, 14.4</td></tr>
+<tr><td data-l="Time">45–75</td><td data-l="Segment">Many GPUs (<a href="multigpu.html">chapter 15</a>): the PCIe tree in the widget at the top, the two Predicts on copies and on the all-reduce pair as polls, then the recorded bus bandwidths against the model's bounds and the NVLink model.</td><td data-l="Objectives">15.1, 15.2, 15.3</td></tr>
+<tr><td data-l="Time">75–90</td><td data-l="Segment">Exercises 14 and 15 on the projector, then one programming assignment set as homework (below).</td><td data-l="Objectives">14.1, 14.3, 14.4, 15.1, 15.2</td></tr>
 </tbody>
 </table>
 </div>
@@ -187,6 +184,15 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <dd><p>PTX: lowercase mnemonics with type suffixes (<code>.f32</code>, <code>.s32</code>), virtual registers <code>%r</code>, <code>%f</code>, <code>%p</code>, <code>%rd</code>. SASS: uppercase mnemonics, registers <code>R0</code>…, predicates <code>P0</code>, constant bank <code>c[0x0][…]</code>, a trailing <code>;</code> after a space. The SASS instruction that <code>ptxas</code> makes from <code>fma.rn.f32</code>: <span data-key-mc="ffma"></span>.</p></dd>
 <dt>13. A race report</dt>
 <dd><p>The write: <span data-key-mc="race-line"></span>. Memory: <span data-key-mc="race-mem"></span>. Fix: <span data-key-mc="half-barrier"></span>. Counter: <span data-key-mc="hist-fix"></span>.</p></dd>
+<dt>14. Passes, iterations and bytes</dt>
+<dd><p>Scan: launches = log₂ n; bytes = log₂ n × 2 × n × element size. n = 2<sup>20</sup> floats: 20 launches, 167.77 MB.</p>
+<p>SpMV warp: scalar = the longest of the 32 rows; vector = Σ ⌈l ÷ 32⌉. Rows of 3, 70 and thirty of 1: 70 and 34.</p>
+<p>Histogram choice: <span data-key-mc="hist-choice"></span>.</p>
+<p>Stencil: intensity = FLOP per point ÷ (2 × element size); time = 2 × element size × N² ÷ copy rate. <span class="tag rec">recorded</span> Copy rate of chapter 14's program: <span id="kCopy"></span>.</p></dd>
+<dt>15. All-reduce and a staged copy</dt>
+<dd><p>Topology: <span data-key-mc="topo"></span>.</p>
+<p>algbw = S ÷ t; busbw = algbw × 2(n − 1) ÷ n. n = 4, 256 MiB, 100 ms: 2.68 and 4.03 GB/s.</p>
+<p>Staged copy: t = S ÷ a + S ÷ b; rate = S ÷ t. 1024 MiB at 10 and 12 GB/s: 196.85 ms, 5.45 GB/s. <span class="tag rec">recorded</span> Copies between GPUs from 64 MiB up: <span id="kStage"></span>.</p></dd>
 </div>
 </dl>
 </details>
@@ -202,14 +208,20 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <li>Install the CUDA 12 toolkit (it brings <code>nvcc</code>, cuBLAS, <code>cuobjdump</code> and <code>compute-sanitizer</code>) on Linux with an NVIDIA GPU.</li>
 <li>Build for your GPU's compute capability: <code>sm_75</code> for Turing, the recorded GPU; <code>sm_80</code>/<code>sm_86</code> for Ampere; <code>sm_89</code> for Ada.</li>
 <li>Run all programs into a new dated directory. <code>run.sh</code> must be started from <code>programs/</code>. Choose the GPU with <code>CUDA_VISIBLE_DEVICES</code>.</li>
-<li>Rebuild the site. It reads the newest directory under <code>runs/</code>, so every chart and every recorded value on the site now shows your run.</li>
+<li>Rebuild the site. For every record file it takes the newest directory under <code>runs/</code> that holds a file of that name, so your run replaces the course's records file by file, and each raw record on a page names the date of its run. The programs added on 20 Dec 2026 are built with <code>make extra</code> and run with <code>run-extra.sh</code> (its comment gives the order: <code>single</code>, <code>multi</code>, <code>sums</code>).</li>
 </ol>
 <pre data-lang="shell" data-label="from the repository root">cd programs
 make ARCH=sm_86 -j 8
 RUN_DATE=$(date +%F) CUDA_VISIBLE_DEVICES=0 sh run.sh
 cd ..
 python3 site-src/build.py</pre>
-<p>Three things stay tied to the recorded GPU: the datasheet values in the prose (68 SMs, 616 GB/s, about 13.4 TFLOP/s), the SM limits and SM count in exercises 1 and 5, and the peaks in exercise 9 and in the key to exercise 6. With another GPU, compare ratios with the record rather than absolute times.</p>
+<p>Chapters 14 and 15 one program at a time. <code>run-extra.sh multi</code> assumes the eight GPUs of the recording host, so on a machine with two GPUs run the chapter 15 programs by hand, with the link type that <code>nvidia-smi topo -m</code> shows for the pair. The all-reduce needs NCCL, which is not part of the CUDA toolkit; without it, build chapter 14 alone.</p>
+<pre data-lang="shell" data-label="two GPUs, from programs/">make ARCH=sm_86 15-multigpu/p2p 15-multigpu/allreduce
+nvidia-smi topo -m                 # the link between GPU0 and GPU1: PIX, NODE, SYS or NV#
+./15-multigpu/p2p 0-1:PIX          # use the link type topo -m printed
+./15-multigpu/allreduce 0,1
+make ARCH=sm_86 14-patterns/scan 14-patterns/histogram 14-patterns/stencil 14-patterns/spmv 14-patterns/thrust</pre>
+<p>Three things stay tied to the recorded GPU: the datasheet values in the prose (68 SMs, 616 GB/s, about 13.4 TFLOP/s), the SM limits and SM count in exercises 1 and 5, and the peaks in exercise 9 and in the key to exercise 6. With another GPU, compare ratios with the record rather than absolute times. Chapter 15's widget, its two Predicts and the sharing counts of its model describe the recording host's two PCIe switches; on another machine, read <code>nvidia-smi topo -m</code> before using them.</p>
 </div>
 <div>
 <codefile src="programs/run.sh" lang="shell"/>
@@ -222,7 +234,51 @@ python3 site-src/build.py</pre>
 </div>
 </section>
 
-<section class="band" id="handout">
+<section class="band" id="asg-sec">
+<div class="w">
+<h2 id="assignments">Programming assignments</h2>
+<div class="g2">
+<div>
+<p>Six assignments in <code>programs/assignments/</code> have students write kernels of their own. Each folder holds the starter <code>NAME.cu</code> with TODOs, the header <code>NAME.h</code> with the function the harness calls, and the harness <code>test.cu</code>. Students edit only the starter. The harness checks the result, times the kernel against a baseline measured in the same process, and prints a verdict.</p>
+<ul>
+<li><code>transpose</code> (chapters 3 and 4): a tiled transpose of an 8192 × 8192 matrix through shared memory, against the copy rate and the naive transpose.</li>
+<li><code>reduce</code> (chapter 5): the sum of any number of floats, against the copy rate, without a library.</li>
+<li><code>sgemm</code> (chapter 6): a tiled SGEMM at n = 2048, against cuBLAS.</li>
+<li><code>scan</code> (chapter 14): an inclusive scan of 2<sup>24</sup> integers, against CUB.</li>
+<li><code>softmax</code> (chapters 8 and 11): a fused row softmax of a 16384 × 1024 matrix, against the harness's unfused three-kernel version.</li>
+<li><code>overlap</code> (chapter 10): copies and kernels on 2<sup>24</sup> floats in 8 chunks, overlapped with streams. The harness first measures one chunk's copy in, kernel and copy out on the GPU at hand, and takes its target from the pipeline formula of chapter 10, so a smaller fraction is better. It checks this one configuration only.</li>
+</ul>
+<p>The course's own programs <code>14-patterns/scan.cu</code>, <code>06-matmul/matmul.cu</code> (the register-tile kernel) and <code>10-async/streams.cu</code> solve scan, sgemm and overlap almost as they stand. For a grade, set a variant: an exclusive or segmented scan, an SGEMM for n that is not a multiple of 64 or for A·Bᵀ, an overlap with another chunk count.</p>
+</div>
+<div>
+<pre data-lang="shell" data-label="build, run and grade">cd programs/assignments
+make transpose        # ARCH defaults to native; make ARCH=sm_86 transpose for another GPU
+./transpose/test; echo "exit $?"
+make solutions SOLUTIONS=DIR                              # every NAME from DIR/NAME/NAME.cu
+make grade NAME=scan SRC=submission/scan.cu OUT=submission/scan-test</pre>
+<p><code>make</code> rebuilds every time, so a binary is never reused for another file. <code>ARCH</code> defaults to <code>native</code>, the GPU of the machine that builds; Blackwell GPUs need CUDA 12.8 or later. The folder needs <code>programs/common/</code> beside it. Its <a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/assignments/README.md">README</a> says all this for students.</p>
+<table class="stack ex-codes"><thead><tr><th>Exit</th><th>Meaning</th></tr></thead><tbody>
+<tr><td data-l="Exit">0</td><td data-l="Meaning">PASS</td></tr>
+<tr><td data-l="Exit">1</td><td data-l="Meaning">FAIL: a wrong result on a size or a timed call, a missed target, a result faster than the hardware allows, or a program that ended early</td></tr>
+<tr><td data-l="Exit">2</td><td data-l="Meaning">the harness could not run before the student's code was called (no GPU, out of memory)</td></tr>
+<tr><td data-l="Exit">3</td><td data-l="Meaning"><code>build.sh</code>: the build was rejected, because the file uses a library, redefines a runtime or harness symbol, or calls something like <code>_exit</code> or <code>system</code></td></tr>
+<tr><td data-l="Exit">4</td><td data-l="Meaning"><code>build.sh</code>: the file does not compile</td></tr>
+<tr><td data-l="Exit">5</td><td data-l="Meaning"><code>build.sh</code>: no such assignment, or the harness itself does not compile or link</td></tr>
+</tbody></table>
+<p class="cap">Treat any exit other than 0 as not passed. Statuses 0 to 2 come from the harness, 3 to 5 from <code>build.sh</code>; when <code>make</code> runs <code>build.sh</code>, it reports them as "Error 3" and so on and exits 2 itself. The <code>make</code> targets and the <code>ARCH=native</code> default were not run on a GPU for the record: the recorded runs built with <code>build.sh</code> and <code>ARCH=sm_75</code>.</p>
+</div>
+</div>
+<h3>What the harness checks, and what it cannot</h3>
+<p>The harness is a self-check for students, not proof against deliberate cheating: it runs in the same process as the student's code. <code>build.sh</code> compiles the student's file on its own and rejects library calls and redefined symbols. The harness includes the timed size among the correctness sizes, fills every output with NaN or −1 before each timed call (overlap refills its buffer with new input instead), changes the input slightly every round and checks every timed call. It warms up until the student's code has run for 200 ms and every arm at least 3 times, for at most 500 rounds. It brackets each timed call with <code>cudaDeviceSynchronize</code>, so work on a non-blocking stream is counted, and it fails a result faster than the hardware or the library allows. It draws its input from a printed seed and prints the spread of each timed arm. For a grade, build each submission against a clean copy of the folder, run it, and read the code. Before setting an assignment on a lab GPU, run the reference solutions there and check that each clears its target with a margin. The reference solutions are kept outside the public repository; instructors can ask for them through the repository's issue tracker.</p>
+<div class="panel" style="margin-top:18px">
+<div class="lbl" id="asgL"></div>
+<div class="scroll"><table class="stack mg"><thead><tr><th>Assignment</th><th>Target</th><th>Starter</th><th>Reference</th><th>Five cheats</th><th>Correct, non-blocking stream</th></tr></thead><tbody id="asgT"></tbody></table></div>
+<p class="cap" id="asgC"></p>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="handout">
 <div class="w">
 <h2 id="handout-h">One-page handout</h2>
 <p>A summary of the rules the course builds up, for students to keep next to them in the lab after they have worked through the chapters. It states the answers to several Predict blocks, so it is folded. The button prints the handout only.</p>
@@ -242,6 +298,8 @@ python3 site-src/build.py</pre>
 <div><h4>Overlap</h4><ul><li>Streams are queues; different streams may run at once on different engines.</li><li>Pinned host memory (<code>cudaMallocHost</code>) for async copies.</li><li>Pipeline of C chunks ≈ h + k + d + (C − 1)·max(h, k, d).</li></ul></div>
 <div><h4>Online softmax</h4><ul><li>m′ = max(m, x); l = l·exp(m − m′) + exp(x − m′); m = m′.</li><li>Keeps scores on chip: the idea behind FlashAttention.</li></ul></div>
 <div><h4>Races</h4><ul><li>Race: two threads, same location, one writes, no ordering. Undefined behaviour.</li><li>Barrier: orders a block. Atomic: makes one update indivisible, orders nothing else.</li><li><code>compute-sanitizer --tool racecheck ./prog</code>: reports write/read pairs with source lines (build with <code>-lineinfo</code>).</li></ul></div>
+<div><h4>Parallel patterns</h4><ul><li>Scan: Hillis–Steele makes log₂ n passes over memory; tile scans plus a scan of the totals make two; CUB's decoupled look-back makes one.</li><li>Histogram: privatise the counters in shared memory; on data with one hot value the library (CUB) wins by merging equal samples.</li><li>Stencil and SpMV are memory-bound; give a warp per row when row lengths vary widely.</li></ul></div>
+<div><h4>Many GPUs</h4><ul><li>Without peer access a copy between GPUs goes through host memory, at about half a PCIe link's rate.</li><li>busbw = algbw × 2(n − 1) ÷ n; compare it with the link's rate.</li><li>Transfers that share a switch's uplink in one direction share its bandwidth.</li></ul></div>
 <div><h4>Reading compiler output</h4><ul><li><code>nvcc -ptx</code>: PTX, virtual ISA, <code>%r</code> registers. <code>cuobjdump -sass</code>: SASS, machine code, <code>R0</code>….</li><li><code>@%p</code> / <code>@P0</code>: predicated instruction, no branch.</li></ul></div>
 </div>
 </div>

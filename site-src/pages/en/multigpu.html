@@ -1,0 +1,136 @@
+<!--{"title":"Many GPUs","desc":"Copies and all-reduce across eight GeForce RTX 2080 Ti cards on PCIe: peer access, PCIe switches, NCCL's algorithm and bus bandwidth, a host-staged contrast, and a model of what NVLink would change.","js":["multigpu.js"]}-->
+<style>
+.mg-fig{min-height:300px}
+.mg-tab td,.mg-tab th{font-variant-numeric:tabular-nums}.mg-tab td.n,.mg-tab th.n{text-align:right}
+.mg-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.mg-key i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:6px;vertical-align:3px}
+@media(forced-colors:active){.mg-key i{forced-color-adjust:none}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 15</div>
+<h1>Many GPUs: copies, PCIe switches and all-reduce</h1>
+<p class="lead">Every chapter so far used one GPU. The host that recorded this chapter has eight GeForce RTX 2080 Ti cards on PCIe 3.0 and no NVLink. Four of them sit under one PCIe switch and four under another, and each switch has one link up to the CPU and its memory. The widget below draws that tree and the path a transfer takes through it. Choose a transfer to see which links it crosses.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="tS" style="margin-bottom:12px"></div>
+  <div class="fig mg-fig" id="tF"><svg id="tG" role="img" aria-label="Eight GPUs under two PCIe switches below the CPU and host memory, with the path of the chosen transfer"></svg></div>
+  <div class="mg-key" id="tK"></div>
+  <p class="cap" id="tC"></p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="peer-sec">
+<div class="w g2">
+<div>
+<h2 id="peer">Peer access, and copies through the host</h2>
+<p>CUDA lets one GPU read and write another GPU's memory directly, over PCIe or NVLink, when the driver enables <b>peer access</b> for the pair. <code>cudaDeviceCanAccessPeer</code> says whether it can, and <code>cudaMemcpyPeer</code> copies between two GPUs either way. Without peer access the driver stages the copy through a buffer in host memory, and the data goes up from the first GPU and down to the second.</p>
+<p>On this host <code>cudaDeviceCanAccessPeer</code> returned <span id="pA"></span>. NCCL's own log of the same run says "P2P is disabled" for each of the 24 ordered pairs that share a switch, and it connects every pair it uses, under one switch or across two, through SHM, the shared memory of the host (<a id="pLog" href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/15-multigpu_nccl-info-8.txt">its raw log</a>). The record shows that peer access is off, and it does not show why.</p>
+<codefile src="programs/15-multigpu/p2p.cu" lang="cuda" lines="60-81"/>
+<runlog src="runs/latest/15-multigpu_topo.txt" lines="1-9"/>
+<p class="cap"><code>nvidia-smi topo -m</code> as the multi-GPU part of the run started. PIX: at most one PCIe bridge between the two GPUs, here the same switch. NODE: through the host bridges of one CPU. No pair has NV#, an NVLink connection.</p>
+</div>
+<div class="co predict" id="p-copy" data-right="b">
+  <div class="h">Predict</div>
+  <p>The program copies 1 GiB from GPU 0 to GPU 1, which share a switch, and from GPU 0 to GPU 4, which do not. Neither pair has peer access, so both copies go up to host memory and back down. A PCIe link carries data in both directions at once, each at its full rate. How do the two copies compare?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>GPU 0 to 1 is about twice as fast: its path stays under one switch</button>
+    <button class="btn" data-o="b"><b>B</b>about the same rate</button>
+    <button class="btn" data-o="c"><b>C</b>GPU 0 to 4 is faster: it uses two uplinks instead of one</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Both copies cross the uplink of GPU 0's switch going up and an uplink going down. For GPU 0 to 1 that is the same uplink in its two directions, and since a PCIe link carries each direction at its full rate, the model says the switch does not matter. <span id="pB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="copy-sec">
+<div class="w g2">
+  <div>
+    <h2 id="copies">Recorded: copies between GPUs</h2>
+    <p>The program times <code>cudaMemcpyPeerAsync</code> from 1 MiB to 1 GiB for two pairs under one switch (PIX) and two pairs under different switches (NODE), and the pinned host-to-device rate of each GPU as the PCIe ceiling.</p>
+    <p id="cP" data-gate="p-copy"></p>
+    <div data-gate="p-copy"><runlog src="runs/latest/15-multigpu_p2p.tsv" lines="78-115"/></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="cL"></div>
+    <div id="cB" data-gate="p-copy"></div>
+    <p class="cap" id="cT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="ar-sec">
+<div class="w g2">
+<div>
+<h2 id="allreduce">All-reduce: algorithm and bus bandwidth</h2>
+<p>An <b>all-reduce</b> leaves on every GPU the element-wise sum of all GPUs' buffers. It is the step of data-parallel training that adds up the gradients. NCCL, NVIDIA's library of collective operations, runs it as a ring for large buffers. Each GPU sends a share of the data to its neighbour and receives from the other neighbour, in 2(n − 1) steps of S ÷ n bytes, so each GPU sends and receives 2(n − 1) ÷ n × S bytes in all.</p>
+<p>nccl-tests, NVIDIA's benchmark for NCCL, reports two rates (its <a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md">PERFORMANCE.md</a>). The <b>algorithm bandwidth</b> is algbw = S ÷ t for S bytes per GPU. The <b>bus bandwidth</b> is busbw = algbw × 2(n − 1) ÷ n, the rate each GPU's link sustains in the ring, which the document says can be compared "with the hardware peak bandwidth, independently of the number of ranks used". The course's program computes both in the same way.</p>
+<codefile src="programs/15-multigpu/allreduce.cu" lang="cuda" lines="103-118"/>
+<p>Without peer access NCCL connects neighbours through host memory, and its log names the transport of every connection as SHM, shared memory of the host. In an all-reduce every GPU sends and receives at the same time.</p>
+</div>
+<div class="co predict" id="p-pair" data-right="c">
+  <div class="h">Predict</div>
+  <p>NCCL all-reduces a 1 GiB buffer on GPUs 0 and 1, under one switch, and on GPUs 0 and 4, under two. Both GPUs of a pair send up into host memory and receive from it at the same time, and each switch reaches the host through its one uplink. Which pair gets the higher bus bandwidth?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>GPUs 0 and 1: they are closer together</button>
+    <button class="btn" data-o="b"><b>B</b>neither: both pairs use the same kind of link</button>
+    <button class="btn" data-o="c"><b>C</b>GPUs 0 and 4, by up to two times</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> GPUs 0 and 1 push both their sends up the same uplink, and both their receives come down it, so in each direction two transfers share one link. GPUs 0 and 4 have an uplink each. <span id="pC"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="arrec-sec">
+<div class="w g2">
+  <div>
+    <h2 id="ar-recorded">Recorded: all-reduce on 2, 4 and 8 GPUs</h2>
+    <p class="m" id="aW">Answer the question above to see the recorded rates.</p>
+    <p id="aP" data-gate="p-pair"></p>
+    <table class="stack mg-tab" data-gate="p-pair"><thead><tr><th>GPUs</th><th class="n">algbw</th><th class="n">busbw</th><th class="n">sharing</th><th class="n">bound <span class="tag mod">model</span></th></tr></thead><tbody id="aTab"></tbody></table>
+    <p class="cap" id="aU" data-gate="p-pair"></p>
+    <details class="reveal" data-gate="p-pair"><summary>The raw records of 2 and 4 GPUs</summary><runlog src="runs/latest/15-multigpu_allreduce_2pix.tsv" lines="19-56"/><runlog src="runs/latest/15-multigpu_allreduce_2node.tsv" lines="19-56"/><runlog src="runs/latest/15-multigpu_allreduce_4.tsv" lines="21-39"/></details>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="aL"></div>
+    <div id="aM" style="margin-bottom:10px"></div>
+    <div class="fig" id="aF" data-gate="p-pair"><svg id="aG" role="img" aria-label="Recorded all-reduce bandwidth against buffer size for 2, 4 and 8 GPUs and the host-staged contrast"></svg></div>
+    <div class="mg-key" id="aK"></div>
+    <p class="cap" id="aT"></p>
+    <div data-gate="p-pair"><runlog src="runs/latest/15-multigpu_allreduce_8.tsv" lines="25-44"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="nv-sec">
+<div class="w">
+<div class="g2">
+  <div>
+    <h2 id="nvlink">What NVLink would change: a model</h2>
+    <p>NVLink is NVIDIA's direct link between GPUs. By the Turing whitepaper the TU102 chip of the RTX 2080 Ti has two NVLink x8 links, each up to 25 GB/s in each direction, so 50 GB/s each way through an NVLink bridge, and the bridge connects two cards. By the Volta whitepaper the V100 data-centre GPU has six links and 300 GB/s in total, and the server boards connect eight of them in a mesh. None of this was measured in this course; the panel only puts the vendor figures into the ring model.</p>
+    <p>In the ring model an all-reduce of S bytes on n GPUs takes 2(n − 1) ÷ n × S ÷ B when every GPU's link moves B bytes a second in each direction, which is to say busbw = B. Choose the buffer size to compare the recorded pairs with a pair joined by an NVLink bridge.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="nL"></div>
+    <label class="lbl" for="nS"><span>Buffer per GPU</span> <b id="nSv"></b></label>
+    <input type="range" id="nS" min="13" max="30" step="1" value="30" style="min-height:44px;width:100%">
+    <div id="nB" style="margin-top:12px"></div>
+    <p class="cap" id="nT"></p>
+  </div>
+</div>
+<div style="max-width:80ch;margin-top:24px">
+    <div class="co think"><div class="h">Think it through</div>
+    <p id="kQ"></p>
+    <details class="reveal"><summary>One way to see it</summary><p id="kA"></p></details>
+    </div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="end-sec">
+<div class="w">
+  <h2 id="nolive">Why this chapter has no live measurement</h2>
+  <p>A WebGPU page gets one adapter, one GPU, so a browser cannot measure a copy or an all-reduce between GPUs. To run the programs of this chapter you need a machine with at least two NVIDIA GPUs, CUDA 12 and NCCL; the <a href="instructors.html#rerun">instructors' page</a> gives the commands for two GPUs. Run <code>nvidia-smi topo -m</code> first: on a machine with NVLink or with peer access over PCIe the same programs take other paths, and the model above says what to expect.</p>
+</div>
+</section>

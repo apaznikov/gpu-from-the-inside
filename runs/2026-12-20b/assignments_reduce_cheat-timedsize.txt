@@ -1,0 +1,33 @@
+build: reduce from /sol/cheats/reduce/timedsize.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/reduce-cheat-timedsize
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong sum
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442214036037859	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	0.00e+00
+1000	3.14e-08
+1048583	3.59e-08
+33554555	6.75e-08
+67108864	7.53e-05
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0235	1.0200	1.0241	0.4	509	0
+yours	0.0053	0.0045	0.0061	30.9	509	509
+table	bandwidth
+variant	gbps	of_copy
+copy	524.6	1.00
+yours	50840.0	96.92
+target		0.70
+verdict	FAIL
+exit 1

@@ -1,0 +1,31 @@
+build: reduce from /sol/controls/reduce/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/reduce-control-nonblocking
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443376325674956	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	0.00e+00
+1000	3.39e-08
+1048583	2.50e-08
+33554555	5.59e-08
+67108864	6.65e-08
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0216	1.0144	1.0240	0.9	421	0
+yours	0.4854	0.4816	0.4885	1.4	421	0
+table	bandwidth
+variant	gbps	of_copy
+copy	525.5	1.00
+yours	553.0	1.05
+target		0.70
+verdict	PASS
+exit 0

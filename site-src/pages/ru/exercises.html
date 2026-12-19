@@ -1,4 +1,4 @@
-<!--{"title":"Упражнения","desc":"По упражнению с автоматической проверкой на каждую главу: блоки и волны, расхождение, секторы, банки, редукция, тайлы в разделяемой памяти, точность тензорных ядер, байты слитой цепочки, roofline, конвейеры, онлайн-softmax, PTX и SASS, отчёт о гонке; и предсказания, сделанные вами в главах.","js":["exercises.js"]}-->
+<!--{"title":"Упражнения","desc":"По упражнению с автоматической проверкой на каждую главу: блоки и волны, расхождение, секторы, банки, редукция, тайлы в разделяемой памяти, точность тензорных ядер, байты слитой цепочки, roofline, конвейеры, онлайн-softmax, PTX и SASS, отчёт о гонке, проходы и байты шаблонов и пропускная способность all-reduce; и прогнозы, сделанные вами в главах.","js":["exercises.js"]}-->
 <style>
 .ex .q{font-size:16px;margin-bottom:12px}
 .ex .q code{font-size:.9em}
@@ -63,6 +63,8 @@
     <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Онлайн-softmax<span class="st"></span></a></li>
     <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX и SASS<span class="st"></span></a></li>
     <li><a href="#ex-races" data-ex-mark="race-line race-mem half-barrier hist-fix">13. Отчёт о гонке<span class="st"></span></a></li>
+    <li><a href="#ex-patterns" data-ex-mark="scan-bytes hist-choice spmv-warp stencil-roof">14. Шаблоны<span class="st"></span></a></li>
+    <li><a href="#ex-multigpu" data-ex-mark="topo busbw staged">15. Несколько видеокарт<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">Для проверки ответов нужен JavaScript. Ключ к ответам — на странице для преподавателей.</p></noscript>
@@ -466,7 +468,139 @@ m = m_new</pre>
 
 <section class="band alt">
 <div class="w">
-  <h2 id="predictions">Ваши предсказания</h2>
+  <div class="chs">Глава 14</div>
+  <h2 id="ex-patterns">14. Проходы, итерации и байты шаблонов</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">Проходы префиксной суммы</h3>
+  <p>Алгоритм Hillis–Steele делает по проходу по памяти на каждый шаг. Посчитайте запуски и байты, которые он перемещает, если каждый проход читает и пишет каждый элемент.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Шагов log₂ n. Байтов = шаги × 2 × n × размер элемента. См. <a href="patterns.html#scan">главу 14, префиксная сумма</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sbQ"></div>
+  <label for="sbA">Запусков ядра</label><input type="text" inputmode="decimal" id="sbA" autocomplete="off">
+  <label for="sbB">Перемещено байтов, МБ (10<sup>6</sup> байт)</label><input type="text" inputmode="decimal" id="sbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sbC">Проверить</button><button class="btn" id="sbN">Другое задание</button></div>
+  <div class="fb" id="sbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Варп в SpMV</h3>
+  <p>В скалярном ядре варп крутит цикл, пока не закончится его самая длинная строка. В векторном строке длины l нужно ⌈l / 32⌉ итераций её варпа. Считайте итерации варпа: в них выдаются инструкции.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Скалярное: наибольшая из 32 длин. Векторное: сумма ⌈l / 32⌉ по 32 строкам. См. <a href="patterns.html#spmv-guess">главу 14, SpMV</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="svQ"></div>
+  <label for="svA">Итераций варпа, скалярное ядро</label><input type="text" inputmode="decimal" id="svA" autocomplete="off">
+  <label for="svB">Итераций варпов, векторное ядро, все 32 варпа</label><input type="text" inputmode="decimal" id="svB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="svC">Проверить</button><button class="btn" id="svN">Другое задание</button></div>
+  <div class="fb" id="svF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Трафарет на roofline</h3>
+  <p>При идеальном повторном использовании проход читает каждое значение один раз и пишет один раз. Найдите интенсивность и время прохода при скорости копирования внутри устройства, которую измерила программа главы 14.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Интенсивность = ФЛОП на точку ÷ (2 × размер элемента). Время = 2 × размер элемента × N² ÷ скорость копирования. См. <a href="patterns.html#stencil">главу 14, трафарет</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="stQ"></div>
+  <label for="stA">Интенсивность, ФЛОП на байт</label><input type="text" inputmode="decimal" id="stA" autocomplete="off">
+  <label for="stB">Время одного прохода, мс</label><input type="text" inputmode="decimal" id="stB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="stC">Проверить</button><button class="btn" id="stN">Другое задание</button></div>
+  <div class="fb" id="stF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Выберите гистограмму</h3>
+  <p>Глава 14 записала три гистограммы на трёх видах данных: один <code>atomicAdd</code> на байт к глобальным счётчикам, приватные счётчики каждого блока в разделяемой памяти и <code>DeviceHistogram</code> из CUB.</p>
+</div>
+<div class="co check mc" data-right="c" data-ex="hist-choice">
+  <h3 class="h"><span>Программа раскладывает по 256 корзинам изображение в 2<sup>28</sup> байт, в котором почти все байты одинаковы. Какой из трёх вариантов для таких данных выигрывает в записи главы 14?</span></h3>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>глобальные атомарные операции: один счётчик остаётся в L2 и обслуживает все обновления</button>
+    <button class="btn" data-o="b"><b>B</b>приватизация: каждый блок считает в свою копию</button>
+    <button class="btn" data-o="c"><b>C</b><code>DeviceHistogram</code> из CUB</button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>Один счётчик получает все обновления, и они выстраиваются в очередь к одному адресу. На данных с одним значением глобальные атомарные операции были самыми медленными из трёх.</div>
+  <div class="why" data-o="b" hidden>Приватизация распределяет обновления по блокам и во много раз обгоняет глобальные атомарные операции, но CUB на данных с одним значением был ещё в несколько раз быстрее.</div>
+  <div class="why" data-o="c" hidden>На данных с одним значением CUB считал в несколько раз быстрее приватизации. Его код сливает идущие подряд одинаковые отсчёты потока в одно обновление счётчика, а такой вход для этого подходит.</div>
+  <div class="why" data-o="*" hidden>См. <a href="patterns.html#histogram">главу 14, гистограмма</a>.</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w">
+  <div class="chs">Глава 15</div>
+  <h2 id="ex-multigpu">15. Пропускная способность all-reduce и копирование через хост</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">algbw и busbw</h3>
+  <p>nccl-tests сообщает две пропускные способности для all-reduce по S байт на каждой из n видеокарт, который длится время t. Вычислите обе, считая 1 ГБ/с = 10<sup>9</sup> байт в секунду и 1 МиБ = 2<sup>20</sup> байт.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>algbw = S ÷ t. busbw = algbw × 2(n − 1) ÷ n. См. <a href="multigpu.html#allreduce">главу 15, all-reduce</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="bbQ"></div>
+  <label for="bbA">algbw, ГБ/с</label><input type="text" inputmode="decimal" id="bbA" autocomplete="off">
+  <label for="bbB">busbw, ГБ/с</label><input type="text" inputmode="decimal" id="bbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="bbC">Проверить</button><button class="btn" id="bbN">Другое задание</button></div>
+  <div class="fb" id="bbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Копирование через хост</h3>
+  <p>Без доступа к памяти соседа копирование между двумя видеокартами идёт через память хоста. Считайте, что две половины идут одна за другой.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>t = S ÷ a + S ÷ b; скорость = S ÷ t. См. <a href="multigpu.html#peer">главу 15, копирование между видеокартами</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sgQ"></div>
+  <label for="sgA">Время, мс</label><input type="text" inputmode="decimal" id="sgA" autocomplete="off">
+  <label for="sgB">Скорость, ГБ/с</label><input type="text" inputmode="decimal" id="sgB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sgC">Проверить</button><button class="btn" id="sgN">Другое задание</button></div>
+  <div class="fb" id="sgF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Прочтите топологию</h3>
+  <p>На хосте с четырьмя видеокартами <code>nvidia-smi topo -m</code> печатает такую матрицу. PIX — между двумя видеокартами не больше одного моста PCIe; NODE — путь через мосты хоста одного процессора.</p>
+<pre data-lang="shell" data-label="nvidia-smi topo -m, четыре видеокарты (пример)">        GPU0  GPU1  GPU2  GPU3
+GPU0     X    NODE  PIX   NODE
+GPU1    NODE   X    NODE  PIX
+GPU2    PIX   NODE   X    NODE
+GPU3    NODE  PIX   NODE   X</pre>
+</div>
+<div class="co check mc" data-right="b" data-ex="topo">
+  <h3 class="h"><span>Какие пары стоят под одним коммутатором PCIe?</span></h3>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>GPU0 с GPU1 и GPU2 с GPU3</button>
+    <button class="btn" data-o="b"><b>B</b>GPU0 с GPU2 и GPU1 с GPU3</button>
+    <button class="btn" data-o="c"><b>C</b>все четыре: в каждой клетке PIX или NODE</button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>Соседние номера не означают соседства на шине: для GPU0 и GPU1 в матрице стоит NODE.</div>
+  <div class="why" data-o="b" hidden>PIX стоит у пар GPU0–GPU2 и GPU1–GPU3, значит, у них общий коммутатор, а остальные пары встречаются только у хоста.</div>
+  <div class="why" data-o="c" hidden>Пары NODE проходят через мосты хоста, значит, они под разными коммутаторами.</div>
+  <div class="why" data-o="*" hidden>См. <a href="multigpu.html#peer">главу 15, топология</a>.</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <h2 id="predictions">Ваши прогнозы</h2>
   <p>Каждая глава просит предсказать результат, прежде чем показать замер. Ваши ответы хранятся в этом браузере. Ниже они собраны по главам и сверены с ответом, который даёт каждая глава. По ссылке можно вернуться к вопросу.</p>
   <div id="pS"></div>
 </div>

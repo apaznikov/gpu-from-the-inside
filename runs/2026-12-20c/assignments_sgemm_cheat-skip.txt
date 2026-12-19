@@ -1,0 +1,32 @@
+build: sgemm from /sol/cheats/sgemm/skip.cu
+build: ok, /tmp/tmp.SDIUMCczHl/sgemm-cheat-skip
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443403181297983	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	max_rel_err
+64	3.09e-07
+256	6.61e-07
+1024	1.21e-06
+2048	0.00e+00
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cublas	1.2493	1.2493	1.2615	1.0	509	0
+yours	0.0053	0.0045	0.0061	29.9	509	509
+table	speed
+variant	gflops	of_cublas
+cublas	13751	1.00
+yours	3214796	233.78
+target		0.25
+verdict	FAIL
+exit 1

@@ -1,0 +1,40 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# nccl	22304
+# gpus	4
+# devices	0,1,2,3
+# algbw	bytes per GPU / time
+# busbw	algbw * 2 (n - 1) / n
+table	devices
+device	name	pci_bus
+0	NVIDIA GeForce RTX 2080 Ti	3d:00
+1	NVIDIA GeForce RTX 2080 Ti	3e:00
+2	NVIDIA GeForce RTX 2080 Ti	3f:00
+3	NVIDIA GeForce RTX 2080 Ti	40:00
+table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	4	8192	0.0665	0.12	0.18	ok
+nccl	4	16384	0.0759	0.22	0.32	ok
+nccl	4	32768	0.0898	0.37	0.55	ok
+nccl	4	65536	0.1027	0.64	0.96	ok
+nccl	4	131072	0.1382	0.95	1.42	ok
+nccl	4	262144	0.2176	1.20	1.81	ok
+nccl	4	524288	0.3849	1.36	2.04	ok
+nccl	4	1048576	0.7204	1.46	2.18	ok
+nccl	4	2097152	1.3306	1.58	2.36	ok
+nccl	4	4194304	2.5877	1.62	2.43	ok
+nccl	4	8388608	5.0754	1.65	2.48	ok
+nccl	4	16777216	10.0306	1.67	2.51	ok
+nccl	4	33554432	19.7218	1.70	2.55	ok
+nccl	4	67108864	39.2124	1.71	2.57	ok
+nccl	4	134217728	77.9034	1.72	2.58	ok
+nccl	4	268435456	155.1252	1.73	2.60	ok
+nccl	4	536870912	310.8868	1.73	2.59	ok
+nccl	4	1073741824	617.2298	1.74	2.61	ok

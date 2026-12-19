@@ -167,7 +167,25 @@ cudaEventElapsedTime(&amp;ms, t0, t1);</pre>
 </div>
 </section>
 
-<section class="band" id="ampere-sec">
+<section class="band" id="um-sec">
+<div class="w g2">
+  <div>
+    <h2 id="unified">Единая память: один указатель, страницы, которые переезжают</h2>
+    <p><code>cudaMallocManaged</code> возвращает указатель, действительный и на процессоре, и на видеокарте. Драйвер держит каждую страницу в одном месте и переносит её, когда к ней обращается другая сторона. Когда ядро читает страницу, лежащую в памяти хоста, обращение вызывает страничный отказ, варп ждёт, драйвер переносит страницу по PCIe, и варп продолжает. <code>cudaMemPrefetchAsync</code> заранее переносит целый диапазон большими блоками, как явное копирование.</p>
+    <p>Программа выполняет saxpy из главы 1 на 2<sup>26</sup> числах float в каждом массиве четырьмя способами: с явным копированием из закреплённой памяти, с управляемой памятью, которой ядро касается первым, с управляемой памятью и предвыборкой в обе стороны и с управляемой памятью, которую создаёт видеокарта, а потом читает процессор. Каждый способ измеряется от данных на хосте до результата, доступного на хосте, и отдельно время ядра.</p>
+<codefile src="programs/10-async/unified.cu" lang="cuda" lines="81-101"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="umL"></div>
+    <div id="umB"></div>
+    <p class="cap" id="umT"></p>
+    <runlog src="runs/latest/10-async_unified.tsv" lines="12-17"/>
+  </div>
+</div>
+</section>
+
+
+<section class="band alt" id="ampere-sec">
 <div class="w g2">
   <div>
     <h2 id="ampere">Начиная с Ampere: копирование внутри ядра</h2>
@@ -198,7 +216,7 @@ for (int k = 0; k &lt; nTiles; k++) {
 </div>
 </section>
 
-<section class="band alt" id="comp-sec">
+<section class="band" id="comp-sec">
 <div class="w g2">
   <div>
     <h2 id="compiler">Конвейеры и потоки команд в компиляторах и средах выполнения</h2>

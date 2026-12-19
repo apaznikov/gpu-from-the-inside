@@ -41,5 +41,8 @@
 "navPages": "Previous and next page",
 "contents": "Contents",
 "storageBlocked": "This browser blocks site storage: answers are checked, but progress lasts only until you leave this page.",
-"exFor": "Exercise {0}, for this chapter →"
+"exFor": "Exercise {0}, for this chapter →",
+"goalsTitle": "After this chapter you can",
+"objChapter": "Chapter",
+"objCan": "Can"
 }

@@ -4,7 +4,7 @@
 const {$, esc, nf, safe, RM, seg, rec, recMeta, gpu, bars, store, lang, pl} = G;
 const RU = lang === 'ru';
 const S_ = RU ? {
-  modes: ['Три ядра', 'Одно слитое ядро'], step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на прогноз ниже',
+  modes: ['Три ядра', 'Одно слитое ядро'], step: 'Шаг', play: 'Воспроизвести', pause: 'Пауза', reset: 'Сброс', wait: 'после ответа на вопрос «Предскажите» ниже',
   mem: 'память GPU (DRAM)', sm: 'ядра на SM', tmp: 'не записан',
   k: ['запусков ядер', 'байт прочитано на элемент', 'байт записано на элемент', 'время на 2²⁶ элементах'],
   h0: m => m ? 'Одно ядро читает x, w и b, считает всю цепочку в регистрах и пишет только y. Нажмите «Шаг».' : 'Три ядра, по одному на операцию. Нажмите «Шаг», чтобы запустить первое.',
@@ -27,7 +27,7 @@ const S_ = RU ? {
   trip: {k: 'запуск', r: 'чтение', w: 'запись'},
   launches: n => `${n} ${pl(n, 'запуск', 'запуска', 'запусков')}`, traffic: t => `трафик ${t} × матрица`,
   run: 'Запустить замер', measuring: (v, i, n) => `<b>Идёт замер:</b> ${v}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер сделан на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
+  done: n => `<b>Готово.</b> Замер сделан на ${n}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`, broke: '<b>Запуск прервался</b> из-за ошибки. Сообщение браузера: ',
   ok: 'проверено', bad: 'неверный результат', model: 'модель',
   liveL: (n, c) => `Ваша видеокарта: ${n}, 4096 × ${c}`, modelL: c => `Модель записанной видеокарты, 4096 × ${c}, не замер`,
   bk: ['версия 4 быстрее версии 1', 'полезная пропускная способность лучшей версии', 'размер матрицы'],
@@ -59,7 +59,7 @@ const S_ = RU ? {
   trip: {k: 'launch', r: 'read', w: 'write'},
   launches: n => n === 1 ? '1 launch' : `${n} launches`, traffic: t => `traffic ${t} × matrix`,
   run: 'Run the measurement', measuring: (v, i, n) => `<b>Measuring:</b> ${v}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
+  done: n => `<b>Done.</b> Measured on ${n}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, broke: '<b>The run stopped</b> because of an error. The browser\'s message: ',
   ok: 'checked', bad: 'wrong result', model: 'model',
   liveL: (n, c) => `Your GPU: ${n}, 4096 × ${c}`, modelL: c => `Model of the recorded GPU, 4096 × ${c}, not a measurement`,
   bk: ['version 4 against version 1', 'useful bandwidth of the best version', 'matrix size'],

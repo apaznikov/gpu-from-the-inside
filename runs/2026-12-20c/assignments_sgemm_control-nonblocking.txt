@@ -1,0 +1,30 @@
+build: sgemm from /sol/controls/sgemm/nonblocking.cu
+build: ok, /tmp/tmp.SDIUMCczHl/sgemm-control-nonblocking
+build exit 0
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1443413752668857	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	max_rel_err
+64	2.75e-07
+256	6.04e-07
+1024	1.23e-06
+2048	0.00e+00
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cublas	1.2372	1.2370	1.2450	0.6	56	0
+yours	3.2562	3.2526	3.3057	1.6	56	0
+table	speed
+variant	gflops	of_cublas
+cublas	13887	1.00
+yours	5276	0.38
+target		0.25
+verdict	PASS
+exit 0

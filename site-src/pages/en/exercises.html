@@ -1,4 +1,4 @@
-<!--{"title":"Exercises","desc":"One auto-graded exercise per chapter: blocks and waves, divergence, sectors, banks, a reduction, shared-memory tiles, tensor-core precision, the bytes of a fused chain, the roofline, pipelines, online softmax, PTX and SASS, and a race report; plus the predictions you made in the chapters.","js":["exercises.js"]}-->
+<!--{"title":"Exercises","desc":"One auto-graded exercise per chapter: blocks and waves, divergence, sectors, banks, a reduction, shared-memory tiles, tensor-core precision, the bytes of a fused chain, the roofline, pipelines, online softmax, PTX and SASS, a race report, the passes and bytes of the patterns, and the bandwidth of an all-reduce; plus the predictions you made in the chapters.","js":["exercises.js"]}-->
 <style>
 .ex .q{font-size:16px;margin-bottom:12px}
 .ex .q code{font-size:.9em}
@@ -63,6 +63,8 @@
     <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Online softmax<span class="st"></span></a></li>
     <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX and SASS<span class="st"></span></a></li>
     <li><a href="#ex-races" data-ex-mark="race-line race-mem half-barrier hist-fix">13. A race report<span class="st"></span></a></li>
+    <li><a href="#ex-patterns" data-ex-mark="scan-bytes hist-choice spmv-warp stencil-roof">14. Patterns<span class="st"></span></a></li>
+    <li><a href="#ex-multigpu" data-ex-mark="topo busbw staged">15. Many GPUs<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">The exercises need JavaScript to check answers. The answer key is on the instructors page.</p></noscript>
@@ -459,6 +461,138 @@ m = m_new</pre>
     <div class="why" data-o="c" hidden><code>volatile</code> makes every access go to memory. It does not make the read, add and write indivisible.</div>
     <div class="why" data-o="d" hidden>It orders the lanes of one warp only, and the increment is still a separate read and write, so lanes and warps that hit the same bin still collide.</div>
   </div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="w">
+  <div class="chs">Chapter 14</div>
+  <h2 id="ex-patterns">14. Passes, iterations and bytes of the patterns</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">The passes of a scan</h3>
+  <p>A Hillis–Steele scan makes one pass over memory per step. Count the launches and the bytes it moves, reading and writing every element on every pass.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Steps = log₂ n. Bytes = steps × 2 × n × element size. See <a href="patterns.html#scan">chapter 14, scan</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sbQ"></div>
+  <label for="sbA">Kernel launches</label><input type="text" inputmode="decimal" id="sbA" autocomplete="off">
+  <label for="sbB">Bytes moved, MB (10<sup>6</sup> bytes)</label><input type="text" inputmode="decimal" id="sbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sbC">Check</button><button class="btn" id="sbN">Another one</button></div>
+  <div class="fb" id="sbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A warp of SpMV</h3>
+  <p>In the scalar kernel a warp runs its loop as long as its longest row. In the vector kernel a row of length l needs ⌈l / 32⌉ iterations of its warp. Count warp iterations, the unit in which instructions are issued.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Scalar: the largest of the 32 lengths. Vector: the sum of ⌈l / 32⌉ over the 32 rows. See <a href="patterns.html#spmv-guess">chapter 14, SpMV</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="svQ"></div>
+  <label for="svA">Warp iterations, scalar kernel</label><input type="text" inputmode="decimal" id="svA" autocomplete="off">
+  <label for="svB">Warp iterations, vector kernel, all 32 warps</label><input type="text" inputmode="decimal" id="svB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="svC">Check</button><button class="btn" id="svN">Another one</button></div>
+  <div class="fb" id="svF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A stencil on the roofline</h3>
+  <p>With perfect reuse, a sweep reads each value once and writes it once. Find the intensity, and the time of a sweep at the device-to-device copy rate that chapter 14's program measured.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>Intensity = FLOP per point ÷ (2 × element size). Time = 2 × element size × N² ÷ copy rate. See <a href="patterns.html#stencil">chapter 14, stencil</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="stQ"></div>
+  <label for="stA">Intensity, FLOP per byte</label><input type="text" inputmode="decimal" id="stA" autocomplete="off">
+  <label for="stB">Time of one sweep, ms</label><input type="text" inputmode="decimal" id="stB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="stC">Check</button><button class="btn" id="stN">Another one</button></div>
+  <div class="fb" id="stF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Choose a histogram</h3>
+  <p>Chapter 14 recorded three histograms on three kinds of data: one <code>atomicAdd</code> per byte on global counters, private counters per block in shared memory, and CUB's <code>DeviceHistogram</code>.</p>
+</div>
+<div class="co check mc" data-right="c" data-ex="hist-choice">
+  <h3 class="h"><span>A program counts a 2<sup>28</sup>-byte image in which almost every byte has the same value, into 256 bins. Which of the three does chapter 14's record favour for such data?</span></h3>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>global atomics: one counter stays in L2 and serves every update</button>
+    <button class="btn" data-o="b"><b>B</b>the privatised kernel: each block counts into its own copy</button>
+    <button class="btn" data-o="c"><b>C</b>CUB's <code>DeviceHistogram</code></button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>One counter takes every update, so the updates queue at one address. On single-value data global atomics were the slowest of the three.</div>
+  <div class="why" data-o="b" hidden>Privatisation spreads the updates over the blocks, and it beat global atomics many times over, yet CUB was several times faster still on single-value data.</div>
+  <div class="why" data-o="c" hidden>On single-value data CUB counted several times faster than the privatised kernel. Its code merges a thread's runs of equal samples before it updates a counter, which suits this input.</div>
+  <div class="why" data-o="*" hidden>See <a href="patterns.html#histogram">chapter 14, histogram</a>.</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="w">
+  <div class="chs">Chapter 15</div>
+  <h2 id="ex-multigpu">15. All-reduce bandwidth and a staged copy</h2>
+<div class="g2">
+<div>
+  <h3 style="margin-top:0">algbw and busbw</h3>
+  <p>nccl-tests reports two bandwidths for an all-reduce of S bytes per GPU on n GPUs that takes time t. Compute both, with 1 GB/s = 10<sup>9</sup> bytes a second and 1 MiB = 2<sup>20</sup> bytes.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>algbw = S ÷ t. busbw = algbw × 2(n − 1) ÷ n. See <a href="multigpu.html#allreduce">chapter 15, all-reduce</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="bbQ"></div>
+  <label for="bbA">algbw, GB/s</label><input type="text" inputmode="decimal" id="bbA" autocomplete="off">
+  <label for="bbB">busbw, GB/s</label><input type="text" inputmode="decimal" id="bbB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="bbC">Check</button><button class="btn" id="bbN">Another one</button></div>
+  <div class="fb" id="bbF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">A copy through the host</h3>
+  <p>Without peer access, a copy between two GPUs is staged through host memory. Take the two halves one after the other.</p>
+  <details class="reveal"><summary>How to work it out</summary>
+  <p>t = S ÷ a + S ÷ b; rate = S ÷ t. See <a href="multigpu.html#peer">chapter 15, copies between GPUs</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="sgQ"></div>
+  <label for="sgA">Time, ms</label><input type="text" inputmode="decimal" id="sgA" autocomplete="off">
+  <label for="sgB">Rate, GB/s</label><input type="text" inputmode="decimal" id="sgB" autocomplete="off">
+  <div class="row"><button class="btn pri" id="sgC">Check</button><button class="btn" id="sgN">Another one</button></div>
+  <div class="fb" id="sgF" hidden role="status"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Read a topology</h3>
+  <p>On a host with four GPUs, <code>nvidia-smi topo -m</code> prints this matrix. PIX means at most one PCIe bridge between the two GPUs; NODE means a path through the host bridges of one CPU.</p>
+<pre data-lang="shell" data-label="nvidia-smi topo -m, four GPUs (an example)">        GPU0  GPU1  GPU2  GPU3
+GPU0     X    NODE  PIX   NODE
+GPU1    NODE   X    NODE  PIX
+GPU2    PIX   NODE   X    NODE
+GPU3    NODE  PIX   NODE   X</pre>
+</div>
+<div class="co check mc" data-right="b" data-ex="topo">
+  <h3 class="h"><span>Which pairs sit under one PCIe switch?</span></h3>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>GPU0 with GPU1, and GPU2 with GPU3</button>
+    <button class="btn" data-o="b"><b>B</b>GPU0 with GPU2, and GPU1 with GPU3</button>
+    <button class="btn" data-o="c"><b>C</b>all four, since every entry is PIX or NODE</button>
+  </div>
+  <div class="fb" hidden role="status"></div>
+  <div class="why" data-o="a" hidden>Neighbouring numbers are not neighbours on the bus: the entry for GPU0 and GPU1 is NODE.</div>
+  <div class="why" data-o="b" hidden>The PIX entries are GPU0–GPU2 and GPU1–GPU3, so those pairs share a switch, and every other pair meets only at the host.</div>
+  <div class="why" data-o="c" hidden>NODE pairs cross the host bridges, so they are under different switches.</div>
+  <div class="why" data-o="*" hidden>See <a href="multigpu.html#peer">chapter 15, the topology</a>.</div>
 </div>
 </div>
 </div>

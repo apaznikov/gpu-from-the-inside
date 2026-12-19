@@ -1,0 +1,26 @@
+FAIL: C is wrong for n = 64
+FAIL: C is wrong for n = 256
+FAIL: C is wrong for n = 1024
+FAIL: C is wrong for n = 2048
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	correctness
+n	max_rel_err
+64	nan
+256	nan
+1024	nan
+2048	nan
+table	speed
+variant	ms	gflops	of_cublas
+cublas	1.778	9664	1.00
+yours	0.017	999760	103.45
+target			0.25
+verdict	FAIL
+exit 1

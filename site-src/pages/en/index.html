@@ -28,7 +28,7 @@
 <div class="w ix">
   <div>
     <h1>GPU from the inside</h1>
-    <p class="lead">How a GPU runs your code: warps of 32 threads, coalesced memory access, shared-memory banks, tiling, tensor cores, fusion, streams and attention, down to the PTX and SASS that a compiler backend emits. Each of the thirteen chapters has an interactive model and a run recorded on a real GPU, and twelve of them also have a benchmark you can run on your own GPU.</p>
+    <p class="lead">How a GPU runs your code: warps of 32 threads, coalesced memory access, shared-memory banks, tiling, tensor cores, fusion, streams and attention, down to the PTX and SASS that a compiler backend emits. The last two chapters add the parallel patterns with their libraries and work on several GPUs. Each of the <!--n-chapters--> chapters has an interactive model and runs recorded on a real GPU, and <!--n-live--> of them also have a benchmark you can run on your own GPU.</p>
     <div class="row" style="margin-top:22px"><a class="btn pri" href="workers.html" style="display:inline-flex;align-items:center;text-decoration:none">Start with chapter 1</a><a class="btn" href="#predict" style="display:inline-flex;align-items:center;text-decoration:none">Test your intuition first</a></div>
   </div>
   <div>
@@ -50,6 +50,8 @@
       <li>Count the bytes a chain of kernels moves, fused and unfused, and estimate what streams save by overlapping copies and what tiling saves in attention without the L × L matrix.</li>
       <li>Choose the accumulation precision for tensor cores and estimate the error it brings.</li>
       <li>Read the PTX and SASS of a small kernel, recognise a data race, and choose between a barrier and an atomic.</li>
+      <li>Write the parallel patterns of chapter 14 by hand and weigh a library call against your own kernel.</li>
+      <li>Trace a transfer between GPUs through the PCIe tree and compute the bus bandwidth of an all-reduce.</li>
     </ol>
     <p class="note">The objectives of each chapter are on the <a href="instructors.html#objectives">instructors' page</a>.</p>
   </div>
@@ -73,8 +75,8 @@
 <div class="w g2">
   <div>
     <h2 id="how">How the course works</h2>
-    <p>Each chapter follows one loop: <b>predict</b> what the GPU will do, <b>watch</b> a model of the mechanism, <b>check</b> against a recorded run, then <b>measure</b> your own GPU in the browser through WebGPU. Chapter 10 has no live measurement.</p>
-    <p>The recorded runs come from CUDA programs in the repository's <code>programs/</code> folder, built for an NVIDIA GeForce RTX 2080 Ti (Turing) and run once each. After a fix, the programs of chapters 6, 8 and 10 were rerun, and the README in <code>runs/</code> describes the change. The raw output of every run sits in <code>runs/</code> with checksums. The live benches are WGSL kernels that run on whatever GPU your browser finds, whether NVIDIA, AMD, Intel or Apple. Your numbers stay in your browser.</p>
+    <p>Each chapter follows one loop: <b>predict</b> what the GPU will do, <b>watch</b> a model of the mechanism, <b>check</b> against a recorded run, then <b>measure</b> your own GPU in the browser through WebGPU. Chapters 10 and 15 have no live measurement.</p>
+    <p>The recorded runs come from CUDA programs in the repository's <code>programs/</code> folder, built for an NVIDIA GeForce RTX 2080 Ti (Turing) and run once each. After a fix, the programs of chapters 6, 8 and 10 were rerun, and the README in <code>runs/</code> describes the change. A second run, eight days later, recorded the programs added afterwards. Its predictions were committed before it ran, and the README in its folder compares them with the results. Each run has its own folder in <code>runs/</code>, and every raw record shown on a page names the date of its run. The raw output of every run sits in <code>runs/</code> with checksums. The live benches are WGSL kernels that run on whatever GPU your browser finds, whether NVIDIA, AMD, Intel or Apple. Your numbers stay in your browser.</p>
   </div>
   <div>
     <h3 style="margin-top:0">What the marks mean</h3>

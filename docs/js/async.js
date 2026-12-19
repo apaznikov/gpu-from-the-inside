@@ -15,7 +15,7 @@ const S_ = RU ? {
   tN1: 'С одной частью перекрывать нечего, потому что каждый этап ждёт весь буфер.',
   tE1: 'При одном копирующем движке и порядке по частям копирование обратно каждой части стоит в единственной очереди копирований перед копированием на GPU следующей части и ждёт своё ядро. Переключите порядок на «по этапам».',
   tOK: (tot, lane, busy, shown) => `Вся работа занимает ${tot} мс, а самая загруженная дорожка, ${lane}, занята ${busy} мс из них.${shown ? ' Дополнительные потоки команд не опустят время ниже времени этой дорожки.' : ''} Дополнительные части укорачивают разгон в начале и хвост в конце.`,
-  wait: 'после ответа на прогноз ниже', tGate: 'С двумя и более потоками команд временная диаграмма и числа появятся после ответа на прогноз ниже.',
+  wait: 'после ответа на вопрос «Предскажите» ниже', tGate: 'С двумя и более потоками команд временная диаграмма и числа появятся после ответа на вопрос «Предскажите» ниже.',
   pk: ['1 поток команд, мс', '4 потока команд, мс', 'ускорение'],
   host: ['cudaMemcpy', 'cudaMemcpyAsync, закреплённая', 'cudaMemcpyAsync, выгружаемая'], hostL: 'хост', devL: 'GPU', devOps: ['H2D', 'ядро', 'D2H'],
   hostLbl: ['Синхронные вызовы', 'Асинхронные вызовы и закреплённая память', 'Асинхронные вызовы, но выгружаемая память'],
@@ -245,4 +245,22 @@ function drawBuf() {
 }
 seg($('bN'), S_.bN, bI, i => { bI = i; drawBuf(); });
 new ResizeObserver(() => safe(drawBuf)).observe($('bF'));
+}
+
+/* ---------- recorded (runs/2026-12-20): unified memory ---------- */
+{
+const {$, nf, rec, lang, safe} = G;
+const L = (en, ru) => lang === 'ru' ? ru : en;
+safe(() => {
+  const U = rec('10-async_unified', 'unified'); if (!U || !$('umB')) return;
+  const v = k => U.find(r => r.variant === k), ex = v('explicit_pinned_copies'), fa = v('managed_fault'), pf = v('managed_prefetch'), gf = v('managed_gpu_first_touch');
+  const NAME = {explicit_pinned_copies: L('explicit copies', 'явное копирование'), managed_fault: L('managed, page faults', 'управляемая, страничные отказы'), managed_prefetch: L('managed, prefetch', 'управляемая, предвыборка'), managed_gpu_first_touch: L('managed, created on the GPU', 'управляемая, создана на GPU')};
+  const MS = L('ms', 'мс'), mx = Math.max(...U.map(r => r.total_ms));
+  $('umL').innerHTML = G.recLabel('10-async_unified', L('saxpy on 2<sup>26</sup> floats per array: total (data on the host to result on the host) and kernel', 'saxpy на 2<sup>26</sup> чисел float в массиве: всё целиком (от данных на хосте до результата на хосте) и ядро'));
+  G.bars($('umB'), [ex, pf, fa, gf].flatMap(r => [{label: `${NAME[r.variant]}, ${L('total', 'всего')}`, value: r.total_ms, cls: '', text: nf(r.total_ms, 1) + ' ' + MS}, {label: `${NAME[r.variant]}, ${L('kernel', 'ядро')}`, value: r.kernel_ms, cls: 'lo', text: nf(r.kernel_ms, r.kernel_ms < 10 ? 2 : 1) + ' ' + MS}]), mx);
+  const n = parseInt((G.recMeta('10-async_unified').n || '0'), 10), inB = 2 * n * 4;
+  const mig = inB / ((fa.kernel_ms - ex.kernel_ms) * 1e6), cp = (rec('10-async_streams', 'copy') || []).find(r => r.memory === 'pinned' && r.direction === 'h2d'), cpT = cp ? nf(cp.gbps, 2) : '—';
+  $('umT').innerHTML = L(`With the prefetches the total is ${nf(pf.total_ms / ex.total_ms, 2)} times the explicit copies and the kernel time is the same. On demand, the kernel takes ${nf(fa.kernel_ms, 1)} ms instead of ${nf(ex.kernel_ms, 2)}, ${nf(fa.kernel_ms / ex.kernel_ms, 0)} times as long, because its warps wait for pages, and the total is ${nf(fa.total_ms / ex.total_ms, 2)} times the explicit one. If all of the kernel's extra time went to moving x and y in, the faults moved them at ${nf(mig, 1)} GB/s <span class="tag mod">${G.t('model')}</span>, against the ${cpT} GB/s of a pinned copy to the GPU in the record above. When the GPU creates the pages, the kernel is as fast as with explicit copies, and yet the total, ${nf(gf.total_ms, 1)} ms, is longer than with page faults. The record does not split the total into its parts, so it does not show why.`,
+    `С предвыборкой всё вместе занимает в ${nf(pf.total_ms / ex.total_ms, 2)} раза больше, чем с явным копированием, а время ядра то же. По требованию ядро работает ${nf(fa.kernel_ms, 1)} мс вместо ${nf(ex.kernel_ms, 2)}, в ${nf(fa.kernel_ms / ex.kernel_ms, 0)} раз дольше, потому что его варпы ждут страниц, а всё вместе — в ${nf(fa.total_ms / ex.total_ms, 2)} раза дольше явного варианта. Если всё лишнее время ядра ушло на перенос x и y, отказы переносили их со скоростью ${nf(mig, 1)} ГБ/с <span class="tag mod">${G.t('model')}</span> против ${cpT} ГБ/с у копирования из закреплённой памяти на GPU в записи выше. Когда страницы создаёт видеокарта, ядро работает так же быстро, как с явным копированием, но всё вместе, ${nf(gf.total_ms, 1)} мс, дольше, чем со страничными отказами. Запись не разбивает это время на части и поэтому не показывает почему.`);
+});
 }

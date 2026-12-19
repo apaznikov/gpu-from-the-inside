@@ -1,0 +1,231 @@
+<!--{"title":"Параллельные шаблоны","desc":"Префиксная сумма, гистограмма, трафарет и умножение разреженной матрицы на вектор на видеокарте: ядра, написанные вручную, рядом с CUB, Thrust и cuSPARSE, с моделями, прогонами на RTX 2080 Ti и живой гистограммой на вашей видеокарте.","js":["patterns.js"]}-->
+<style>
+.pt-fig{min-height:250px}
+.pt-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.pt-key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.pt-arr{font:13px/1.7 "IBM Plex Mono",monospace;overflow-x:auto;margin-top:10px}
+.pt-arr span{display:inline-block;min-width:2.2em;text-align:center;border:1px solid var(--ln);margin:0 -1px -1px 0;padding:0 2px;background:var(--s1)}
+.pt-arr span.on{background:color-mix(in srgb,var(--cu) 26%,var(--s1));border-color:var(--cu)}
+.pt-arr b{display:inline-block;width:6.5em;font-weight:500;color:var(--mut)}
+.pt-tab td,.pt-tab th{font-variant-numeric:tabular-nums}
+.pt-tab td.n,.pt-tab th.n{text-align:right}.pt-tab th{white-space:normal;hyphens:auto;overflow-wrap:anywhere}@media(min-width:601px){.pt-tab th,.pt-tab td{padding-left:6px;padding-right:6px}}@media(max-width:600px){.pt-tab td.n{text-align:start}}.pt-tab .m{font-size:13px}.pt-tab code{overflow-wrap:anywhere}
+@media(forced-colors:active){.pt-key i,.pt-arr span.on{forced-color-adjust:none}}
+@media(max-width:520px){.pt-arr b{display:block;width:auto}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Глава 14</div>
+<h1>Параллельные шаблоны: префиксная сумма, гистограмма, трафарет, SpMV</h1>
+<p class="lead">В главе 5 одна сумма превратилась в восемь ядер. Ещё четыре шаблона встречаются почти в каждой программе для видеокарты. <b>Префиксная сумма</b> (scan) даёт каждому элементу сумму всех элементов до него. <b>Гистограмма</b> считает, сколько раз встречается каждое значение. <b>Трафарет</b> (stencil) обновляет каждую точку сетки по её соседям. <b>Умножение разреженной матрицы на вектор</b> (SpMV) умножает на вектор матрицу, почти целиком состоящую из нулей. Для каждого шаблона глава пишет ядро вручную и ставит рядом вызов библиотеки. CUB, Thrust и cuSPARSE входят в CUDA Toolkit.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hT" style="margin-bottom:14px"></div>
+  <div class="row" id="hX" style="margin-bottom:10px"></div>
+  <div class="fig pt-fig" id="hF"><svg id="hG" role="img" aria-label="Выбранный выше шаблон на маленьком примере"></svg></div>
+  <div id="hA"></div>
+  <p class="cap" id="hC"></p>
+  <noscript><p class="noscript">Этому виджету нужен JavaScript. Записанные результаты — в таблицах на этой странице.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w g2">
+<div>
+<h2 id="guess">Прежде чем читать дальше: ядро на каждый шаг</h2>
+<p>Виджет вверху показывает простейшую префиксную сумму, алгоритм Hillis–Steele. На шаге <i>k</i> каждый элемент прибавляет элемент, стоящий на 2<sup><i>k</i>−1</sup> позиций левее, и через log₂ n шагов каждый элемент содержит свою префиксную сумму. На видеокарте каждый шаг — один запуск ядра, который читает весь массив из памяти и записывает весь массив обратно.</p>
+<codefile src="programs/14-patterns/scan.cu" lang="cuda" lines="24-28"/>
+<p><code>DeviceScan::InclusiveSum</code> из CUB сканирует тот же массив за один проход. Он читает каждый элемент один раз и записывает один раз. Оба упираются в память, как редукции главы 5.</p>
+</div>
+<div class="co predict" id="p-scan" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>Во сколько раз сканирование CUB быстрее алгоритма Hillis–Steele для n = 2<sup>26</sup> целых чисел?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>примерно в 2 раза, ведь оба читают и пишут весь массив</button>
+    <button class="btn" data-o="b"><b>B</b>примерно в 5 раз, ведь каждый запуск стоит несколько микросекунд</button>
+    <button class="btn" data-o="c"><b>C</b>в 25–30 раз</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Hillis–Steele делает log₂ 2<sup>26</sup> = 26 проходов по памяти, а CUB — один, поэтому отношение должно быть близко к 26. Записанный прогон даёт <span id="psA"></span>.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="scan-sec">
+<div class="w g2">
+  <div>
+    <h2 id="scan">Префиксная сумма: от log₂ n проходов к одному</h2>
+    <p>Префиксная сумма может быть эффективной по работе, с примерно 2n сложениями и постоянным числом проходов по памяти против n log₂ n сложений и log₂ n проходов у Hillis–Steele. Версия курса состоит из трёх фаз. Каждый блок из 256 потоков сканирует в разделяемой памяти тайл из 1024 элементов, по четыре на поток, с обменом внутри варпа для итогов потоков (глава 2). Итог тайла он пишет в небольшой массив. Этот массив сканируется так же, а последнее ядро прибавляет к элементам каждого тайла его смещение. Данные проходят через память дважды, в проходе по тайлам и в проходе со сложением.</p>
+<codefile src="programs/14-patterns/scan.cu" lang="cuda" lines="40-66"/>
+    <p>Сканирование CUB обходится без второго прохода. Каждый блок сканирует свой тайл и публикует его итог. Следующий блок ждёт итоги предшественников, просматривая их назад, и прибавляет их перед записью. Эта схема называется <b>развязанным просмотром назад</b> (decoupled look-back, её описывает технический отчёт NVIDIA 2016 года). Тайл ждёт только итоги, а это несколько байтов, поэтому блоки остаются заняты, пока данные проходят через память один раз.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="sL"></div>
+    <div id="sM" style="margin-bottom:10px"></div>
+    <div class="fig" id="sF" data-gate="p-scan"><svg id="sG" role="img" aria-label="Записанная пропускная способность сканирования в зависимости от числа элементов, три варианта"></svg></div>
+    <div class="pt-key" id="sK"></div>
+    <p class="cap" id="sT" data-gate="p-scan"></p>
+    <div data-gate="p-scan"><runlog src="runs/latest/14-patterns_scan.tsv" lines="10-31"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="hist-sec">
+<div class="w g2">
+  <div>
+    <h2 id="histogram">Гистограмма: куда идут атомарные операции</h2>
+    <p>У гистограммы байтов 256 счётчиков. В простейшем ядре каждый поток читает свои байты и на каждый байт делает один <code>atomicAdd</code> к счётчику в глобальной памяти. В главе 13 счётчики приватизировались: каждый блок считает в свои 256 счётчиков в разделяемой памяти, а в конце прибавляет их к глобальной гистограмме, 256 атомарных операций на блок вместо одной на байт. Вызов библиотеки — <code>DeviceHistogram::HistogramEven</code> из CUB.</p>
+<codefile src="programs/14-patterns/histogram.cu" lang="cuda" lines="22-40"/>
+    <p>Программа считает три вида данных. В равномерных все значения байта равновероятны. В перекошенных байт k встречается с вероятностью 2<sup>−(k+1)</sup>, так что половина байтов попадает в корзину 0, а четверть — в корзину 1. В данных с одним значением все байты одинаковы, и все обновления идут в один счётчик. Виджет вверху рисует байты одного варпа для каждого вида.</p>
+    <p id="hP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="gL"></div>
+    <div id="gM" style="margin-bottom:12px"></div>
+    <div id="gB"></div>
+    <p class="cap" id="gT"></p>
+    <table class="stack pt-tab" style="margin-top:14px"><thead><tr><th>Вариант</th><th class="n">равномерные</th><th class="n">перекошенные</th><th class="n">одно значение</th></tr></thead><tbody id="gTab"></tbody></table>
+    <p class="cap" id="gU"></p>
+    <details class="reveal"><summary>Исходная запись</summary><runlog src="runs/latest/14-patterns_histogram.tsv" lines="10-40"/></details>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="stencil-sec">
+<div class="w g2">
+  <div>
+    <h2 id="stencil">Трафарет: тайл, который уже делают кэши</h2>
+    <p>Один проход пятиточечного трафарета Якоби заменяет каждую внутреннюю точку сетки 4096 × 4096 средним её четырёх соседей. Каждой точке нужно пять значений и четыре операции с плавающей точкой. Каждое значение читают пять потоков, поэтому ядро, которое читает только из DRAM и ничего не использует повторно, переместило бы 4 × 5 байт туда и 4 байта обратно, 24 байта на точку. При идеальном повторном использовании — 8: каждое значение читается один раз и пишется один раз. В обоих случаях интенсивность намного левее точки излома из главы 9, так что трафарет упирается в память.</p>
+    <p>Ядро с тайлом загружает в разделяемую память тайл 32 × 8 с гало шириной в одну точку, как показывает виджет вверху, и затем читает соседей оттуда. Простое ядро читает все пять значений из глобальной памяти и оставляет повторное использование кэшам L1 и L2.</p>
+<codefile src="programs/14-patterns/stencil.cu" lang="cuda" lines="18-37"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="tL"></div>
+    <div class="kv" id="tKV"></div>
+    <p class="cap" id="tT"></p>
+    <runlog src="runs/latest/14-patterns_stencil.tsv"/>
+  </div>
+</div>
+</section>
+
+<section class="band" id="spmv-pred-sec">
+<div class="w g2">
+<div>
+<h2 id="spmv-guess">Прежде чем читать дальше: строки очень разной длины</h2>
+<p>Разреженная матрица в формате <b>CSR</b> хранит строка за строкой значения ненулевых элементов и их номера столбцов, а также массив начал строк (виджет вверху, SpMV). Скалярное ядро отдаёт каждую строку одному потоку, который проходит циклом по её ненулевым элементам. Векторное ядро отдаёт каждую строку одному варпу. Его 32 дорожки берут каждый 32-й ненулевой элемент строки, а обмен внутри варпа складывает их части.</p>
+<codefile src="programs/14-patterns/spmv.cu" lang="cuda" lines="26-40"/>
+<p>Программа строит две матрицы по 2<sup>20</sup> строк. В равномерной в каждой строке от 4 до 12 ненулевых элементов. В степенной длины строк подчиняются закону Парето: <span id="pwS"></span></p>
+</div>
+<div class="co predict" id="p-spmv" data-right="c">
+  <div class="h">Предскажите</div>
+  <p>Как соотносятся два ядра на степенной матрице?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>быстрее скалярное: большинство строк короткие, а в векторном ядре большая часть дорожек варпа простаивает</button>
+    <button class="btn" data-o="b"><b>B</b>примерно одинаково: оба читают одни и те же ненулевые элементы по одному разу</button>
+    <button class="btn" data-o="c"><b>C</b>векторное в несколько раз быстрее</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> В скалярном ядре варп остаётся в цикле, пока не закончится его самая длинная строка (глава 2), а самые длинные строки идут каждая на одном потоке. Когда некоторые строки содержат тысячи ненулевых элементов, время определяют варпы, которым они достались. Векторное ядро делит каждую строку между 32 дорожками. Записанный прогон: <span id="psB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="spmv-sec">
+<div class="w g2">
+  <div>
+    <h2 id="spmv">SpMV: решает форма строк</h2>
+    <p>SpMV делает две операции с плавающей точкой на ненулевой элемент и читает для него 8 байт, значение и номер столбца, плюс элемент x по номеру столбца, который скачет по всему вектору. Оно упирается в память. Программа считает байты, без которых SpMV не обойтись: 8 на ненулевой элемент, начала строк, x один раз и y один раз.</p>
+    <p id="vP" data-gate="p-spmv"></p>
+    <p><code>cusparseSpMV</code> из cuSPARSE вызывался с алгоритмом CSR по умолчанию. Запись не говорит, какое ядро он запустил и как делит строки, поэтому и причины его лидерства на обеих матрицах в записи нет.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="vL"></div>
+    <div id="vB" data-gate="p-spmv"></div>
+    <p class="cap" id="vT" data-gate="p-spmv"></p>
+    <div data-gate="p-spmv"><runlog src="runs/latest/14-patterns_spmv.tsv"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="lib-sec">
+<div class="w g2">
+  <div>
+    <h2 id="libraries">Библиотека рядом с ядром, написанным вручную</h2>
+    <p>У каждого шаблона выше есть вызов библиотеки. CUB даёт примитивы уровня блока и всего устройства для CUDA C++: префиксные суммы, гистограммы, редукции, сортировки и выборки. Thrust строит над ней интерфейс в стиле стандартной библиотеки C++, так что сортировка занимает одну строку. cuSPARSE отвечает за разреженную линейную алгебру. Таблица ставит лучшее ручное ядро каждого шаблона рядом с библиотекой по записям этой главы.</p>
+<codefile src="programs/14-patterns/thrust.cu" lang="cuda" lines="42-51"/>
+    <p id="lP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <table class="stack pt-tab" data-gate="p-spmv"><thead><tr><th>Шаблон, библиотека · ручное ядро</th><th class="n">вручную, ГБ/с</th><th class="n">библиотека, ГБ/с</th><th class="n">÷</th></tr></thead><tbody id="lTab"></tbody></table>
+    <p class="cap" id="lT"></p>
+    <runlog src="runs/latest/14-patterns_thrust.tsv"/>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Вживую: гистограмма на вашей видеокарте</h2>
+    <div class="status" id="bSt" role="status">Проверяю, доступен ли WebGPU…</div>
+    <p>Ваш браузер раскладывает 2<sup>22</sup> байт по 256 корзинам на WGSL дважды: через <code>atomicAdd</code> к гистограмме в буфере хранения и через приватную гистограмму каждой рабочей группы в памяти <code>var&lt;workgroup&gt;</code>, которая в конце прибавляется к буферу хранения. Каждый вариант идёт на равномерных байтах и на байтах с одним значением. Страница сверяет каждый счётчик с подсчётом на процессоре.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<pre id="bK" data-lang="wgsl" data-label="histogram.wgsl">@group(0) @binding(0) var&lt;storage, read&gt; data: array&lt;u32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; hist: array&lt;atomic&lt;u32&gt;, 256&gt;;
+var&lt;workgroup&gt; h: array&lt;atomic&lt;u32&gt;, 256&gt;;
+
+@compute @workgroup_size(256)
+fn global_atomics(@builtin(global_invocation_id) g: vec3u,
+                  @builtin(num_workgroups) nw: vec3u) {
+  for (var i = g.x; i &lt; arrayLength(&amp;data); i += nw.x * 256u) {
+    let w = data[i];                       // four bytes per word
+    for (var k = 0u; k &lt; 4u; k++) {
+      atomicAdd(&amp;hist[(w &gt;&gt; (8u * k)) &amp; 255u], 1u);
+    }
+  }
+}
+
+@compute @workgroup_size(256)
+fn privatised(@builtin(global_invocation_id) g: vec3u,
+              @builtin(local_invocation_index) t: u32,
+              @builtin(num_workgroups) nw: vec3u) {
+  atomicStore(&amp;h[t], 0u);
+  workgroupBarrier();
+  for (var i = g.x; i &lt; arrayLength(&amp;data); i += nw.x * 256u) {
+    let w = data[i];
+    for (var k = 0u; k &lt; 4u; k++) {
+      atomicAdd(&amp;h[(w &gt;&gt; (8u * k)) &amp; 255u], 1u);
+    }
+  }
+  workgroupBarrier();
+  let c = atomicLoad(&amp;h[t]);
+  if (c &gt; 0u) { atomicAdd(&amp;hist[t], c); }
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Шаблоны в компиляторах</h2>
+    <p>В Triton эти шаблоны есть как операции над блоком: <code>tl.cumsum</code> и <code>tl.associative_scan</code> для префиксных сумм и <code>tl.histogram</code>. Компилятор понижает их до обменов внутри варпа и разделяемой памяти в пределах одного экземпляра программы, который играет роль блока. Префиксная сумма или гистограмма по всему тензору всё равно требует шагов этой главы между блоками, и эту часть берут на себя библиотеки вроде CUB.</p>
+    <p>Больше всего компиляторы делают для трафаретов. Halide и полиэдральные инструменты вроде PPCG подбирают тайлы и гало для гнёзд циклов вроде прохода Якоби и могут слить несколько проходов в одном тайле, чего один кэш не делает.</p>
+    <div class="co think"><div class="h">Подумайте</div>
+    <p>На этой видеокарте тайл в разделяемой памяти не ускорил пятиточечный трафарет. Назовите два изменения трафарета, после которых явный тайл мог бы окупиться, и объясните почему.</p>
+    <details class="reveal"><summary>Один из способов рассуждать</summary><p>Тайл окупается, когда кэши не удерживают повторное использование. Более широкий трафарет, например на 9 или 25 точек, читает каждое значение намного чаще и из более далёких строк. Трёхмерный трафарет повторно использует значения из соседних плоскостей, которые отстоят в памяти на целую плоскость, так что расстояние повторного использования намного больше, чем вмещает L1. Несколько проходов над тайлом до записи обратно (блокирование по времени, temporal blocking) сокращают трафик DRAM ниже 8 байт на точку одного прохода, чего никакой кэш за вас не сделает: результат каждого прохода нужно куда-то записать, прежде чем следующий проход его прочитает. Во всех трёх случаях явный тайл держит на кристалле данные, которые кэши потеряли бы.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: сумма и гистограмма блока">x = tl.load(ptr + offs, mask=offs &lt; n, other=0)
+prefix = tl.cumsum(x, axis=0)          # inclusive scan
+counts = tl.histogram(x, 256)          # 256 bins
+tl.store(out + offs, prefix, mask=offs &lt; n)</pre>
+    <p class="cap">Внутри одной программы Triton префиксная сумма и гистограмма покрывают один блок элементов. Чтобы соединить блоки целого массива, нужен ещё один проход или просмотр назад, как в CUB.</p>
+  </div>
+</div>
+</section>

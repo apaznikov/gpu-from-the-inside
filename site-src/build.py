@@ -10,7 +10,8 @@ line is a JSON comment with page metadata. The build expands these directives:
 
 It refuses to build when a file a directive names is missing, when two languages
 disagree on the set of pages, or when the output contains a local path.
-Recorded tables from runs/ go to docs/data.js for the widgets.
+Recorded tables from runs/ go to docs/data.js for the widgets. runs/ holds one folder per recording session; a
+file name found in several folders comes from the newest of them (record_index).
 """
 import html
 import json
@@ -22,6 +23,7 @@ import sys
 
 import contents
 import gates
+import glosslink
 from highlight import WRAP, highlight, wrap_lines
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -42,6 +44,9 @@ LEAKS = [re.compile(p) for p in (r"/home/\w+", r"\bscratchpad\b") +
                if l.strip() and not l.startswith("#"))]
 
 errors = []
+RECORDS = {}  # record file name -> the run folder that supplies it (record_index)
+GLOSS_LINKS = []  # the glossary links the build made, for GLOSS_REPORT=<file>
+GLOSS_CHOSEN = {}  # slug -> the entries the English page linked; the Russian page links the same ones
 PARTIAL = os.environ.get("PARTIAL") == "1"  # skip missing pages while chapters are being written
 
 
@@ -68,15 +73,28 @@ def fail(msg):
     errors.append(msg)
 
 
-def latest_run():
-    runs = sorted(p for p in (ROOT / "runs").glob("*") if p.is_dir())
-    return runs[-1] if runs else None
+def all_runs():
+    return sorted(p for p in (ROOT / "runs").glob("*") if p.is_dir())
 
 
-def parse_tsv(path):
+def record_index():
+    """Every record file of every run folder, by file name: the newest folder that holds a name supplies it. The
+    folders add files beside each other (the 2026-12-20 run adds programs the 2026-12-12 run did not have and replaces
+    none of its files), so a name found in two folders is a rerun, and the build says which folder it took."""
+    idx = {}
+    for run in all_runs():
+        for f in sorted(run.iterdir()):
+            if f.is_file() and f.suffix in (".tsv", ".txt", ".ptx", ".sass"):
+                if f.name in idx:
+                    print(f"note: runs/{run.name}/{f.name} replaces runs/{idx[f.name].name}/{f.name}", file=sys.stderr)
+                idx[f.name] = run
+    return idx
+
+
+def parse_tsv(path, text=None):
     """A record: '# key<TAB>value' meta lines, then 'table<TAB>name', a header, rows."""
     meta, tables, cur, head = {}, {}, None, None
-    for line in path.read_text().splitlines():
+    for line in (path.read_text() if text is None else text).splitlines():
         if not line.strip():
             continue
         f = line.split("\t")
@@ -98,13 +116,43 @@ def parse_tsv(path):
     return meta, tables
 
 
+def parse_harness(path):
+    """An assignment harness's output (runs/<date>/assignments_<name>_<variant>.txt): build.sh's lines and its exit
+    status (from the run 2026-12-20b on), the harness's FAIL lines, the record in the .tsv form, the verdict line and the exit
+    status that run-extra.sh appends. All but the record go to meta (build, build_exit, fail, verdict, exit); a build
+    that build.sh rejected has no record."""
+    lines, fails, verdict, code, build, build_code = [], [], None, None, [], None
+    for line in path.read_text().splitlines():
+        if line.startswith("build: "):  # build.sh's own lines (from the run 2026-12-20b on)
+            build.append(line[7:])
+        elif re.fullmatch(r"build exit \d+", line):
+            build_code = int(line.split()[2])
+        elif line.startswith("FAIL: "):
+            fails.append(line[6:])
+        elif line.startswith("verdict\t"):
+            verdict = line.split("\t", 1)[1]
+        elif re.fullmatch(r"exit \d+", line):
+            code = int(line.split()[1])
+        else:
+            lines.append(line)
+    meta, tables = parse_tsv(path, "\n".join(lines))  # parsed from memory: the run folder is never written to
+    meta.update({"fail": fails, "verdict": verdict, "exit": code, "build": build, "build_exit": build_code})
+    return meta, tables
+
+
 def data_js():
+    """window.REC: one entry per record file (.tsv, and the assignment harnesses' .txt), each with the run folder it
+    came from, so a page can name the date of what it shows."""
     rec = {}
-    run = latest_run()
-    if run:
-        for p in sorted(run.glob("*.tsv")):
+    for name, run in sorted(RECORDS.items()):
+        p = run / name
+        if p.suffix == ".tsv":
             meta, tables = parse_tsv(p)
-            rec[p.stem] = {"run": run.name, "meta": meta, "tables": tables}
+        elif p.suffix == ".txt" and name.startswith("assignments_"):
+            meta, tables = parse_harness(p)
+        else:
+            continue
+        rec[p.stem] = {"run": run.name, "meta": meta, "tables": tables}
     return "window.REC=" + json.dumps(rec, separators=(",", ":")) + ";\n"
 
 
@@ -166,7 +214,8 @@ def expand(body, T, page):
         a = attrs(m.group(1))
         src = a["src"]
         if src.startswith("runs/latest/"):
-            run = latest_run()
+            # the newest run folder that holds this file (record_index); its date labels the listing
+            run = RECORDS.get(src[len("runs/latest/"):])
             src = f"runs/{run.name}/" + src[len("runs/latest/"):] if run else src
         p = ROOT / src
         if not p.exists():
@@ -189,6 +238,48 @@ def expand(body, T, page):
     body = re.sub(r"<pre\b([^>]*data-lang=[^>]*)>(.*?)</pre>", inline, body, flags=re.S)
     body = re.sub(r"<runlog\b([^>]*)/?>(?:</runlog>)?", runlog, body)
     return body
+
+
+# The learning objectives, one list per chapter in site-src/objectives.json, are the single source of two things: the
+# table on the instructors' page (its <!--objectives--> placeholder) and the short "After this chapter you can" list
+# each chapter shows under the lead of its hero. An item is a fragment that completes both "The student can" and
+# "you can"; the build adds the numbers (chapter.item, from chapters.json) and the punctuation. A chapter whose page
+# exists needs its entry here: the build refuses it otherwise (PARTIAL=1 only warns), so a new chapter, such as 14 or
+# 15, adds its objectives to this file and nowhere else.
+OBJECTIVES = {o["slug"]: o["items"] for o in json.loads((SRC / "objectives.json").read_text())}
+
+
+def objective_items(items, lang, n=None):
+    out = []
+    for i, it in enumerate(items):
+        num = f'<span class="on">{n}.{i + 1}</span> ' if n is not None else ""
+        out.append(f'<li>{num}{it[lang]}{"." if i == len(items) - 1 else ";"}</li>')
+    return "".join(out)
+
+
+def objectives_rows(lang, chapters, T):
+    return "\n".join(
+        f'<tr><td data-l="{T["objChapter"]}"><a href="{c["slug"]}.html">{c["n"]}. {html.escape(c[lang][0])}</a></td>'
+        f'<td data-l="{T["objCan"]}"><ol>{objective_items(OBJECTIVES[c["slug"]], lang, c["n"])}</ol></td></tr>'
+        for c in chapters if c["slug"] in OBJECTIVES)
+
+
+def chapter_goals(body, slug, T, lang, page):
+    """The chapter's objectives as a short list under the last lead paragraph of its hero, which is above every
+    Predict of the page. The markup is the one the sister courses use (div.cg, h2.cg-h); the heading has no id, so it
+    stays out of the "On this page" row."""
+    hero = re.search(r'<header class="band hero"[^>]*>.*?</header>', body, re.S)
+    leads = list(re.finditer(r'<p class="lead"[^>]*>.*?</p>', hero.group(0), re.S)) if hero else []
+    if not leads:
+        fail(f"{page}: no lead paragraph in the hero to put the chapter's goals under")
+        return body
+    at = hero.start() + leads[-1].end()
+    pred = re.search(r'class="[^"]*\bpredict\b', body)
+    if pred and pred.start() < at:
+        fail(f"{page}: a Predict comes before the chapter's goals")
+    block = (f'\n<div class="cg"><h2 class="cg-h">{T["goalsTitle"]}</h2>'
+             f'<ul>{objective_items(OBJECTIVES[slug], lang)}</ul></div>')
+    return body[:at] + block + body[at:]
 
 
 def toc(body, T):
@@ -260,6 +351,34 @@ def build_lang(lang, chapters):
         m = re.match(r"\s*<!--(.*?)-->", raw, re.S)
         meta = json.loads(m.group(1)) if m else {}
         body = options_a11y(expand(raw[m.end():] if m else raw, T, f"{lang}/{slug}"))
+        # counts the front page and the instructors' page state, computed here so no page types them
+        body = (body.replace("<!--n-chapters-->", str(len(chapters)))
+                .replace("<!--n-live-->", str(sum('class="status"' in (SRC / "pages" / "en" / f'{c["slug"]}.html').read_text()
+                                                  for c in chapters if (SRC / "pages" / "en" / f'{c["slug"]}.html').exists())))
+                .replace("<!--n-programs-->", str(len(list((ROOT / "programs").glob("[0-9][0-9]-*/*.cu")))))
+                .replace("<!--n-assignments-->", str(len([d for d in (ROOT / "programs" / "assignments").iterdir() if (d / "test.cu").exists()]))))
+        if slug == "instructors":
+            if body.count("<!--objectives-->") != 1:
+                fail(f"{lang}/instructors: the objectives table needs one <!--objectives--> placeholder")
+            body = body.replace("<!--objectives-->", objectives_rows(lang, chapters, T))
+        nav_toc = toc(body, T)
+        if any(c["slug"] == slug for c in chapters):
+            if slug in OBJECTIVES:
+                body = chapter_goals(body, slug, T, lang, f"{lang}/{slug}")
+            elif PARTIAL:
+                print(f"note: {lang}/{slug}: no objectives in site-src/objectives.json; the page has no goals list",
+                      file=sys.stderr)
+            else:
+                fail(f"{lang}/{slug}: no objectives in site-src/objectives.json")
+            # glossary links at the first use of each term (glosslink.py, glossary-links.json); a Russian page gets its
+            # non-breaking spaces first, since a link between a number and its unit would hide the pair from them
+            if lang == "ru":
+                body = gates.ru_typography(body)
+            body, made = LINKER.link(body, slug, next(c["n"] for c in chapters if c["slug"] == slug), lang,
+                                     None if lang == "en" else GLOSS_CHOSEN.get(slug, set()))
+            if lang == "en":
+                GLOSS_CHOSEN[slug] = {x["entry"] for x in made}
+            GLOSS_LINKS.extend(made)
         die = "".join(
             f'<a href="{c["slug"]}.html" aria-label="{c["n"]}. {html.escape(c[lang][0])}" title="{c["n"]}. {html.escape(c[lang][0])}" data-t="{c["n"]}. {html.escape(c[lang][0])}" class="{"on" if c["slug"] == slug else ""}"{" aria-current=\"page\"" if c["slug"] == slug else ""}>{c["n"]}</a>'
             for c in chapters)
@@ -302,7 +421,7 @@ def build_lang(lang, chapters):
 <body>
 <a class="skip" href="#main">{T["skip"]}</a>
 <header class="top"><div class="w"><a class="brand" href="index.html">{T["site"]}</a><nav class="die" aria-label="{T.get("navChapters", "chapters")}">{die}</nav><a href="index.html#contents" class="lang chl">{T["navChapters"]}</a><a href="exercises.html" class="lang">{T["exercises"]}</a><a href="glossary.html" class="lang">{T["glossary"]}</a><a href="instructors.html" class="lang">{T["instructors"]}</a><button class="theme" type="button" aria-label="{T["theme"]}" title="{T["theme"]}" aria-pressed="false"><span aria-hidden="true">◐</span></button>{langsw}</div></header>
-{toc(body, T)}
+{nav_toc}
 <main id="main">
 {body}
 {exlink}</main>
@@ -342,6 +461,22 @@ def swap():
 
 def main():
     chapters = json.loads((SRC / "chapters.json").read_text())
+    for slug in OBJECTIVES:
+        if slug not in {c["slug"] for c in chapters}:
+            fail(f"objectives.json: {slug} is not a chapter in chapters.json")
+    # each Predict's chapter, so that a glossary entry that answers one is linked only below it
+    global LINKER
+    pc = {}
+    for c in chapters:
+        p = SRC / "pages" / "en" / f'{c["slug"]}.html'
+        if p.exists():
+            for pid in re.findall(r'<div class="[^"]*\bpredict\b[^"]*"[^>]*\bid="([\w-]+)"', p.read_text()):
+                pc[pid] = c["n"]
+    global RECORDS
+    RECORDS = record_index()
+    LINKER = glosslink.Linker(SRC / "glossary-links.json", pc, SRC / "pages" / "en" / "glossary.html",
+                              {c["slug"]: c["n"] for c in chapters})
+    errors.extend(LINKER.errors)
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -359,7 +494,15 @@ def main():
     # checks over everything the build wrote: leaks in every file, links and anchors, scripts, Predict ids
     # and answers in both languages, and the published run's checksums and exit statuses
     errors.extend(gates.check_site(OUT, LEAKS, gates.js_string_ids(SRC / "js")))
-    errors.extend(gates.check_records(latest_run()))
+    runs = all_runs()
+    if not runs:
+        errors.append("no run under runs/")
+    for run in runs:  # every folder, not only the newest: each one supplies records
+        errors.extend(gates.check_records(run))
+    for w in LINKER.dead_after():
+        print("warning: " + w, file=sys.stderr)
+    if os.environ.get("GLOSS_REPORT"):
+        pathlib.Path(os.environ["GLOSS_REPORT"]).write_text(json.dumps(GLOSS_LINKS, ensure_ascii=False, indent=0))
     if not _local.exists():
         print("note: no .leak-patterns file; only the generic leak patterns ran", file=sys.stderr)
     if errors:
