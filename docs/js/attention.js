@@ -19,19 +19,19 @@ const S_ = RU ? {
   nk: ['матрица оценок', 'операций на байт, наивно', 'операций на байт, по тайлам', 'точка излома'],
   nb: ['наивно: память', 'арифметика', 'по тайлам: память'],
   nT: (a, b) => `Наивная версия не может быть быстрее ${a} мс, столько уходит на одну лишь прогонку оценок через память. Арифметика без памяти заняла бы ${b} мс. Модель не учитывает стоимость экспонент softmax и влияние кэшей.`,
-  nT2: (a, b) => `При таком d наивная версия у самой точки излома: память ${a} мс, арифметика ${b} мс. Чем меньше d, тем сильнее она упирается в память.`,
-  nRec: (ms, k) => ` В записи наивная версия при этой длине работала ${ms} мс, в ${nf(k)} ${pl(k, 'раз', 'раза', 'раз')} дольше этого предела. Перенос оценок через память на полной пропускной способности объясняет лишь малую часть её времени.`,
+  nT2: (a, b) => `При таком d наивная версия у самой точки излома: память ${a} мс, арифметика ${b} мс. Чем меньше d, тем сильнее она ограничена памятью.`,
+  nRec: (ms, k, t, x) => ` В записи наивная версия при этой длине работала ${ms} мс, в ${nf(k)} ${pl(k, 'раз', 'раза', 'раз')} дольше этого предела. Перенос оценок через память на полной пропускной способности объясняет лишь малую часть её времени.${t ? ` Большая часть остального — вероятно, повторное использование. Наивные ядра scores и pv заново читают все K и V для каждой строки запросов, а в scores соседние потоки читают строки K, отстоящие на d чисел. Тайловое ядро загружает каждый тайл K и V один раз на 64 запроса. Предел выше считает 16 байт на оценку. Эти три ядра перемещают 28 байт на оценку, ведь scores её пишет, softmax_rows трижды читает и дважды пишет, а pv читает. На тайловых умножениях матриц они в принципе могли бы сделать это примерно за ${t} мс (модель). Поэтому записанное ×${x} сравнивает два учебных ядра и приписывает слиянию многое из того, что даёт работа тайлами.` : ''}`,
   oM: ['по одному', 'тайлами по 4'], other: 'Следующий пример',
   ok: ['текущий максимум m', 'сумма ℓ', 'o/ℓ сейчас', 'точно, в два прохода'],
   oT0: 'Ничего не обработано: m = −∞, ℓ = 0, o = 0.',
   oT: (c) => c < 1 ? `Максимум вырос, поэтому всё накопленное умножено на c = ${nf(c, 4)}, и каждая прежняя полоска уменьшилась в одно и то же число раз.` : 'Максимум не изменился, поэтому c = 1 и новое слагаемое добавлено без пересчёта.',
   oEnd: 'Готово: o/ℓ совпадает с точным ответом, хотя каждая оценка прочитана один раз.',
   oBig: ' Здесь одна оценка равна 100. В FP32 e¹⁰⁰ даёт бесконечность, и softmax без вычитания максимума дал бы NaN. С текущим максимумом каждая экспонента не больше 1.',
-  sT: (sm, lim, b0, L0, b1, L1, sms) => `Разделяемая память блока: ${nf(sm)} ${pl(sm, 'байт', 'байта', 'байт')} из ${lim}, разрешённых одному блоку. Ядро запускает L/64 блоков по 64 потока: ${b0} при L = ${L0} и ${b1} при L = ${L1}, на ${sms} SM. Для такой видеокарты это мало потоков, и это одна из причин, почему учебное ядро далеко от пика.`,
+  sT: (sm, lim, b0, L0, b1, L1, sms) => `Разделяемая память блока: ${nf(sm)} ${pl(sm, 'байт', 'байта', 'байт')} из ${lim}, разрешённых одному блоку в статических массивах (64 КиБ при динамическом выделении и явном запросе). Ядро запускает L/64 блоков по 64 потока: ${b0} при L = ${L0} и ${b1} при L = ${L1}, на ${sms} SM. Для такой видеокарты это мало потоков, и это одна из причин, почему учебное ядро далеко от пика.`,
   rL: dev => `Время, мс, логарифмические оси · ${dev}`,
   rk: L => [`ускорение при L = ${L}`, `оценок не попадает в память при L = ${L}`, 'наибольшая разница выходов'],
-  rT: (L, x, g, p, d, w) => `При L = ${L} одно ядро быстрее трёх в ${x} раза. ${w} Учебное ядро при этом далеко от пика: 4·L²·d операций за записанное время — это ${g} ГФЛОП/с, ${p}% от примерно 13,4 ТФЛОП/с FP32. Выходы совпадают с точностью до ${d}, это уровень округления FP32.`,
-  wv: (n, f, Lf, bf, cap, per, Lb, bb, w, sm, last) => `Наивная кривая растёт примерно в ${n} раза на каждое удвоение L. Тайловая до L = ${Lf} растёт примерно в ${f} раза. Ядро запускает L/64 блоков, не больше ${bf}, а видеокарта держит одновременно ${cap} (${per === 1 ? 'по одному на SM' : `по ${per} на SM`}), поэтому растёт только работа каждого блока. При L = ${Lb} его ${bb} блоков идут в ${w} ${pl(w, 'волну', 'волны', 'волн')} (это модель: каждому блоку нужно ${nf(sm)} ${pl(sm, 'байт', 'байта', 'байт')} разделяемой памяти, а у SM её не больше 65 536 байт), и рост — ×${last}.`,
+  rT: (L, x, g, p, d, w) => `При L = ${L} одно ядро быстрее этих трёх ядер без тайлов в ${x} раза. ${w} Учебное ядро при этом далеко от пика: 4·L²·d операций за записанное время — это ${g} ГФЛОП/с, ${p}% от примерно 13,4 ТФЛОП/с FP32. Выходы совпадают с точностью до ${d}, это уровень округления FP32.`,
+  wv: (n, f, Lf, bf, cap, per, Lb, bb, w, sm, last) => `Наивная кривая растёт примерно в ${n} раза на каждое удвоение L. Тайловая до L = ${Lf} растёт примерно в ${f} раза. Ядро запускает L/64 блоков, не больше ${bf}, а видеокарта держит одновременно ${cap} (${per === 1 ? 'по одному на SM' : `по ${per} на SM`}), поэтому растёт только работа каждого блока. При L = ${Lb} его ${bb} блоков идут в ${w} ${pl(w, 'волну', 'волны', 'волн')} (это модель: каждому блоку нужно ${nf(sm)} ${pl(sm, 'байт', 'байта', 'байт')} разделяемой памяти, а у SM её не больше 65 536 байт), и рост — ×${last}.`,
   wv0: (n, f) => `Наивная кривая растёт примерно в ${n} раза на каждое удвоение L, тайловая — примерно в ${f} раза.`,
   modelL: 'Модель: число проходов по памяти, не замер', liveL: n => `Ваша видеокарта: ${n}`,
   lb: ['безопасный: 3 чтения, 1 запись', 'онлайн: 2 чтения, 1 запись'], run: 'Запустить замер', measuring: s => `<b>Идёт замер:</b> ${s}…`,
@@ -56,18 +56,18 @@ const S_ = RU ? {
   nk: ['score matrix', 'operations per byte, naive', 'operations per byte, tiled', 'ridge point'],
   nb: ['naive: memory', 'arithmetic', 'tiled: memory'],
   nT: (a, b) => `The naive version cannot run faster than ${a} ms, the time it takes only to move the scores through memory. The arithmetic on its own would take ${b} ms. The model ignores the cost of the exponentials and the effect of the caches.`,
-  nT2: (a, b) => `With this d the naive version sits near the ridge: memory ${a} ms, arithmetic ${b} ms. The smaller d, the more it is bound by memory.`,
-  nRec: (ms, k) => ` In the record the naive version took ${ms} ms at this length, ${nf(k)} times this floor. Moving the scores through memory at full bandwidth accounts for only a small part of its time.`,
+  nT2: (a, b) => `With this d the naive version sits near the ridge: memory ${a} ms, arithmetic ${b} ms. The smaller d, the more memory caps it.`,
+  nRec: (ms, k, t, x) => ` In the record the naive version took ${ms} ms at this length, ${nf(k)} times this floor. Moving the scores through memory at full bandwidth accounts for only a small part of its time.${t ? ` Most of the rest is probably reuse. The naive scores and pv kernels re-read all of K and V for every query row, and in scores neighbouring threads read rows of K that lie d floats apart. The tiled kernel loads each K and V tile once per 64 queries. The floor above counts 16 bytes per score. These three kernels move 28 bytes per score, since scores writes it, softmax_rows reads it three times and writes it twice, and pv reads it. Built on tiled matrix products, they could in principle do that in about ${t} ms (model). So the recorded ×${x} compares two teaching kernels and credits fusion with much of what tiling gains.` : ''}`,
   oM: ['one at a time', 'tiles of 4'], other: 'Next example',
   ok: ['running maximum m', 'sum ℓ', 'o/ℓ now', 'exact, two passes'],
   oT0: 'Nothing processed yet: m = −∞, ℓ = 0, o = 0.',
   oT: (c) => c < 1 ? `The maximum went up, so everything summed so far is multiplied by c = ${nf(c, 4)}, and every earlier bar shrinks by the same factor.` : 'The maximum did not change, so c = 1 and the new term is added unscaled.',
   oEnd: 'Done: o/ℓ equals the exact answer, though every score was read once.',
   oBig: ' One score here is 100. In FP32 e¹⁰⁰ is infinite, and softmax without subtracting the maximum would give NaN. With the running maximum every exponential is at most 1.',
-  sT: (sm, lim, b0, L0, b1, L1, sms) => `Shared memory per block: ${nf(sm)} bytes of the ${lim} a block may use. The kernel launches L/64 blocks of 64 threads: ${b0} at L = ${L0} and ${b1} at L = ${L1}, on ${sms} SMs. That is few threads for this GPU, which is one reason the teaching kernel is far from peak.`,
+  sT: (sm, lim, b0, L0, b1, L1, sms) => `Shared memory per block: ${nf(sm)} bytes of the ${lim} a block may use in static arrays (64 KiB with dynamic allocation and an explicit opt-in). The kernel launches L/64 blocks of 64 threads: ${b0} at L = ${L0} and ${b1} at L = ${L1}, on ${sms} SMs. That is few threads for this GPU, which is one reason the teaching kernel is far from peak.`,
   rL: dev => `Time, ms, logarithmic axes · ${dev}`,
   rk: L => [`speedup at L = ${L}`, `of scores kept out of memory at L = ${L}`, 'largest difference of the outputs'],
-  rT: (L, x, g, p, d, w) => `At L = ${L} one kernel is ${x} times as fast as three. ${w} The teaching kernel is still far from peak: 4·L²·d operations in the recorded time is ${g} GFLOP/s, ${p}% of the about 13.4 TFLOP/s of FP32. The outputs agree to within ${d}, the size of FP32 rounding.`,
+  rT: (L, x, g, p, d, w) => `At L = ${L} one kernel is ${x} times as fast as these three untiled kernels. ${w} The teaching kernel is still far from peak: 4·L²·d operations in the recorded time is ${g} GFLOP/s, ${p}% of the about 13.4 TFLOP/s of FP32. The outputs agree to within ${d}, the size of FP32 rounding.`,
   wv: (n, f, Lf, bf, cap, per, Lb, bb, w, sm, last) => `The naive curve rises about ${n} times per doubling of L. The tiled one rises about ${f} times up to L = ${Lf}. It launches L/64 blocks, at most ${bf}, and the GPU holds ${cap} at once (${per === 1 ? 'one per SM' : `${per} per SM`}), so only the work of each block grows. At L = ${Lb} its ${bb} blocks run in ${w} waves (a model: each block takes ${nf(sm)} bytes of shared memory, and an SM has at most 65,536), and the step is ×${last}.`,
   wv0: (n, f) => `The naive curve rises about ${n} times per doubling of L, the tiled one about ${f} times.`,
   modelL: 'Model: passes over memory, not a measurement', liveL: n => `Your GPU: ${n}`,
@@ -182,7 +182,7 @@ function drawNaive() {
   const mN = (traffic + io) / BW * 1e3, mC = fl / PEAK * 1e3, mF = io / BW * 1e3, dg = v => v < .1 ? 3 : v < 10 ? 2 : 1;
   bars($('nB'), [{label: S_.nb[0], value: mN, text: nf(mN, dg(mN))}, {label: S_.nb[1], value: mC, cls: 'md', text: nf(mC, dg(mC))}, {label: S_.nb[2], value: mF, cls: 'lo', text: nf(mF, dg(mF))}]);
   /* the recorded program has d = 64; at a recorded length its time is set against the floor */
-  const rr = d === 64 ? AT.find(r => r.L === L) : null, rx = rr ? S_.nRec(nf(rr.naive_ms, dg(rr.naive_ms)), Math.round(rr.naive_ms / mN)) : '';
+  const rr = d === 64 ? AT.find(r => r.L === L) : null, rx = rr ? S_.nRec(nf(rr.naive_ms, dg(rr.naive_ms)), Math.round(rr.naive_ms / mN), rr === AT[AT.length - 1] ? (t28 => t28 >= 1 ? nf(Math.round(t28)) : nf(t28, dg(t28)))(28 * L * L / BW * 1e3) : '', nf(rr.naive_ms / rr.flash_ms, 1)) : '';
   $('nT').textContent = (mN > mC * 1.15 ? S_.nT(nf(mN, dg(mN)), nf(mC, dg(mC))) : S_.nT2(nf(mN, dg(mN)), nf(mC, dg(mC)))) + rx;
 }
 $('nL').addEventListener('input', e => { N.lg = +e.target.value; drawNaive(); });
@@ -279,7 +279,7 @@ safe(() => {
   const gf = 4 * b.L * b.L * 64 / (b.flash_ms / 1e3);
   /* growth per doubling: the naive curve follows the work (x4); the tiled kernel launches L/64 blocks, and while
      they all fit on the GPU at once only the work per block grows (x2). Shared memory decides how many fit: the
-     kernel's tiles (see the resources caption) against the 64 KB an SM of this generation has (vendor figure). */
+     kernel's tiles (see the resources caption) against the 64 KiB an SM of this generation has (vendor figure). */
   const SMEM_SM = 65536, sm = (64 * 65 + 64 * 64) * 4, per = Math.max(1, Math.floor(SMEM_SM / sm)), cap = (meta.sms || 68) * per;
   const gm = a => a.length ? Math.exp(a.reduce((s, v) => s + Math.log(v), 0) / a.length) : 0;
   const rN = AT.slice(1).map((r, i) => r.naive_ms / AT[i].naive_ms), rF = AT.slice(1).map((r, i) => r.flash_ms / AT[i].flash_ms);
@@ -316,7 +316,7 @@ async function initLive() {
 }
 async function runLive() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('lRun').disabled = true;
+  B.busy = true; $('lRun').setAttribute('aria-disabled', 'true');
   const {dev, p} = B.g, n = ROWS * COLS, U = GPUBufferUsage;
   const xb = dev.createBuffer({size: n * 4, usage: U.STORAGE | U.COPY_DST});
   const ys = [0, 1].map(() => dev.createBuffer({size: n * 4, usage: U.STORAGE | U.COPY_SRC}));
@@ -345,7 +345,7 @@ async function runLive() {
     $('lSt').innerHTML = S_.done(esc(B.g.short));
     drawLive();
   } catch (e) { $('lSt').innerHTML = `${S_.broke}<details><summary>${S_.brokeMsg}</summary><code>${esc(e.message || e)}</code></details>`; }
-  bufs.forEach(b => b.destroy()); B.busy = false; $('lRun').disabled = !B.g;
+  bufs.forEach(b => b.destroy()); B.busy = false; $('lRun').removeAttribute('aria-disabled'); $('lRun').disabled = !B.g;
 }
 $('lRun').textContent = S_.run;
 $('lRun').addEventListener('click', runLive);

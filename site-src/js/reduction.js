@@ -26,7 +26,7 @@ const S_ = RU ? {
   oW: (bl, wpb, w, W) => `${bl} ${pl(bl, 'блок', 'блока', 'блоков')} × ${wpb} ${pl(wpb, 'варп', 'варпа', 'варпов')} = <b style="color:var(--ink)">${w}</b> из ${W} ${pl(W, 'варпа', 'варпов', 'варпов')}`,
   lim: ['по числу варпов', 'по регистрам', 'по разделяемой памяти', 'по числу блоков'], limP: 'Блоков на SM ', nolim: 'без предела',
   nofit: 'Блок не помещается на SM вовсе: запуск завершится ошибкой',
-  oX: (bl, r, g) => `Записанные ядра запускают блоки по 256 потоков (8 варпов) с 1 КБ разделяемой памяти и небольшим числом регистров. На RTX 2080 Ti из-за предела числа варпов на SM помещается ${bl} ${pl(bl, 'такой блок', 'таких блока', 'таких блоков')} (модель), поэтому сетка шага 7 из ${nf(g)} ${pl(g, 'блока', 'блоков', 'блоков')} проходит в ${r} ${pl(r, 'волну', 'волны', 'волн')}.`,
+  oX: (bl, r, g) => `Записанные ядра запускают блоки по 256 потоков (8 варпов) с 1 КиБ разделяемой памяти и небольшим числом регистров. На RTX 2080 Ti из-за предела числа варпов на SM помещается ${bl} ${pl(bl, 'такой блок', 'таких блока', 'таких блоков')} (модель), поэтому сетка шага 7 из ${nf(g)} ${pl(g, 'блока', 'блоков', 'блоков')} проходит в ${r} ${pl(r, 'волну', 'волны', 'волн')}.`,
   cL: 'ГБ/с прочитано, по шагам; пунктир — копирование', copy: 'копирование',
   prev: 'Назад', next: 'Дальше', all: 'Все', stepOf: (k, n) => `Шаг ${k} из ${n}`, allS: 'Все шаги',
   cT: (k, nm, gb, x, pc) => `Шаг ${k}, ${nm}: ${gb} ГБ/с` + (x ? `, ×${x} к предыдущему` : '') + `, ${pc}% скорости копирования.`,
@@ -63,7 +63,7 @@ const S_ = RU ? {
   oW: (bl, wpb, w, W) => `${bl} block${bl === 1 ? '' : 's'} × ${wpb} warps = <b style="color:var(--ink)">${w}</b> of ${W} warps`,
   lim: ['by warps', 'by registers', 'by shared memory', 'by blocks'], limP: 'Blocks per SM ', nolim: 'no limit',
   nofit: 'The block does not fit on an SM at all: the launch fails',
-  oX: (bl, r, g) => `The recorded kernels launch blocks of 256 threads (8 warps) with 1 KB of shared memory and few registers. On the RTX 2080 Ti the warp limit lets ${bl} such blocks onto an SM (model), so step 7's grid of ${nf(g)} blocks runs in ${r} wave${r === 1 ? '' : 's'}.`,
+  oX: (bl, r, g) => `The recorded kernels launch blocks of 256 threads (8 warps) with 1 KiB of shared memory and few registers. On the RTX 2080 Ti the warp limit lets ${bl} such blocks onto an SM (model), so step 7's grid of ${nf(g)} blocks runs in ${r} wave${r === 1 ? '' : 's'}.`,
   cL: 'GB/s read, step by step; dashed line: the copy', copy: 'copy',
   prev: 'Back', next: 'Next', all: 'All', stepOf: (k, n) => `Step ${k} of ${n}`, allS: 'All steps',
   cT: (k, nm, gb, x, pc) => `Step ${k}, ${nm}: ${gb} GB/s` + (x ? `, ×${x} over the previous step` : '') + `, ${pc}% of the copy rate.`,
@@ -165,7 +165,7 @@ function occ(T, R, S, g) {
 function drawOcc() {
   const g = OP[O.p], T = +$('oT').value, R = +$('oR').value, S = +$('oS').value;
   $('oTv').textContent = T; $('oRv').textContent = R; $('oSv').textContent = S;
-  $('oT').setAttribute('aria-valuetext', String(T)); $('oR').setAttribute('aria-valuetext', String(R)); $('oS').setAttribute('aria-valuetext', S + (RU ? ' КБ' : ' KB'));
+  $('oT').setAttribute('aria-valuetext', String(T)); $('oR').setAttribute('aria-valuetext', String(R)); $('oS').setAttribute('aria-valuetext', S + (RU ? ' КиБ' : ' KiB'));
   const r = occ(T, R, S, g);
   $('oO').textContent = nf(r.occ * 100) + '%';
   $('oW').innerHTML = S_.oW(r.bl, r.wpb, r.bl * r.wpb, g.w);
@@ -257,7 +257,7 @@ async function initBench() {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev} = B.g, hasSG = dev.features.has('subgroups');
   const host = new Float32Array(N);
   let s = 3, ref = 0;
@@ -298,7 +298,7 @@ async function runBench() {
     store('reduction.res', B.res);
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
-  [src, dst, part, rb, ub].forEach(b => b.destroy()); B.busy = false; $('bRun').disabled = !B.g;
+  [src, dst, part, rb, ub].forEach(b => b.destroy()); B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

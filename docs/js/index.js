@@ -34,7 +34,7 @@ const Q = [
    o: RU ? ['почти так же', 'в 2–3 раза', 'примерно в 10 раз'] : ['about the same', '2 to 3 times', 'about 10 times'],
    pick: () => { const x = by(cpy, 'memory', 'pageable'), y = by(cpy, 'memory', 'pinned'); return x && y ? nearest(x.ms / y.ms, [1, 2.5, 10]) : -1; },
    a: () => { const x = by(cpy, 'memory', 'pageable'), y = by(cpy, 'memory', 'pinned'); return x && y ? (RU ? `${nf(x.ms, 1)} мс против ${nf(y.ms, 2)} мс: ${times(x.ms / y.ms)}.` : `${nf(x.ms, 1)} ms against ${nf(y.ms, 2)} ms: ${times(x.ms / y.ms)}.`) : ''; }},
-  {ch: 'attention', q: RU ? 'Attention при L = 8192: одно ядро, которое идёт по тайлам, против трёх ядер. Во сколько раз быстрее одно ядро?' : 'Attention at L = 8192: one kernel that works tile by tile, against three kernels. How many times faster is the one kernel?',
+  {ch: 'attention', q: RU ? 'Attention при L = 8192 (attention — одна из основных операций трансформеров, L — длина последовательности): одно ядро, которое идёт по тайлам, против трёх простых ядер без тайлов. Во сколько раз быстрее одно ядро?' : 'Attention at L = 8192 (attention is a core operation of transformers, and L is the sequence length): one kernel that works tile by tile, against three simple, untiled kernels. How many times faster is the one kernel?',
    o: RU ? ['примерно в 1,5 раза', 'примерно в 10 раз', 'примерно в 100 раз'] : ['about 1.5 times', 'about 10 times', 'about 100 times'],
    pick: () => { const r = by(att, 'L', 8192); return r ? nearest(r.naive_ms / r.flash_ms, [1.5, 10, 100]) : -1; },
    a: () => { const r = by(att, 'L', 8192); return r ? (RU ? `${nf(r.naive_ms, 1)} мс против ${nf(r.flash_ms, 2)} мс: ${times(r.naive_ms / r.flash_ms)}.` : `${nf(r.naive_ms, 1)} ms against ${nf(r.flash_ms, 2)} ms: ${times(r.naive_ms / r.flash_ms)}.`) : ''; }},
@@ -44,17 +44,19 @@ safe(() => {
   $('hookDev').textContent = m ? m.device : '';
   const q_ = s => RU ? `«${s}»` : `“${s}”`;
   $('hook').innerHTML = Q.map((q, i) => `<div class="hq" data-i="${i}"><p id="hq${i}">${esc(q.q)}</p><div class="hopts" role="group" aria-labelledby="hq${i}">${q.o.map((o, j) => `<button class="btn" data-j="${j}" aria-pressed="false">${esc(o)}</button>`).join('')}</div><p class="ha" role="status" aria-live="polite" hidden></p><a class="hl" href="${q.ch}.html" hidden>${RU ? 'Почему — в главе' : 'Why: chapter'} ${CH.find(c => c.slug === q.ch)?.n ?? ''} →</a></div>`).join('');
-  $('hook').addEventListener('click', e => {
-    const b = e.target.closest('.hopts .btn'); if (!b) return;
-    /* the first choice is the one judged, as in the chapters' Predicts; later clicks only move the mark */
-    const box = b.closest('.hq'), q = Q[+box.dataset.i], j = +b.dataset.j; q.r = q.pick();
-    if (q.first == null) q.first = j;
+  /* the first choice is the one judged, as in the chapters' Predicts, and it is kept (gft.hook.<i>) like theirs;
+     later clicks only move the mark */
+  const show = (box, j) => {
+    const i = +box.dataset.i, q = Q[i]; q.r = q.pick();
+    if (q.first == null) { const k = G.store('hook.' + i); q.first = typeof k === 'number' ? k : j; if (k === null) G.store('hook.' + i, j); }
     box.querySelectorAll('.hopts .btn').forEach((x, k) => { x.classList.toggle('right', k === q.r); x.classList.toggle('wrong', k === j && j !== q.r); x.classList.toggle('on', k === j); x.setAttribute('aria-pressed', k === j); });
     const a = box.querySelector('.ha'); a.hidden = false;
     const v = q.first === q.r ? G.t('right') : G.t('notQuiteIs', esc(q_(q.o[q.r] || '')));
     const f = j !== q.first ? ` <span class="hf">${esc(G.t('firstAnswer', q_(q.o[q.first])))}</span>` : '';
     a.innerHTML = `<span class="tag rec">${G.t('recorded')}</span> <b>${v}</b> ${esc(q.a())}${f}`;
     box.querySelector('.hl').hidden = false;
-  });
+  };
+  $('hook').addEventListener('click', e => { const b = e.target.closest('.hopts .btn'); if (b) show(b.closest('.hq'), +b.dataset.j); });
+  $('hook').querySelectorAll('.hq').forEach(box => { const k = G.store('hook.' + box.dataset.i); if (typeof k === 'number') safe(() => show(box, k)); });
 });
 }

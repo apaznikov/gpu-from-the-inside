@@ -15,7 +15,7 @@ const S_ = RU ? {
   tN1: 'С одной частью перекрывать нечего, потому что каждый этап ждёт весь буфер.',
   tE1: 'При одном копирующем движке и порядке по частям копирование обратно каждой части стоит в единственной очереди копирований перед копированием на GPU следующей части и ждёт своё ядро. Переключите порядок на «по этапам».',
   tOK: (tot, lane, busy, shown) => `Вся работа занимает ${tot} мс, а самая загруженная дорожка, ${lane}, занята ${busy} мс из них.${shown ? ' Дополнительные потоки команд не опустят время ниже времени этой дорожки.' : ''} Дополнительные части укорачивают разгон в начале и хвост в конце.`,
-  wait: 'после ответа на прогноз ниже', tGate: 'С тремя и более потоками команд числа появятся после ответа на прогноз ниже.',
+  wait: 'после ответа на прогноз ниже', tGate: 'С двумя и более потоками команд временная диаграмма и числа появятся после ответа на прогноз ниже.',
   pk: ['1 поток команд, мс', '4 потока команд, мс', 'ускорение'],
   host: ['cudaMemcpy', 'cudaMemcpyAsync, закреплённая', 'cudaMemcpyAsync, выгружаемая'], hostL: 'хост', devL: 'GPU', devOps: ['H2D', 'ядро', 'D2H'],
   hostLbl: ['Синхронные вызовы', 'Асинхронные вызовы и закреплённая память', 'Асинхронные вызовы, но выгружаемая память'],
@@ -43,7 +43,7 @@ const S_ = RU ? {
   tN1: 'With one chunk there is nothing to overlap, because each step needs the whole buffer before the next can start.',
   tE1: 'With one copy engine and issue by chunk, the copy out of each chunk sits in the single copy queue ahead of the next chunk\'s copy in, and it waits for its kernel. Switch the order of issue to "by stage".',
   tOK: (tot, lane, busy, shown) => `The run takes ${tot} ms, and the busiest lane, ${lane}, is busy for ${busy} ms of it.${shown ? " More streams cannot go below that lane's time." : ''} More chunks shorten the fill at the start and the drain at the end.`,
-  wait: 'once you answer the Predict below', tGate: 'With three or more streams the numbers appear once you answer the Predict below.',
+  wait: 'once you answer the Predict below', tGate: 'With two or more streams the timeline and the numbers appear once you answer the Predict below.',
   pk: ['1 stream, ms', '4 streams, ms', 'speedup'],
   host: ['cudaMemcpy', 'cudaMemcpyAsync, pinned', 'cudaMemcpyAsync, pageable'], hostL: 'host', devL: 'GPU', devOps: ['H2D', 'kernel', 'D2H'],
   hostLbl: ['Synchronous calls', 'Asynchronous calls and pinned memory', 'Asynchronous calls, but pageable memory'],
@@ -83,6 +83,7 @@ function drawTL(svg, labels, rects, T, unit, noScale) {  // noScale: no tick lab
   const yA = top + n * (lh + gp);
   for (let t = 0; t <= T + 1e-9; t += step) {
     if (unit && X(t) > W - 10 - unit.length * 7.5 - 14) continue;
+    if (noScale) break;  // a gated timeline: no gridlines either, since their spacing follows the hidden total
     g += `<line x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${yA}" stroke="var(--ln)" stroke-width="1"/>`;
     if (!noScale) g += `<text class="ax" x="${X(t)}" y="${yA + 15}" text-anchor="middle">${nf(t, step < 1 ? 1 : 0)}</text>`;
   }
@@ -133,16 +134,17 @@ function sim(p) {
 const toRects = ops => ops.flatMap(o => [...(o.start - o.ready > 1e-6 ? [{lane: o.lane, a: o.ready, b: o.start, hatch: 1}] : []), {lane: o.lane, a: o.start, b: o.end, fill: LC[o.lane], txt: o.chunk}]);
 
 const NS = [1, 2, 4, 8, 16, 32], SS = [1, 2, 3, 4, 8];
-const P = {n: 8, ns: 2, kx: 1, order: 0, eng: 2, page: 0, rs: 1};  // not the Predict's 4 streams
+const P = {n: 8, ns: 1, kx: 1, order: 0, eng: 2, page: 0, rs: 0, any: false};  // starts serial; any: "Show anyway" pressed
 function drawSim() {
   const ops = sim(P), tot = total(ops), serial = H0 + K0 * P.kx + D0;
   // the recorded timeline stays behind the Predict's gate; while it is hidden the axis follows the model alone
   const rops = P.rs ? R4 : R1, shown = !$('aRw').hidden, T = Math.max(tot, shown ? total(rops) : 0, 1e-3), sp = serial / tot;
-  /* with 3 or more streams the model gives the Predict's answer, so those numbers wait for it */
-  const ans = G.answered('p-async'), hide = !ans && P.ns >= 3;
+  /* with 2 or more streams the model's speedup points at the Predict's answer, so those numbers wait for it */
+  const ans = G.answered('p-async'), hide = !ans && !P.any && P.ns >= 2;
   $('aKV').innerHTML = (hide ? [['—', `${S_.k[0]}, ${S_.wait}`], ['—', S_.k[1]], ['—', S_.k[2]]] : [[nf(tot, 2), S_.k[0]], sp >= .995 ? ['×' + nf(sp, 2), S_.k[1]] : ['×' + nf(1 / sp, 2), S_.k[3]], [nf(K0 * P.kx / tot * 100) + '%', S_.k[2]]]).map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   $('aL').innerHTML = `<span class="tag mod">${G.t('model')}</span> ${S_.modelL(P.n, P.ns)}`;
-  drawTL($('aG'), S_.lanes, toRects(ops), T, S_.ms, hide);
+  /* gated: empty lanes, since the bars' widths against the axis would show the speedup */
+  drawTL($('aG'), S_.lanes, hide ? [] : toRects(ops), hide ? total(sim(Object.assign({}, P, {ns: 1}))) : T, S_.ms, hide);
   $('aRL').innerHTML = `<span class="tag rec">${G.t('recorded')}</span> ${S_.recL(P.rs ? 4 : 1, esc(meta.device))}`;
   if (rops.length && shown) drawTL($('aRG'), S_.lanes, toRects(rops), T, S_.ms);
   let txt;
@@ -152,7 +154,11 @@ function drawSim() {
   else if (P.eng === 1 && P.order === 0) txt = S_.tE1;
   else if (hide) txt = S_.tGate;
   else { const b = [0, 1, 2].map(l => sumLane(ops, l)), i = b.indexOf(Math.max(...b)); txt = S_.tOK(nf(tot, 2), S_.laneNames[i], nf(b[i], 2), ans); }
-  $('aT').textContent = txt;
+  if (hide) {
+    $('aT').innerHTML = `${txt === S_.tGate ? '' : esc(txt) + ' '}<span>${esc(S_.tGate)}</span> <button class="btn sm" type="button" id="aAny">${esc(G.t('showAnyway'))}</button>`;
+    /* one choice opens both: the simulator's numbers and the recorded timeline gated below it */
+    $('aAny').onclick = () => { P.any = true; const n = $('aRw')._note; if (n) n.querySelector('button').click(); drawSim(); G.reveal($('aKV')); };
+  } else $('aT').textContent = txt;
 }
 const recSeg = () => seg($('aRS'), S_.recSeg, P.rs, i => { P.rs = i; drawSim(); });
 seg($('aN'), NS.map(String), NS.indexOf(P.n), i => { P.n = NS[i]; drawSim(); });
@@ -166,6 +172,8 @@ kSet(); recSeg();
 safe(drawSim);
 const roSim = new ResizeObserver(() => safe(drawSim)); roSim.observe($('aF')); roSim.observe($('aRF'));
 document.addEventListener('predicted', e => { if (e.detail === 'p-async') safe(drawSim); });
+/* "Show anyway" on the recorded timeline opens the simulator's numbers too (capture: the note removes itself on click) */
+document.addEventListener('click', e => { const n = e.target.closest('.gated'); if (n && n.nextElementSibling === $('aRw') && !P.any) { P.any = true; setTimeout(() => safe(drawSim)); } }, true);
 
 /* ---------- predict answer ---------- */
 safe(() => {

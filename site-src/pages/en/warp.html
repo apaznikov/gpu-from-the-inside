@@ -24,13 +24,15 @@
 .nv{display:none;font:13px/1.6 "IBM Plex Mono",monospace;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}
 @media(max-width:520px){.lh span{font-size:11px}.tc,.dv,.lh,.bal{gap:1px}.dv i,.bal i{font-size:0}.nv{display:block}}
 @media(forced-colors:active){.dv i,.tc i,.bits i,.bal i,.key i,.cd div{forced-color-adjust:none}}
+/* phones: the shuffle animation follows the butterfly listing, ahead of the votes card */
+@media(max-width:900px){#shfl-sec>.w{display:flex;flex-direction:column}#shfl-sec .g2.sh{display:contents}#shfl-sec .g2.sh>div:first-child{order:1}#fPan{order:2}#shfl-sec .g2.sh>.panel{order:3;margin-top:22px}}
 </style>
 
 <header class="band hero">
 <div class="w">
 <div class="eyebrow">Chapter 2</div>
 <h1>Inside a warp: 32 threads, one instruction</h1>
-<p class="lead">Chapter 1 ended with the warp: 32 threads that the scheduler hands one instruction at a time. This chapter shows what the warp does when the code needs its threads to do different things. In the simulator below, a warp runs a program step by step: each column is a thread, also called a <em>lane</em>, and each row is an instruction the scheduler issued.</p>
+<p class="lead">Chapter 1 ended with the warp: 32 threads that the scheduler hands one instruction at a time. This chapter shows what the warp does when the code needs its threads to do different things. In the simulator below, a warp runs a program step by step: each column is a thread, also called a <a href="glossary.html#g-lane"><em>lane</em></a>, and each row is an instruction the scheduler issued. In code the lane number is <code>lane = threadIdx.x % 32</code>.</p>
 <div class="panel chip" style="margin-top:24px">
   <div id="sN" style="margin-bottom:14px"></div>
   <div class="sg">
@@ -97,7 +99,7 @@
   <div class="panel">
     <div class="lbl">Masks for <code>if (lane &lt; 16) … else …</code>: the stack the hardware keeps for the warp</div>
     <div class="stk" id="mS"></div>
-    <p class="cap">Nested branches split the mask again. Before Volta the hardware kept the masks on a reconvergence stack, also called the SIMT stack. Since Volta the hardware keeps a program counter per thread, but a diverged warp still runs one branch at a time, so the cost is the same. The next section shows what did change.</p>
+    <p class="cap">Nested branches split the mask again. Before the Volta architecture (2017) the hardware kept the masks on a reconvergence stack, also called the SIMT stack. Since Volta the hardware keeps a program counter per thread, but a diverged warp still runs one branch at a time, so the cost is the same. The next section shows what did change.</p>
   </div>
 </div>
 </section>
@@ -106,19 +108,20 @@
 <div class="w g2">
   <div>
     <h2 id="volta">Independent threads: what changed with Volta</h2>
-    <p>Until 2017 a warp had a single program counter, and while it ran the <code>then</code> branch, the <code>else</code> threads waited for reconvergence. A spin lock between threads of one warp could therefore hang forever, depending on how the compiler laid out the branch. If the warp ran the spinning path first, the thread holding the lock waited for reconvergence, while the others spun and waited for it to release the lock.</p>
+    <p>Until 2017 a warp had a single program counter, and while it ran the <code>then</code> branch, the <code>else</code> threads waited for reconvergence. A <a href="glossary.html#g-spin-lock">spin lock</a> between threads of one warp could therefore hang forever, depending on how the compiler laid out the branch. A spin lock is a loop in which a thread keeps trying to take a flag. <code>atomicCAS(&amp;lock, 0, 1)</code> writes 1 if the value was 0, as one atomic step, and returns the old value (chapter 13). If the warp ran the spinning path first, the thread holding the lock waited for reconvergence, while the others spun and waited for it to release the lock.</p>
     <p>Since Volta (V100, 2017) every thread has its own program counter and call stack. This is called <b>independent thread scheduling</b>. Execution still happens in warps, with masks, but the scheduler may switch between branches before one of them finishes. The lock in the example now works.</p>
     <p>In exchange, threads of a warp are no longer guaranteed to run in lockstep. Code that relied on lockstep execution to exchange data through shared memory without a barrier is now wrong. It needs an explicit <code>__syncwarp()</code>, and the warp operations take a mask of participants, as <code>__shfl_xor_sync(0xffffffff, …)</code> does in the next section.</p>
   </div>
   <div>
-<pre data-lang="cuda" data-label="may hang before Volta, works since">__device__ int lock = 0;
+<pre data-lang="cuda" data-label="may hang before Volta; does not hang since">__device__ int lock = 0;
 
 __global__ void k(int* counter) {
   bool done = false;
   while (!done) {
     if (atomicCAS(&amp;lock, 0, 1) == 0) {   // took the lock
+      __threadfence();                     // read counter after the acquire
       *counter += 1;
-      __threadfence();
+      __threadfence();                     // write it before the release
       atomicExch(&amp;lock, 0);              // released it
       done = true;
     }
@@ -138,7 +141,7 @@ v += smem[lane ^ 1];</pre>
 <section class="band alt" id="shfl-sec">
 <div class="w">
 <h2 id="shfl">Warp shuffles: a neighbour's register without memory</h2>
-<div class="g2">
+<div class="g2 sh">
   <div>
     <p>Each thread's registers are private to it (chapter 1), with one exception. Because the 32 threads of a warp already execute together, one instruction can copy a value from one lane's register to another's without going through memory. This instruction is a <b>shuffle</b>.</p>
     <p>The classic example is the sum of 32 numbers. Each lane adds the value of the lane whose index differs from its own in one bit, at distance 16, then 8, 4, 2, 1. After 5 steps (log₂ 32), every thread holds the sum. Through shared memory, every step would need a write, a barrier and a read.</p>
@@ -157,14 +160,14 @@ for (int offset = 16; offset &gt; 0; offset /= 2)
   </div>
   <div class="panel">
     <h3 style="margin-top:0">Votes: ballot, any, all</h3>
-    <p>A warp vote collects one bit from each lane, set when the lane's predicate is true. <code>__ballot_sync</code> returns all 32 bits as a mask. It is the same mask as in the section on branches, but now the program holds it.</p>
+    <p>A warp vote collects one bit from each lane, set when the lane's predicate is true. <code>__ballot_sync</code> returns all 32 bits as a mask, and <code>__popc</code> counts its set bits. It is the same mask as in the section on branches, but now the program holds it.</p>
     <div id="vP"></div>
     <div class="bal" id="vB"></div>
     <p class="nv" id="vN"></p>
     <div class="bo" id="vO"></div>
   </div>
 </div>
-<div class="panel" style="margin-top:22px">
+<div class="panel" id="fPan" style="margin-top:22px">
   <div class="row" style="justify-content:space-between"><div class="lbl" id="fL" style="margin:0"></div><div class="row"><button class="btn" id="fS"></button><button class="btn" id="fP"></button><button class="btn" id="fR"></button></div></div>
   <div class="fig" id="fF"><svg id="fG" role="img" aria-label="Sum over a warp with shuffles, step by step"></svg></div>
   <p class="cap" id="fT"></p>
@@ -231,7 +234,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u,
     <details class="reveal"><summary>For compiler readers</summary><p>In MLIR, if-conversion is the rewrite of <code>scf.if</code> into <code>arith.select</code>. A neural-network compiler applies it when lowering from loops to the vector and SIMT dialects.</p></details>
     <div class="co think"><div class="h">Think it through</div>
     <p>A kernel processes a 1000 × 1000 image with 32 × 8 blocks, and threads outside the image return early. How many warps diverge on that check, and how would you change the block shape to make it fewer?</p>
-    <details class="reveal"><summary>One way to see it</summary><p>Only warps that straddle the right edge diverge. With 32-wide rows, a warp is one row of a block, and the right edge cuts the warps that cover x = 992…1023, one warp per row, so 1000 warps out of about 32 000 diverge. To remove them, choose a block width that divides 1000: with 8 × 32 blocks no warp crosses the edge. Each warp then spans 4 rows of 8 threads, and its loads touch four 32-byte sectors in four rows instead of one contiguous 128-byte run, which is the same number of sectors (chapter 3). With an early return the cost was small anyway, because the lanes outside the image sit idle.</p></details>
+    <details class="reveal"><summary>One way to see it</summary><p>Only warps that straddle the right edge diverge. With 32-wide rows, a warp is one row of a block, and the right edge cuts the warps that cover x = 992…1023, one warp per row, so 1000 warps out of about 32,000 diverge. To remove them, choose a block width that divides 1000: with 8 × 32 blocks no warp crosses the edge. Each warp then spans 4 rows of 8 threads, and its loads touch four sectors, the 32-byte pieces in which memory is moved, in four rows instead of one contiguous 128-byte run, which is the same number of sectors (chapter 3). With an early return the cost was small anyway, because the lanes outside the image sit idle.</p></details>
     </div>
   </div>
   <div>

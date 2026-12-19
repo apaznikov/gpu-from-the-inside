@@ -16,7 +16,7 @@ const S_ = RU ? {
         'Все потоки читают одно слово, и банк раздаёт его всем за один проход (broadcast).'],
   stride: (s, g) => g === 1 ? `Шаг ${s} нечётный: lane · ${s} mod 32 перебирает все 32 банка. Запрос занимает один проход, каким бы большим ни был шаг.`
     : `Шаг ${s}: НОД(${s}, 32) = ${g}, поэтому в работе только ${32 / g} ${pl(32 / g, 'банк', 'банка', 'банков')}, по ${g} ${pl(g, 'поток', 'потока', 'потоков')} в каждом. ${g} ${pl(g, 'проход', 'прохода', 'проходов')}.`,
-  strideQ: (s, g) => `Шаг ${s}: ${g} ${pl(g, 'проход', 'прохода', 'проходов')}. Правило, которое даёт это число, — после вопроса ниже.`,
+  strideQ: s => `Шаг ${s}. Число проходов и скорость появятся после ответа на вопрос «Предскажите» ниже.`,
   hi: (a, l, k) => `слово ${a}, поток ${l}, проход ${k}`,
   kv: ['проходов', 'конфликт банков', 'скорости разделяемой памяти', n => pl(n, 'банк занят', 'банка занято', 'банков занято')], none: 'нет',
   pass: p => pl(p, 'проход', 'прохода', 'проходов'),
@@ -54,7 +54,7 @@ const S_ = RU ? {
         'Every lane reads one word, and the bank sends it to all of them in one pass (broadcast).'],
   stride: (s, g) => g === 1 ? `Stride ${s} is odd, so lane · ${s} mod 32 runs through all 32 banks. The request takes one pass, however large the stride.`
     : `Stride ${s}: gcd(${s}, 32) = ${g}, so only ${32 / g} ${pl(32 / g, 'bank is', 'banks are')} used, ${g} lanes in each. ${g} passes.`,
-  strideQ: (s, g) => `Stride ${s}: ${g} ${pl(g, 'pass', 'passes')}. The rule that gives this number follows the question below.`,
+  strideQ: s => `Stride ${s}. The number of passes and the speed appear once you answer the Predict below.`,
   hi: (a, l, k) => `word ${a}, lane ${l}, pass ${k}`,
   kv: ['passes', 'bank conflict', 'of shared-memory speed', n => pl(n, 'bank in use', 'banks in use')], none: 'none',
   pass: p => pl(p, 'pass', 'passes'),
@@ -86,7 +86,7 @@ const gcd = (a, b) => b ? gcd(b, a % b) : a;
 const PC = ['p0', 'p1', 'p2', 'pn'];
 
 /* ---------- hero: bank simulator ---------- */
-const H = {p: 1, s: 2};
+const H = {p: 1, s: 2, any: false};  // any: "Show anyway" pressed for the stride preset
 const PF = [l => 96 + l, l => l * 32 + 5, l => l * 33 + 5, l => l * 32 + (5 ^ l), l => l * H.s, l => l >> 1, () => 0];
 function drawHero() {
   const ad = L32.map(PF[H.p]), bank = {}, pass = [];
@@ -95,9 +95,14 @@ function drawHero() {
   const [code, desc] = S_.pats[H.p];
   $('hC').innerHTML = `${esc(H.p === 4 ? `s[lane * ${H.s}]` : code)}<span>${esc(H.p === 4 ? desc(H.s) : desc)}</span>`;
   const nb = Object.keys(bank).length;
-  $('hK').innerHTML = [[nf(np), S_.pass(np)], [np === 1 ? S_.none : '×' + np, S_.kv[1]], [nf(100 / np, np > 8 ? 1 : 0) + '%', S_.kv[2]], [nf(nb), S_.kv[3](nb)]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
-  /* the gcd rule answers the Predict below, so before it is answered the stride preset states only the count */
-  $('hT').textContent = H.p === 4 ? (G.answered('p-bank') ? S_.stride(H.s, gcd(H.s, 32)) : S_.strideQ(H.s, np)) : S_.txt[H.p];
+  /* the stride preset's passes and speed answer the Predict below (how time depends on the stride): until it is
+     answered they read "—" behind a note with "Show anyway", like every other gate */
+  const gated = H.p === 4 && !G.answered('p-bank') && !H.any;
+  $('hK').innerHTML = [[gated ? '—' : nf(np), gated ? S_.kv[0] : S_.pass(np)], [gated ? '—' : np === 1 ? S_.none : '×' + np, S_.kv[1]], [gated ? '—' : nf(100 / np, np > 8 ? 1 : 0) + '%', S_.kv[2]], [gated ? '—' : nf(nb), S_.kv[3](gated ? 5 : nb)]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');  // 32 ÷ banks in use would give the passes
+  if (gated) {
+    $('hT').innerHTML = `<span>${esc(S_.strideQ(H.s))}</span> <button class="btn sm" type="button" id="hAny">${esc(G.t('showAnyway'))}</button>`;
+    $('hAny').onclick = () => { H.any = true; drawHero(); G.reveal($('hK')); };
+  } else $('hT').textContent = H.p === 4 ? S_.stride(H.s, gcd(H.s, 32)) : S_.txt[H.p];
   $('hI').textContent = '';
   const rows = [...new Set(ad.map(a => Math.floor(a / 32)))].sort((a, b) => a - b);
   const cell = {}; ad.forEach((a, l) => { if (!(a in cell)) cell[a] = l; });
@@ -193,6 +198,11 @@ safe(() => {
   $('tT').textContent = S_.tT(nf(k('tile') / k('naive'), 1), nf(pad), cp ? nf(k('tile_padded') / cp[0].gbps * 100) : '—');
   $('aP').textContent = S_.aP(nf(pad));
 });
+/* "When it does not pay": chapter 6's tiled kernels as a share of the FP32 peak (2n³ FLOP, n = 2048, about 13.4 TFLOP/s) */
+safe(() => {
+  const mm = rec('06-matmul_matmul', 'kernels') || [], f = n => { const r = mm.find(x => x.kernel === n); return r ? nf(2 * 2048 ** 3 / (r.ms / 1e3) / 13.4e12 * 100) + '%' : '—'; };
+  $('nP1').textContent = f('smem_tiles'); $('nP2').textContent = f('register_tiles');
+});
 
 /* ---------- live bench: five transposes ---------- */
 const N = 4096, NN = N * N, CHECK_ROWS = 64;
@@ -221,7 +231,7 @@ async function initBench() {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev} = B.g;
   const host = new Float32Array(NN);
   let s = 11; for (let i = 0; i < NN; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; host[i] = ((s >>> 0) % 2000) / 1000 - 1; }
@@ -254,7 +264,7 @@ async function runBench() {
     store('shared.res', B.res);
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
-  [src, dst, ub, rb].forEach(b => b.destroy()); B.busy = false; $('bRun').disabled = !B.g;
+  [src, dst, ub, rb].forEach(b => b.destroy()); B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

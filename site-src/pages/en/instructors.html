@@ -35,7 +35,7 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
   <div class="kv">
     <div><b>13</b>chapters, each with a Predict block and recorded results</div>
     <div><b>12</b>CUDA programs in <code>programs/</code></div>
-    <div><b id="kNex">13</b>auto-graded exercises, one per chapter, with <span id="kNit">21</span> graded items</div>
+    <div><b id="kNex">13</b>auto-graded exercises, one per chapter, with <span id="kNit">23</span> graded items</div>
     <div><b>90 min · 3 h</b>a lecture and a lab</div>
   </div>
 </div>
@@ -77,6 +77,16 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <li><b>Mathematics:</b> the matrix product for chapters 6–7, the exponential and softmax for chapter 11.</li>
 <li><b>Compilers</b> (chapter 12, and the sections for compiler readers at the end of other chapters): intermediate representations and lowering, at the level of a first compiler course. The rest of the course does not need it.</li>
 </ul>
+<h3 id="not-covered">What this course does not cover</h3>
+<ul>
+<li>Parallel patterns other than the reduction, such as scan, histogram beyond chapter 13's privatisation example, stencil and convolution, sparse matrix–vector products and sorting.</li>
+<li>Unified memory.</li>
+<li>Libraries other than cuBLAS, such as CUB, Thrust, CUTLASS and cuDNN.</li>
+<li>Work across several GPUs, such as peer-to-peer copies, NVLink and NCCL.</li>
+<li>Debugging with cuda-gdb and compute-sanitizer memcheck.</li>
+<li>Programming assignments in which students write their own kernels.</li>
+</ul>
+<p>The textbook <i>Programming Massively Parallel Processors</i> (4th edition, 2022) teaches the patterns, and NVIDIA's documentation of each library and tool covers the rest.</p>
 </div>
 <div>
 <h3 style="margin-top:0">Equipment</h3>
@@ -96,14 +106,14 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <table class="stack plan">
 <thead><tr><th>Time</th><th>Segment and demo</th><th>Objectives</th></tr></thead>
 <tbody>
-<tr><td data-l="Time">0–10</td><td data-l="Segment">Chapter 1: the scheduler simulator at the top of the page, then the recorded bandwidth-against-size curve. Question to leave open: why does a small problem run at a fraction of the bandwidth?</td><td data-l="Objectives">1.1, 1.2</td></tr>
-<tr><td data-l="Time">10–25</td><td data-l="Segment">Inside a warp: the divergence simulator (<a href="warp.html">chapter 2</a>), then the Predict block on the 31:1 split as a poll, then the recorded G-step. Run the live warp-width bench on the lecture laptop.</td><td data-l="Objectives">2.1, 2.2</td></tr>
-<tr><td data-l="Time">25–40</td><td data-l="Segment">Memory: the stride chart of chapter 3 and the bank-stride chart of chapter 4 side by side. Solve exercises 3 and 4 on the projector with the class.</td><td data-l="Objectives">3.1, 4.1, 4.2</td></tr>
-<tr><td data-l="Time">40–55</td><td data-l="Segment">Reduction and matrix multiply: the ordering in exercise 5 as a poll, then why tiles raise intensity (<a href="matmul.html#tiles">chapter 6, shared-memory tiles</a>, and exercise 6).</td><td data-l="Objectives">5.1, 6.1</td></tr>
-<tr><td data-l="Time">55–65</td><td data-l="Segment">Tensor cores: the four timings and the error question of exercise 7.</td><td data-l="Objectives">7.2</td></tr>
+<tr><td data-l="Time">0–10</td><td data-l="Segment">Chapter 1: the scheduler simulator at the top of the page, then the recorded bandwidth-against-size curve. Question to leave open: why does a small problem run at a fraction of the bandwidth?</td><td data-l="Objectives">1.2</td></tr>
+<tr><td data-l="Time">10–25</td><td data-l="Segment">Inside a warp: the divergence simulator (<a href="warp.html">chapter 2</a>), then the Predict block on the 31:1 split as a poll, then the recorded G-step. Run the live warp-width bench on the lecture laptop. Then <a href="warp.html#volta">the Volta section</a>: why a spin lock inside one warp no longer hangs, and why warp-synchronous code needs <code>__syncwarp()</code>.</td><td data-l="Objectives">2.1, 2.2</td></tr>
+<tr><td data-l="Time">25–40</td><td data-l="Segment">Memory: the stride chart of chapter 3 and the bank-stride chart of chapter 4 side by side. Solve exercises 3 and 4 on the projector with the class.</td><td data-l="Objectives">3.1, 3.2, 4.1, 4.2</td></tr>
+<tr><td data-l="Time">40–55</td><td data-l="Segment">Reduction and matrix multiply: chapter 5's Predict on which step pays most as a poll, then the ordering in exercise 5 (press Show anyway if this browser has not answered that Predict), then why tiles raise intensity (<a href="matmul.html#tiles">chapter 6, shared-memory tiles</a>, and exercise 6).</td><td data-l="Objectives">5.1, 6.1</td></tr>
+<tr><td data-l="Time">55–65</td><td data-l="Segment">Tensor cores: the two Predict blocks of chapter 7 as polls, then the four timings and the FP16 gap question of exercise 7.</td><td data-l="Objectives">7.2</td></tr>
 <tr><td data-l="Time">65–75</td><td data-l="Segment">The roofline: place saxpy and the cuBLAS product with exercise 9, then fusion as the way to move a memory-bound chain (exercise 8).</td><td data-l="Objectives">8.1, 9.1, 9.2</td></tr>
-<tr><td data-l="Time">75–85</td><td data-l="Segment">Overlap and attention: the recorded timeline of one stream against four (chapter 10), then the online-softmax update on the board (exercise 11).</td><td data-l="Objectives">10.2, 11.1</td></tr>
-<tr><td data-l="Time">85–90</td><td data-l="Segment">Data races: the racy counter's recorded results and the racecheck report (exercise 13). Assign the exercises page as homework.</td><td data-l="Objectives">13.1</td></tr>
+<tr><td data-l="Time">75–82</td><td data-l="Segment">Overlap and attention: the recorded timeline of one stream against four (chapter 10), then the online-softmax update on the board (exercise 11).</td><td data-l="Objectives">10.2, 11.1</td></tr>
+<tr><td data-l="Time">82–90</td><td data-l="Segment">Data races: the racy counter's recorded results and the racecheck report, then the first two items of exercise 13. Assign the exercises page as homework for self-checking. It grades in the browser and keeps progress only there, and the answer key on this page is public. For a graded homework, set variants of your own and grade worked solutions by the key's method.</td><td data-l="Objectives">13.1, 13.2</td></tr>
 </tbody>
 </table>
 </div>
@@ -117,12 +127,12 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <thead><tr><th>Time</th><th>Activity</th><th>Objectives</th></tr></thead>
 <tbody>
 <tr><td data-l="Time">0:00–0:15</td><td data-l="Activity">Setup. Open the <a href="warp.html#bench">live bench in chapter 2</a> and check that its status line reports WebGPU. On the GPU machine, run <code>cd programs &amp;&amp; make ARCH=sm_XX</code> with the compute capability of the lab GPU.</td><td data-l="Objectives">—</td></tr>
-<tr><td data-l="Time">0:15–0:45</td><td data-l="Activity">Warps and memory in the browser: the live benches of chapters 2–4 on the group's own GPU. Find its warp width. Exercises 1–4.</td><td data-l="Objectives">2.1, 3.1, 4.1</td></tr>
+<tr><td data-l="Time">0:15–0:45</td><td data-l="Activity">Warps and memory in the browser: the live benches of chapters 2–4 on the group's own GPU. Find its warp width. Exercises 1–4.</td><td data-l="Objectives">1.1, 2.1, 3.1, 4.1</td></tr>
 <tr><td data-l="Time">0:45–1:25</td><td data-l="Activity">The first CUDA programs: run <code>03-coalescing/stride</code>, <code>04-banks/banks</code> and <code>05-reduction/reduce</code>, and compare each table with the record. Remove the barrier of step 3 in <code>reduce.cu</code> and watch the sum column. Exercise 5.</td><td data-l="Objectives">3.2, 4.2, 5.1, 5.2</td></tr>
 <tr><td data-l="Time">1:25–1:35</td><td data-l="Activity">Break.</td><td data-l="Objectives"></td></tr>
-<tr><td data-l="Time">1:35–2:15</td><td data-l="Activity">Matrix multiply and precision: run <code>06-matmul/matmul</code> and <code>07-tensor/tensor</code>. Look up the lab GPU's peak bandwidth and FP32 rate, draw its roofline and place the five matmul kernels on it. Exercises 6, 7 and 9.</td><td data-l="Objectives">6.2, 7.2, 9.1, 9.2</td></tr>
+<tr><td data-l="Time">1:35–2:15</td><td data-l="Activity">Matrix multiply and precision: run <code>06-matmul/matmul</code> and <code>07-tensor/tensor</code>. Look up the lab GPU's peak bandwidth and FP32 rate, draw its roofline and place the five matmul kernels on it. Exercises 6, 7 and 9.</td><td data-l="Objectives">6.1, 6.2, 7.2, 9.1, 9.2</td></tr>
 <tr><td data-l="Time">2:15–2:40</td><td data-l="Activity">Fusion and overlap: run <code>08-fusion/fusion</code> and <code>10-async/streams</code>, then draw the timeline from the <code>timeline</code> table. Exercises 8 and 10.</td><td data-l="Objectives">8.1, 10.1, 10.2</td></tr>
-<tr><td data-l="Time">2:40–3:00</td><td data-l="Activity">Races: run <code>compute-sanitizer --tool racecheck ./13-races/races</code>, read the report, add the barrier and run again. Exercise 13. Each group reports one result that differs from the record and why.</td><td data-l="Objectives">13.1, 13.2</td></tr>
+<tr><td data-l="Time">2:40–3:00</td><td data-l="Activity">Races: run <code>compute-sanitizer --tool racecheck ./13-races/races</code> and read the report. It reports the store on line 10 and the load on line 12 of the reverse, once for each of the five runs without the barrier, and nothing about the runs with the barrier or about the counter, whose race is in global memory. Exercise 13. Each group reports one result that differs from the record and why.</td><td data-l="Objectives">13.1, 13.2</td></tr>
 </tbody>
 </table>
 </div>
@@ -149,20 +159,24 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <p>b. <code>s[lane * S]</code>: gcd(S, 32), a gcd(S, 32)-way conflict. <code>t[lane][c]</code>: 32 with W = 32, 1 with W = 33. <code>s[lane / q]</code>: 1 (broadcast).</p></dd>
 <dt>5. Reduction</dt>
 <dd><p>Fix: <span data-key-mc="fix"></span>. The barrier must be outside the condition and reached by all threads every step.</p>
-<p><span class="tag rec">recorded</span> Order, fastest first: <span id="kOrdRed" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load"></span>. Times within 3% count as equal.</p></dd>
+<p><span class="tag rec">recorded</span> Order, fastest first: <span id="kOrdRed" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load"></span>. Times within 3% count as equal.</p>
+<p>Occupancy: blocks = min(32 ÷ 8, ⌊65,536 ÷ (256 · R)⌋, 16), occupancy = blocks × 8 ÷ 32.</p>
+<p class="kr">R = 64: 4 blocks, 100%. R = 80: 3 blocks, 75%. R = 128: 2 blocks, 50%. R = 168: 1 block, 25%.</p></dd>
 <dt>6. Shared-memory tiles</dt>
-<dd><p>Global loads per FMA = 2 ÷ T. DRAM traffic with no cache = 2 · n² · (n ÷ T) · 4 bytes.</p>
+<dd><p>Tile barriers: <span data-key-mc="tile-sync"></span>.</p>
+<p>Global loads per FMA = 2 ÷ T. DRAM traffic with no cache = 2 · n² · (n ÷ T) · 4 bytes.</p>
 <p class="kr">n = 2048, T = 32: 1/16 = 0.0625 loads per FMA and 2.15 GB, at least 3.5 ms at 616 GB/s. n = 4096, T = 16: 0.125 and 34.4 GB.</p></dd>
 <dt>7. Tensor cores</dt>
-<dd><p><span class="tag rec">recorded</span> Order, fastest first: <span id="kOrdTen" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple"></span>.</p>
-<p>The WMMA kernel is the slowest of the four. It uses tensor cores but loads every fragment from global memory without tiling, so memory limits it, not the tensor cores. Error question: <span data-key-mc="err"></span>; <span class="tag rec">recorded</span> ratio <b id="kErr"></b>.</p></dd>
+<dd><p>The FP16 gap near S is 2<sup>⌊log₂ S⌋ − 10</sup>, and a product below half of it is lost. S = 600: 0.5 and 0.25. S = 3000: 2 and 1.</p>
+<p><span class="tag rec">recorded</span> Order, fastest first: <span id="kOrdTen" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple"></span>.</p>
+<p>The WMMA kernel is the slowest of the four. It uses tensor cores but loads every fragment from global memory without tiling, so memory limits it, not the tensor cores.</p></dd>
 </div>
 <div>
 <dt>8. The bytes of a chain</dt>
 <dd><p>Separate kernels: the sum over the kernels of 4 × (inputs + 1) bytes per element. Fused: 4 × (input arrays of the whole chain + 1).</p>
 <p class="kr"><code>t1 = relu(x)</code>, <code>t2 = t1 * w2</code>, <code>t3 = exp(t2)</code>, <code>y = t3 + b4</code>: 8 + 12 + 8 + 12 = 40 against 4 × 3 + 4 = 16. <span class="tag rec">recorded</span> The chain of chapter 8, separate / fused: <span id="kChain"></span> bytes per element.</p></dd>
 <dt>9. Roofline</dt>
-<dd><p>Intensity = FLOP ÷ minimum bytes; memory-bound if below the ridge (13,400 ÷ 616 ≈ 21.8 FLOP/byte). Achieved = FLOP ÷ time.</p>
+<dd><p>Intensity = FLOP ÷ minimum bytes; capped by memory if left of the ridge (13,400 ÷ 616 ≈ 21.8 FLOP/byte). Achieved = FLOP ÷ time.</p>
 <table class="stack kr"><thead><tr><th>Kernel</th><th class="n">FLOP/byte</th><th>Roof</th><th class="n">GFLOP/s <span class="tag rec">recorded</span></th><th class="n">of roof</th></tr></thead><tbody id="kRoof"></tbody></table></dd>
 <dt>10. Pipeline</dt>
 <dd><p>In order: C·(h + k + d). Pipelined: h + k + d + (C − 1)·max(h, k, d). Example: C = 4, h = 2, k = 3, d = 1 → 24 and 15 ms.</p>
@@ -172,7 +186,7 @@ details.fold{margin-top:8px}details.fold>summary{font-size:17px}
 <dt>12. PTX or SASS</dt>
 <dd><p>PTX: lowercase mnemonics with type suffixes (<code>.f32</code>, <code>.s32</code>), virtual registers <code>%r</code>, <code>%f</code>, <code>%p</code>, <code>%rd</code>. SASS: uppercase mnemonics, registers <code>R0</code>…, predicates <code>P0</code>, constant bank <code>c[0x0][…]</code>, a trailing <code>;</code> after a space. The SASS instruction that <code>ptxas</code> makes from <code>fma.rn.f32</code>: <span data-key-mc="ffma"></span>.</p></dd>
 <dt>13. A race report</dt>
-<dd><p>The write: <span data-key-mc="race-line"></span>. Memory: <span data-key-mc="race-mem"></span>. Fix: <span data-key-mc="race-fix"></span>. Counter: <span data-key-mc="counter"></span>; <span class="tag rec">recorded</span> <b id="kCnt"></b>.</p></dd>
+<dd><p>The write: <span data-key-mc="race-line"></span>. Memory: <span data-key-mc="race-mem"></span>. Fix: <span data-key-mc="half-barrier"></span>. Counter: <span data-key-mc="hist-fix"></span>.</p></dd>
 </div>
 </dl>
 </details>
@@ -195,7 +209,7 @@ make ARCH=sm_86 -j 8
 RUN_DATE=$(date +%F) CUDA_VISIBLE_DEVICES=0 sh run.sh
 cd ..
 python3 site-src/build.py</pre>
-<p>Two things stay tied to the recorded GPU: the datasheet values in the prose (68 SMs, 616 GB/s, about 13.4 TFLOP/s) and the roof in exercise 6. With another GPU, compare ratios with the record rather than absolute times.</p>
+<p>Three things stay tied to the recorded GPU: the datasheet values in the prose (68 SMs, 616 GB/s, about 13.4 TFLOP/s), the SM limits and SM count in exercises 1 and 5, and the peaks in exercise 9 and in the key to exercise 6. With another GPU, compare ratios with the record rather than absolute times.</p>
 </div>
 <div>
 <codefile src="programs/run.sh" lang="shell"/>
@@ -220,8 +234,9 @@ python3 site-src/build.py</pre>
 <div class="cols">
 <div><h4>Threads and warps</h4><ul><li>A kernel runs once per thread; threads form blocks, blocks form the grid. Index: <code>blockIdx.x * blockDim.x + threadIdx.x</code>.</li><li>A warp is 32 consecutive threads issued one instruction at a time. Lane = <code>threadIdx.x % 32</code>.</li><li>A GPU needs tens of thousands of threads in flight to hide memory latency.</li></ul></div>
 <div><h4>Divergence</h4><ul><li>A warp whose lanes disagree on a branch runs both sides with masks; the cost does not depend on the split (31:1 = 16:16).</li><li>Conditions uniform over a warp (<code>threadIdx.x / 32</code>, <code>blockIdx.x</code>) never diverge.</li><li>Since Volta, lanes may interleave: use <code>__syncwarp()</code> and <code>*_sync</code> intrinsics.</li></ul></div>
-<div><h4>Global memory</h4><ul><li>Moved in 32-byte sectors. Cost of a warp's access = distinct sectors touched.</li><li><code>float</code>, stride 1: 4 sectors. Stride ≥ 8: 32 sectors, 1/8 of the bytes used.</li><li>A misaligned start costs one extra sector: cheap.</li><li>The recorded GPU's DRAM behaves as if it moved 64 bytes at a time: the recorded copy keeps slowing until stride 16.</li></ul></div>
+<div><h4>Global memory</h4><ul><li>Moved in 32-byte sectors. Cost of a warp's access = distinct sectors touched.</li><li><code>float</code>, stride 1: 4 sectors. Stride ≥ 8: 32 sectors, 1/8 of the bytes used.</li><li>A misaligned start costs one extra sector: cheap.</li><li>On the recorded GPU each miss appears to fetch 64 bytes, from L2 or DRAM: the recorded copy keeps slowing until stride 16.</li></ul></div>
 <div><h4>Shared memory</h4><ul><li>32 banks of 4 bytes: bank = word index mod 32.</li><li>Conflict degree = most distinct words asked of one bank; same word = broadcast, free.</li><li><code>s[lane * S]</code>: degree gcd(S, 32). Pad <code>[32][33]</code> to read columns.</li><li><code>__syncthreads()</code> between writing a tile and reading another thread's element, reached by every thread.</li></ul></div>
+<div><h4>Reduction, tiles, fusion</h4><ul><li>Reduction: the barrier goes outside the <code>if</code> and is reached by every thread at every level.</li><li>Occupancy = resident warps ÷ 32. Blocks per SM = the smallest of 32 ÷ warps per block, ⌊65,536 ÷ (threads × registers)⌋ and 16 (and shared memory, when used).</li><li>T × T tiles cut global loads from 2 to 2 ÷ T per FMA. Call <code>__syncthreads()</code> after loading a tile and after using it.</li><li>Unfused, each kernel moves 4 bytes per input and per output. Fused, only the chain's inputs and its result move.</li></ul></div>
 <div><h4>Roofline</h4><ul><li>Intensity I = FLOP ÷ DRAM bytes. Attainable = min(peak, bandwidth × I).</li><li>About 13.4 TFLOP/s FP32 and 616 GB/s: ridge near 22 FLOP/byte.</li><li>Left of the ridge: cut bytes (coalesce, fuse, tile). Right: cut instructions, use tensor cores.</li></ul></div>
 <div><h4>Precision</h4><ul><li>FP16: 11 significant bits, max 65,504. Accumulate in FP32 for long sums.</li><li>Tensor cores: about 107 TFLOP/s FP16 on this GPU, half that with FP32 accumulation.</li></ul></div>
 <div><h4>Overlap</h4><ul><li>Streams are queues; different streams may run at once on different engines.</li><li>Pinned host memory (<code>cudaMallocHost</code>) for async copies.</li><li>Pipeline of C chunks ≈ h + k + d + (C − 1)·max(h, k, d).</li></ul></div>

@@ -9,9 +9,9 @@ const S_ = RU ? {
   host: 'Процессор и оперативная память компьютера (хост)', bus: 'PCIe 3.0 ×16, около 16 ГБ/с',
   dram: 'память видеокарты · 11 ГБ GDDR6 · шина 352 бита', dram2: 'память видеокарты (те же 11 ГБ, с другой стороны кристалла)', l2: 'кэш L2, 5,5 МиБ, общий для всех SM',
   smHint: 'Медные клетки — SM, все 68. Нажмите на любую.',
-  part: i => `Подраздел ${i}: планировщик варпов`, regs: 'регистры · 64 КБ',
+  part: i => `Подраздел ${i}: планировщик варпов`, regs: 'регистры · 64 КиБ',
   units: ['16 дорожек FP32', '16 дорожек INT32', '2 тензорных ядра', 'загрузка и запись', 'exp, sin, 1/x'],
-  l1: 'L1-кэш и разделяемая память · 96 КБ на SM', partHint: 'Один SM изнутри. Нажмите на любой из четырёх подразделов.',
+  l1: 'L1-кэш и разделяемая память · 96 КиБ на SM', partHint: 'Один SM изнутри. Нажмите на любой из четырёх подразделов.',
   warp: i => `варп ${i}`, st: ['выполняется', 'готов', 'ждёт память'],
   ffma: w => `r4 = r1 · r2 + r4 — одна инструкция сразу для 32 потоков варпа ${w}`,
   schedHint: p => `Планировщик ${p}: сначала список его 8 варпов, рядом или ниже — 32 потока выполняемого варпа: сверху новое значение r4, снизу индекс потока на SM. Нажмите на поток.`,
@@ -24,15 +24,15 @@ const S_ = RU ? {
     {h: 'Видеокарта: 68 SM вокруг общего кэша', t: '<p>Видеокарта — отдельный компьютер на плате, со своей памятью. Процессор компьютера (хост) готовит данные, копирует их по шине PCIe и сообщает видеокарте, какое ядро запустить и на какой сетке. Дальше видеокарта работает сама.</p><p>Почти весь кристалл занимают <b>потоковые мультипроцессоры</b>, SM (streaming multiprocessor). Каждый из них — во многом независимый маленький процессор. У AMD они называются CU (compute unit), у Apple — ядрами GPU. Все SM делят один кэш L2 и одну память видеокарты.</p>',
      k: [['68', 'SM у RTX 2080 Ti'], ['5,5 МиБ', 'кэш L2'], ['11 ГБ', 'GDDR6, 616 ГБ/с']], pg: 'Сетка: все блоки одного запуска. Видеокарта раздаёт их по своим SM.'},
     {h: 'SM: четыре подраздела и разделяемая память', t: '<p>SM архитектуры Turing состоит из четырёх одинаковых подразделов (у NVIDIA — processing blocks). В каждом есть <b>планировщик варпов</b>, четверть регистров, 16 дорожек FP32, каждая из которых за такт делает одно слитое умножение-сложение (FMA), 16 дорожек INT32 и два тензорных ядра для умножения матриц. Рядом блоки загрузки и записи и блок специальных функций.</p><p>NVIDIA называет дорожку FP32 «CUDA-ядром»: 4 × 16 = 64 на SM, 64 × 68 = 4352 на карте. Название вводит в заблуждение: CUDA-ядро — одна дорожка векторного вычислителя, отдельным процессором оно не является.</p><p>Кэш L1 и <b>разделяемая память</b> (shared memory), которую программа заполняет сама, общие для всего SM.</p>',
-     k: [['4', 'планировщика'], ['64', 'дорожки FP32'], ['256 КБ', 'регистров'], ['32', 'варпа максимум']], pg: 'Блок: целиком выполняется на одном SM и не переезжает. Его потоки делят разделяемую память. На одном SM одновременно живут несколько блоков.'},
+     k: [['4', 'планировщика'], ['64', 'дорожки FP32'], ['256 КиБ', 'регистров'], ['32', 'варпа максимум']], pg: 'Блок: целиком выполняется на одном SM и не переезжает. Его потоки делят разделяемую память. На одном SM одновременно живут несколько блоков.'},
     {h: 'Варп: 32 потока, одна инструкция', t: '<p>Варпы SM поделены между планировщиками четырёх подразделов, по 8 на каждый, если на SM 32 варпа. Каждый такт планировщик выбирает один <b>готовый</b> варп и выдаёт его инструкцию сразу для 32 потоков. Каждая дорожка выполняет её для своего потока, со своими числами. Это SIMT: одна инструкция, много потоков.</p><p>У Turing в подразделе 16 дорожек FP32, поэтому FP32-инструкция варпа занимает их два такта. В промежутке планировщик выдаёт что-то другое, например целочисленную инструкцию или загрузку. У более новых чипов дорожек 32.</p><p>Остальные варпы ждут: одни данных из памяти, другие своей очереди. Переключение ничего не стоит, потому что регистры всех варпов всегда на месте. Симулятор в начале страницы показывает эту картину во времени.</p>',
      k: [['32', 'потока в варпе'], ['1', 'инструкция за такт на планировщик'], ['8', 'варпов на планировщик максимум']], pg: 'Варп: 32 соседних потока блока, 0–31, 32–63 и так далее. В коде его не видно, но от него зависит скорость.'},
     {h: 'Поток: свои регистры и свой индекс', t: '<p><b>Поток</b> — один исполнитель функции-ядра. У него свои регистры, в которых лежат его переменные, и свой индекс: <code>threadIdx</code> и <code>blockIdx</code>. По индексу поток решает, какие данные обрабатывать.</p><p>Отдельно поток не выполняется. Планировщик выдаёт его инструкции вместе со всем варпом. Обратиться к его регистрам другие потоки не могут, а обмен значениями между дорожками варпа дают шаффлы из главы 2. С потоками своего блока он общается через разделяемую память, со всеми остальными через память видеокарты.</p>',
      k: [['255', 'регистров максимум'], ['4 байта', 'каждый'], ['1024', 'потока в блоке максимум']], pg: 'Поток: одна копия функции-ядра со своими индексами.'}],
   map: [[['Сетка', 'все блоки одного запуска ядра'], ['Видеокарта', 'блоки раздаются по всем SM']], [['Блок', 'до 1024 потоков с разделяемой памятью'], ['SM', 'блок целиком выполняется на одном SM']], [['Варп', '32 соседних потока блока'], ['Подраздел SM', 'свой планировщик, одна инструкция за такт']], [['Поток', 'одна копия функции-ядра'], ['Дорожка и регистры', 'своя дорожка, свои регистры']]],
-  mem: [['Регистры', 'до 1 КБ на поток, 255 × 4 байта', '≈ 1 такт'], ['Разделяемая память и L1', '96 КБ на SM', '≈ 20–30 тактов'], ['Кэш L2', '5,5 МиБ на всю видеокарту', '≈ 190 тактов'], ['Память видеокарты', '11 ГБ, видна всем потокам', '≈ 300+ тактов']],
+  mem: [['Регистры', 'до 1 КиБ на поток, 255 × 4 байта', '≈ 1 такт'], ['Разделяемая память и L1', '96 КиБ на SM', '≈ 20–30 тактов'], ['Кэш L2', '5,5 МиБ на всю видеокарту', '≈ 190 тактов'], ['Память видеокарты', '11 ГБ, видна всем потокам', '≈ 300+ тактов']],
   pre: ['RTX 2080 Ti', 'RTX 4090', 'H100 SXM'],
-  lk: ['КБ в пути по всей видеокарте', 'КБ на один SM', 'загрузок варпа в пути на SM', 'загрузок на каждый варп'],
+  lk: ['кБ в пути по всей видеокарте (1 кБ = 1000 байт)', 'кБ на один SM', 'загрузок варпа в пути на SM', 'загрузок на каждый варп, не меньше 1'], unMore: ' (больше, чем помещается на SM, 32)',
   lpk: (n, N, w) => `Один SM: ${n} ${pl(N, 'загрузка', 'загрузки', 'загрузок')} по 128 байт в пути одновременно; светлые клетки — сверх ${w} ${pl(w, 'варпа', 'варпов', 'варпов')}, которые помещаются на SM`,
   lt1: (w, n, k) => `Варпов на SM помещается ${w}, а загрузок в пути нужно ${n}, поэтому каждый варп должен держать в пути в среднем ${nf(k, 1)} независимой загрузки` + (k < 2 ? ': некоторым варпам нужно по две.' : '. Одних потоков для этого мало.'),
   lt0: 'Здесь хватает по одной загрузке на варп, если SM заполнен варпами.',
@@ -42,7 +42,7 @@ const S_ = RU ? {
   gIn: (tid, w, l) => `индекс в блоке = ${tid}: варп ${w}, дорожка ${l}`,
   wk: [n => pl(n, 'волна', 'волны', 'волн'), 'мест занято за всё время', n => pl(n, 'блок можно добавить бесплатно', 'блока можно добавить бесплатно', 'блоков можно добавить бесплатно')],
   us: 'мкс', ms: 'мс', gbs: 'ГБ/с', blk: 'блок',
-  pA: ['n = 1024', 'n = 65 536', 'n = 67 108 864'],
+  pA: ['n = 1024', 'n = 65 536', 'n = 67 108 864'],
   sizeL: 'Пропускная способность saxpy в зависимости от n', blockL: 'Та же сетка на 67 млн элементов, разный размер блока',
   peak: 'паспортный пик, около 616 ГБ/с', xN: 'элементов n', yG: 'ГБ/с',
   rk: ['мкс — время самых маленьких запусков', 'ГБ/с — лучшая точка', 'от паспортного пика'],
@@ -57,7 +57,7 @@ const S_ = RU ? {
   xT: 'потоков в сетке', xS: 'чисел в массиве',
   bk: ['ГБ/с, лучшая точка', 'потоков дают 80% скорости', 'мкс на самый маленький запуск'],
   bt0: (n, N, g, lat) => `Первая точка: ${n} ${N >= 1024 ? 'потоков' : pl(N, 'поток', 'потока', 'потоков')}, у каждого в пути две загрузки по 4 байта. По закону Литтла задержка ≈ ${n} · 8 байт / ${g} ГБ/с ≈ ${lat} нс. Это грубая оценка задержки памяти вашей видеокарты.`,
-  bt1: (n, kb, us) => `Массив из ${n} чисел — это ${kb} КБ трафика, а ядро всё равно идёт ${us} мкс, и почти всё это время уходит на запуск. Поэтому компиляторы сливают мелкие операции в одно ядро.`,
+  bt1: (n, kb, us) => `Массив из ${n} чисел — это ${kb} КиБ трафика, а ядро всё равно идёт ${us} мкс, и почти всё это время уходит на запуск. Поэтому компиляторы сливают мелкие операции в одно ядро.`,
   btM: 'Пунктир показывает модель видеокарты на 500 ГБ/с с задержкой 600 нс и 8 мкс на запуск, чтобы была видна форма кривой. Запустите замер, чтобы увидеть свою.',
 } : {
   cyc: n => `cycle ${n}`,
@@ -65,9 +65,9 @@ const S_ = RU ? {
   host: 'Host CPU and system memory', bus: 'PCIe 3.0 ×16, about 16 GB/s',
   dram: 'device memory · 11 GB GDDR6 · 352-bit bus', dram2: 'device memory (the same 11 GB, other side of the die)', l2: 'L2 cache, 5.5 MiB, shared by all SMs',
   smHint: 'Each copper square is one SM, all 68 of them. Tap or click one.',
-  part: i => `Sub-partition ${i}: warp scheduler`, regs: 'registers · 64 KB',
+  part: i => `Sub-partition ${i}: warp scheduler`, regs: 'registers · 64 KiB',
   units: ['16 FP32 lanes', '16 INT32 lanes', '2 tensor cores', 'load and store', 'exp, sin, 1/x'],
-  l1: 'L1 cache and shared memory · 96 KB per SM', partHint: 'One SM from the inside. Tap or click any of the four sub-partitions.',
+  l1: 'L1 cache and shared memory · 96 KiB per SM', partHint: 'One SM from the inside. Tap or click any of the four sub-partitions.',
   warp: i => `warp ${i}`, st: ['issuing', 'ready', 'waits for memory'],
   ffma: w => `r4 = r1 · r2 + r4, one instruction for all 32 threads of warp ${w}`,
   schedHint: p => `Scheduler ${p}: first the list of its 8 warps, then, beside or below it, the 32 threads of the issuing warp, with the new value of r4 on top and the thread's index on the SM under it. Tap or click a thread.`,
@@ -80,15 +80,15 @@ const S_ = RU ? {
     {h: 'The GPU: 68 SMs around a shared cache', t: '<p>A GPU is a separate computer on a card, with its own memory. The host CPU prepares data, copies it over PCIe and tells the GPU which kernel to run on which grid. From there the GPU works on its own.</p><p>Most of the die is <b>streaming multiprocessors</b>, SMs: nearly independent small processors. AMD calls them compute units (CUs), Apple calls them GPU cores. All SMs share one L2 cache and one device memory.</p>',
      k: [['68', 'SMs on an RTX 2080 Ti'], ['5.5 MiB', 'L2 cache'], ['11 GB', 'GDDR6, 616 GB/s']], pg: 'Grid: all blocks of one launch. The GPU hands them out to its SMs.'},
     {h: 'The SM: four sub-partitions and shared memory', t: '<p>A Turing SM has four identical sub-partitions (NVIDIA\'s "processing blocks"). Each has a <b>warp scheduler</b>, a quarter of the registers, 16 FP32 lanes that each do one fused multiply-add per cycle, 16 INT32 lanes and two tensor cores for matrix multiply. Load/store and special-function units sit beside them.</p><p>NVIDIA calls an FP32 lane a "CUDA core": 4 × 16 = 64 per SM, 64 × 68 = 4352 on the card. The name is misleading, because a CUDA core is one lane of a vector unit and not a processor.</p><p>The L1 cache and <b>shared memory</b>, which the program fills itself, serve the whole SM.</p>',
-     k: [['4', 'schedulers'], ['64', 'FP32 lanes'], ['256 KB', 'registers'], ['32', 'warps at most']], pg: 'Block: runs entirely on one SM and stays there. Its threads share shared memory. Several blocks live on one SM at once.'},
+     k: [['4', 'schedulers'], ['64', 'FP32 lanes'], ['256 KiB', 'registers'], ['32', 'warps at most']], pg: 'Block: runs entirely on one SM and stays there. Its threads share shared memory. Several blocks live on one SM at once.'},
     {h: 'The warp: 32 threads, one instruction', t: '<p>The warps of an SM are divided among the schedulers of its four sub-partitions, 8 to each when the SM holds 32 warps. Every cycle a scheduler picks one <b>ready</b> warp and issues its instruction for all 32 threads. Each lane runs it for its own thread, on its own numbers. This is SIMT: single instruction, multiple threads.</p><p>On Turing a sub-partition has 16 FP32 lanes, so a warp\'s FP32 instruction occupies them for two cycles. In between, the scheduler issues something else, such as an integer instruction or a load. Newer chips have 32.</p><p>The other warps wait, some for memory, some for their turn. Switching costs nothing, because every warp\'s registers stay in place. The simulator at the top of the page shows this picture over time.</p>',
      k: [['32', 'threads per warp'], ['1', 'instruction per cycle per scheduler'], ['8', 'warps per scheduler at most']], pg: 'Warp: 32 consecutive threads of a block, 0–31, 32–63 and so on. The code does not name it, but speed depends on it.'},
     {h: 'The thread: its own registers and its own index', t: '<p>A <b>thread</b> is one executor of the kernel function. It has its own registers, which hold its variables, and its own index: <code>threadIdx</code> and <code>blockIdx</code>. From the index it decides which data to work on.</p><p>A thread never runs alone. The scheduler issues its instructions together with the rest of its warp. No other thread can address its registers, and chapter 2\'s shuffles exchange values between lanes of a warp. It talks to its block through shared memory and to all other threads through device memory.</p>',
      k: [['255', 'registers at most'], ['4 bytes', 'each'], ['1024', 'threads per block at most']], pg: 'Thread: one copy of the kernel function with its own indices.'}],
   map: [[['Grid', 'all blocks of one kernel launch'], ['GPU', 'blocks are handed out to all SMs']], [['Block', 'up to 1024 threads with shared memory'], ['SM', 'a block runs entirely on one SM']], [['Warp', '32 consecutive threads of a block'], ['SM sub-partition', 'its own scheduler, one instruction per cycle']], [['Thread', 'one copy of the kernel function'], ['Lane and registers', 'its own lane, its own registers']]],
-  mem: [['Registers', 'up to 1 KB per thread, 255 × 4 bytes', '≈ 1 cycle'], ['Shared memory and L1', '96 KB per SM', '≈ 20–30 cycles'], ['L2 cache', '5.5 MiB for the whole GPU', '≈ 190 cycles'], ['Device memory', '11 GB, seen by every thread', '≈ 300+ cycles']],
+  mem: [['Registers', 'up to 1 KiB per thread, 255 × 4 bytes', '≈ 1 cycle'], ['Shared memory and L1', '96 KiB per SM', '≈ 20–30 cycles'], ['L2 cache', '5.5 MiB for the whole GPU', '≈ 190 cycles'], ['Device memory', '11 GB, seen by every thread', '≈ 300+ cycles']],
   pre: ['RTX 2080 Ti', 'RTX 4090', 'H100 SXM'],
-  lk: ['KB in flight across the GPU', 'KB per SM', 'warp loads in flight per SM', 'loads per warp'],
+  lk: ['kB in flight across the GPU (1 kB = 1000 bytes)', 'kB per SM', 'warp loads in flight per SM', 'loads per warp, at least 1'], unMore: ' (more than an SM holds, 32)',
   lpk: (n, N, w) => `One SM: ${n} ${pl(N, 'load', 'loads')} of 128 bytes in flight at once; light squares are beyond the ${w} ${pl(w, 'warp', 'warps')} an SM holds`,
   lt1: (w, n, k) => `An SM holds ${w} warps but needs ${n} loads in flight, so each warp must keep ${nf(k, 1)} independent loads going on average` + (k < 2 ? ': some warps need two.' : ', which threads alone do not supply.'),
   lt0: 'One load per warp is enough here, if the SM is full of warps.',
@@ -113,7 +113,7 @@ const S_ = RU ? {
   xT: 'threads in the grid', xS: 'numbers in the array',
   bk: ['GB/s, the best point', 'threads give 80% of the speed', 'µs for the smallest launch'],
   bt0: (n, N, g, lat) => `First point: ${n} threads, each with two 4-byte loads in flight. By Little's law the latency is about ${n} · 8 bytes / ${g} GB/s ≈ ${lat} ns, a rough estimate of your GPU's memory latency.`,
-  bt1: (n, kb, us) => `An array of ${n} numbers is ${kb} KB of traffic, yet the kernel still takes ${us} µs, and almost all of that time is the cost of the launch. Compilers fuse small operations into one kernel for this reason.`,
+  bt1: (n, kb, us) => `An array of ${n} numbers is ${kb} KiB of traffic, yet the kernel still takes ${us} µs, and almost all of that time is the cost of the launch. Compilers fuse small operations into one kernel for this reason.`,
   btM: 'The dashed line is a model GPU with 500 GB/s, 600 ns latency and 8 µs per launch, to show the shape of the curve. Run the measurement to see your own.',
 };
 
@@ -128,6 +128,8 @@ try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', onTh
 
 /* ---------- a line chart in SVG, drawn at the element's width ---------- */
 const nice = r => { const p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(v => v >= r - 1e-12); };
+/* decimals a tick label needs so that neighbouring ticks never print alike (a step of 0.5 or 2.5 needs one) */
+const tickD = s => Number.isInteger(Math.round(s * 1e6) / 1e6) ? 0 : Number.isInteger(Math.round(s * 1e7) / 1e6) ? 1 : 2;
 function lineChart(svg, o) {
   const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
   const ml = 48, mr = 12, mt = 32, mb = 46, pw = W - ml - mr, ph = H - mt - mb;
@@ -136,7 +138,7 @@ function lineChart(svg, o) {
   const top = Math.max(...pts.map(p => p.y), o.hline ? o.hline.y : 0, 1e-9) * 1.06, step = nice(top / 5), ymax = Math.ceil(top / step) * step;
   const X = v => ml + (fx(v) - x0) / (x1 - x0 || 1) * pw, Y = v => mt + ph - v / ymax * ph;
   let g = `<text class="ax" x="4" y="14">${esc(o.ylab)}</text>`;
-  for (let v = 0; v <= ymax + step / 2; v += step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v)}</text>`;
+  for (let v = 0; v <= ymax + step / 2; v += step) g += `<line x1="${ml}" x2="${W - mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ln)"/><text class="ax" x="${ml - 6}" y="${Y(v) + 4}" text-anchor="end">${nf(v, tickD(step))}</text>`;
   // skip ticks until the widest label fits between two shown ticks (Russian labels are longer)
   const lw = Math.max(...o.xticks.map(v => String(o.xfmt(v)).length)) * 7.9 + 10, gap = pw / Math.max(1, o.xticks.length - 1);
   const every = Math.max(W < 420 ? 3 : W < 640 ? 2 : 1, Math.ceil(lw / gap));
@@ -169,9 +171,11 @@ function fitCanvas(cv) { const r = cv.getBoundingClientRect(), d = window.device
 function drawHero() {
   const {W, L, C} = H, Tshow = Math.max(500, Math.round(2.6 * (L + C + 1))), T = Math.max(Tshow, 8 * (L + C + 1));
   const r = simulate(W, L, C, T);
-  let busy = 0; const t0 = Math.floor(T / 3); for (let t = t0; t < T; t++) busy += r.iss[t];
-  const util = busy / (T - t0), theo = Math.min(1, W * (C + 1) / (C + 1 + L));
-  $('uB').textContent = nf(util * 100) + '%'; $('uF').textContent = nf(theo * 100) + '%'; $('uN').textContent = nf(Math.ceil((C + 1 + L) / (C + 1)));
+  /* count over a whole number of rounds of L + C + 1 cycles, after a warm-up, so the share is not skewed by a partial round */
+  const P = L + C + 1, t0 = Math.floor(T / 3), n = Math.max(1, Math.floor((T - t0) / P));
+  let busy = 0; for (let t = t0; t < t0 + n * P; t++) busy += r.iss[t];
+  const util = busy / (n * P), theo = Math.min(1, W * (C + 1) / (C + 1 + L));
+  $('uB').textContent = nf(util * 100) + '%'; $('uF').textContent = nf(theo * 100) + '%'; const need = Math.ceil((C + 1 + L) / (C + 1)); $('uN').textContent = nf(need) + (need > 32 ? S_.unMore : '');
   $('tl0').textContent = S_.cyc(0); $('tlT').textContent = S_.cyc(nf(Tshow));
   const c = {1: mixc('--cu', '--cu', 1), 2: mixc('--ink', '--ink', 1), 3: mixc('--te', '--s2', .35), 0: mixc('--off', '--off', 1)};
   const A = fitCanvas($('cvW')), x = A.x, sx = A.w / Tshow, rh = A.h / W, gap = rh > 5 ? Math.max(1, rh * .15) : 0;
@@ -264,7 +268,7 @@ const PRE = [{bw: 616, sm: 68, wp: 32, lat: 500}, {bw: 1008, sm: 128, wp: 48, la
 const LI = {...PRE[0]};
 function drawLittle() {
   const bytes = LI.bw * LI.lat, perSM = bytes / LI.sm, loads = perSM / 128, ilp = loads / LI.wp;
-  $('lK').innerHTML = [[nf(bytes / 1024), S_.lk[0]], [nf(perSM / 1024, 1), S_.lk[1]], [nf(loads), S_.lk[2]], [nf(Math.max(1, ilp), 1), S_.lk[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
+  $('lK').innerHTML = [[nf(bytes / 1000), S_.lk[0]], [nf(perSM / 1000, 1), S_.lk[1]], [nf(loads), S_.lk[2]], [nf(Math.max(1, ilp), 1), S_.lk[3]]].map(a => `<div><b>${a[0]}</b>${a[1]}</div>`).join('');
   const n = Math.min(Math.round(loads), 400);
   $('lPkL').textContent = S_.lpk(nf(Math.round(loads)), Math.round(loads), LI.wp);
   $('lPk').innerHTML = Array.from({length: n}, (_, i) => `<i class="${i >= LI.wp ? 'w' : ''}"></i>`).join('');
@@ -433,7 +437,7 @@ function drawBench() {
   if (B.exp === 0) {
     const knee = pts.find(p => p.y >= .8 * best), f = pts[0], lat = f.x * 8 / (f.y * 1e9) * 1e9;
     kv.push([S_.fx(knee.x), S_.bk[1]]);
-    txt = S_.bt0(S_.fx(f.x), f.x, nf(f.y, 1), nf(lat));
+    txt = S_.bt0(S_.fx(f.x), f.x, nf(f.y, 2), nf(lat));
   } else {
     const f = pts[0], us = 12 * f.x / (f.y * 1e9) * 1e6;
     kv.push([nf(us, 1), S_.bk[2]]);
@@ -454,7 +458,7 @@ async function initBench() {
 }
 async function runBench() {
   if (!B.g || B.busy) return;
-  B.busy = true; $('bRun').disabled = true;
+  B.busy = true; $('bRun').setAttribute('aria-disabled', 'true');
   const {dev, pipe} = B.g, N = SZ[B.sz] * 1048576, exp = B.exp;
   const mk = seed => {
     const b = dev.createBuffer({size: N * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: !!seed});
@@ -483,7 +487,7 @@ async function runBench() {
     $('bSt').innerHTML = S_.done(esc(B.g.short));
   } catch (e) { $('bSt').innerHTML = S_.broke + esc(e.message || e); }
   [ba, bb, bc, ub].forEach(b => b.destroy());
-  B.busy = false; $('bRun').disabled = !B.g;
+  B.busy = false; $('bRun').removeAttribute('aria-disabled'); $('bRun').disabled = !B.g;
 }
 $('bRun').textContent = S_.run;
 $('bRun').addEventListener('click', runBench);

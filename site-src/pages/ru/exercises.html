@@ -54,15 +54,15 @@
     <li><a href="#ex-warp" data-ex-mark="warp">2. Расхождение<span class="st"></span></a></li>
     <li><a href="#ex-memory" data-ex-mark="sectors">3. Секторы<span class="st"></span></a></li>
     <li><a href="#ex-shared" data-ex-mark="bank degree">4. Банки<span class="st"></span></a></li>
-    <li><a href="#ex-reduction" data-ex-mark="fix order-red">5. Редукция<span class="st"></span></a></li>
-    <li><a href="#ex-matmul" data-ex-mark="tiles">6. Тайлы в разделяемой памяти<span class="st"></span></a></li>
-    <li><a href="#ex-tensor" data-ex-mark="err order-ten">7. Тензорные ядра<span class="st"></span></a></li>
+    <li><a href="#ex-reduction" data-ex-mark="fix order-red occ">5. Редукция<span class="st"></span></a></li>
+    <li><a href="#ex-matmul" data-ex-mark="tiles tile-sync">6. Тайлы в разделяемой памяти<span class="st"></span></a></li>
+    <li><a href="#ex-tensor" data-ex-mark="fp16-gap order-ten">7. Тензорные ядра<span class="st"></span></a></li>
     <li><a href="#ex-fusion" data-ex-mark="chain">8. Слияние<span class="st"></span></a></li>
     <li><a href="#ex-profiling" data-ex-mark="roofline">9. Roofline<span class="st"></span></a></li>
     <li><a href="#ex-async" data-ex-mark="pipe">10. Конвейер<span class="st"></span></a></li>
     <li><a href="#ex-attention" data-ex-mark="softmax softmax-why">11. Онлайн-softmax<span class="st"></span></a></li>
     <li><a href="#ex-backend" data-ex-mark="ptx ffma">12. PTX и SASS<span class="st"></span></a></li>
-    <li><a href="#ex-races" data-ex-mark="race-line race-mem race-fix counter">13. Отчёт о гонке<span class="st"></span></a></li>
+    <li><a href="#ex-races" data-ex-mark="race-line race-mem half-barrier hist-fix">13. Отчёт о гонке<span class="st"></span></a></li>
   </ul>
   <div class="row" style="margin-top:14px"><button class="btn" id="xForget"></button><div class="fb" id="xMsg" hidden role="status" style="margin:0"></div></div>
   <noscript><p class="noscript">Для проверки ответов нужен JavaScript. Ключ к ответам — на странице для преподавателей.</p></noscript>
@@ -118,7 +118,7 @@
   <h2 id="ex-memory">3. Сколько секторов затрагивает варп?</h2>
   <p>Глобальная память читается 32-байтными секторами. Когда 32 потока варпа загружают по одному элементу, система памяти собирает различные секторы, в которые попадают их адреса, и передаёт каждый сектор один раз. Чем меньше секторов, тем лучше коалесцирован доступ.</p>
   <details class="reveal"><summary>Как решать</summary>
-  <p>Байтовый адрес дорожки <i>i</i> равен <code>sizeof(T) × index(i)</code>. Его сектор — адрес, делённый на 32 с округлением вниз. Посчитайте различные секторы по 32 дорожкам. Варп, читающий 32 соседних <code>float</code>, затрагивает 4 сектора (128 байт). При шаге 8 и больше каждой дорожке нужен свой сектор. Упражнение считает 32-байтные секторы, единицу L1 и L2, а глава 3 показывает, что DRAM видеокарты, на которой шли замеры, ведёт себя так, будто передаёт по 64 байта за раз. См. <a href="memory.html">главу 3</a>.</p></details>
+  <p>Байтовый адрес дорожки <i>i</i> равен <code>sizeof(T) × index(i)</code>. Его сектор — адрес, делённый на 32 с округлением вниз. Посчитайте различные секторы по 32 дорожкам. Варп, читающий 32 соседних <code>float</code>, затрагивает 4 сектора (128 байт). При шаге 8 и больше каждой дорожке нужен свой сектор. Упражнение считает 32-байтные секторы, единицу L1 и L2, а глава 3 показывает, что на видеокарте, где шли замеры, каждый промах, похоже, забирает 64 байта. См. <a href="memory.html">главу 3</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="q" id="e2Q"></div>
@@ -186,7 +186,22 @@ __syncwarp();</code></button>
 <div class="panel">
   <h3 style="margin-top:0">Упорядочите четыре ядра редукции по записанному времени</h3>
   <p class="m" style="font-size:15px">Шаги 1–4 главы 5 суммируют одни и те же 2²⁵ чисел float: чередующаяся адресация с расходящейся веткой, чередующаяся с индексом через шаг, последовательная адресация и первое сложение во время загрузки.</p>
-  <div class="ord" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+  <div class="ord" data-pred-gate="p-step" data-pred-href="reduction.html" data-pred-ch="5" data-ex="order-red" data-prog="05-reduction_reduce" data-table="steps" data-key="kernel" data-items="interleaved_divergent,interleaved_bank_conflicts,sequential_addressing,add_during_load" data-labels="interleaved_divergent|interleaved_bank_conflicts|sequential_addressing|add_during_load"></div>
+</div>
+</div>
+<div class="g2" style="margin-top:26px">
+<div>
+  <h3 style="margin-top:0">Занятость ядра</h3>
+  <p>Занятость — это число варпов, находящихся на SM, в доле от наибольшего, которое он вмещает. Блок остаётся на SM до конца работы, поэтому блоки помещаются, пока каждый предел позволяет ещё один: варпы, регистры, разделяемая память и число блоков.</p>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>Блок из 256 потоков — это 8 варпов. Посчитайте, сколько блоков допускает каждый предел: 32 варпа ÷ 8, 65 536 регистров ÷ (256 × R) с округлением вниз и 16 блоков. Помещается наименьшее из чисел. Занятость = блоков × 8 ÷ 32. См. <a href="reduction.html#occupancy">главу 5, занятость</a>.</p></details>
+</div>
+<div class="panel ex">
+  <div class="q" id="o5Q"></div>
+  <label for="o5A">Блоков на одном SM</label><input type="text" inputmode="numeric" id="o5A" autocomplete="off">
+  <label for="o5B">Занятость, %</label><input type="text" inputmode="decimal" id="o5B" autocomplete="off">
+  <div class="row"><button class="btn pri" id="o5C">Проверить</button><button class="btn" id="o5N">Другое задание</button></div>
+  <div class="fb" id="o5F" hidden role="status"></div>
 </div>
 </div>
 </div>
@@ -200,6 +215,27 @@ __syncwarp();</code></button>
   <p>Без тайлов каждый поток произведения матриц читает строку A и столбец B из глобальной памяти, и на каждое умножение-сложение (FMA) приходится 2 загрузки. С тайлами T × T блок на каждом шаге по k один раз копирует тайл A и тайл B в разделяемую память, и затем каждый поток использует каждое скопированное число T раз.</p>
   <details class="reveal"><summary>Как решать</summary>
   <p>Загрузок на FMA = 2 ÷ T; можно ввести дробь, например 1/16. Для трафика DRAM считайте, что кэши не помогают. Тогда каждое число A и B читается n ÷ T раз, и трафик равен 2 · n² · (n ÷ T) · 4 байта. Введите его в ГБ (10⁹ байт). См. <a href="matmul.html#tiles">главу 6, тайлы в разделяемой памяти</a>.</p></details>
+  <div class="co check mc" data-right="c" data-ex="tile-sync" style="margin-top:20px">
+    <h3 class="h"><span>Цикл тайлового ядра потерял барьеры. Где ядро должно вызывать <code>__syncthreads()</code>?</span></h3>
+<pre data-lang="cuda" data-label="цикл тайлового ядра из главы 6 без барьеров">for (int t = 0; t &lt; n; t += TS) {
+  a[threadIdx.y][threadIdx.x] = A[r * n + t + threadIdx.x];
+  b[threadIdx.y][threadIdx.x] = B[(t + threadIdx.y) * n + c];
+  /* (1) */
+  for (int k = 0; k &lt; TS; k++) acc += a[threadIdx.y][k] * b[k][threadIdx.x];
+  /* (2) */
+}</pre>
+    <div class="opts">
+      <button class="btn" data-o="a"><b>A</b>только в (1)</button>
+      <button class="btn" data-o="b"><b>B</b>только в (2)</button>
+      <button class="btn" data-o="c"><b>C</b>и в (1), и в (2)</button>
+      <button class="btn" data-o="d"><b>D</b>нигде: каждый поток читает только то, что загрузил сам</button>
+    </div>
+    <div class="fb" hidden role="status"></div>
+    <div class="why" data-o="a" hidden>Без (2) быстрый варп начинает следующий <code>t</code> и перезаписывает <code>a</code> и <code>b</code>, пока медленный варп ещё читает старый тайл.</div>
+    <div class="why" data-o="b" hidden>Без (1) поток читает <code>a[threadIdx.y][k]</code> раньше, чем его записал поток, который его загружает.</div>
+    <div class="why" data-o="c" hidden>Нужны оба порядка: запись до чтения и чтение до следующей записи.</div>
+    <div class="why" data-o="d" hidden>Поток читает целую строку <code>a</code> и целый столбец <code>b</code>, которые загрузили другие потоки.</div>
+  </div>
 </div>
 <div class="panel ex">
   <div class="q" id="t6Q"></div>
@@ -217,21 +253,20 @@ __syncwarp();</code></button>
   <div class="chs">Глава 7</div>
   <h2 id="ex-tensor">7. Тензорные ядра: скорость и точность</h2>
   <p>Записанная программа считает одно и то же произведение 4096 × 4096 четырьмя способами: FP32 на CUDA-ядрах (cuBLAS), FP16 на входе на тензорных ядрах с накоплением в FP32 и в FP16 (cuBLAS) и самописное ядро на WMMA, в котором каждый варп считает один тайл C размером 16 × 16 и читает операнды прямо из глобальной памяти.</p>
-  <div class="co check mc" id="mcErr" data-right="" data-ex="err">
-    <h3 class="h"><span>Как соотносится ошибка накопления в FP16 с ошибкой накопления в FP32, если вход в обоих случаях FP16?</span></h3>
-    <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>примерно одинаковы</button>
-      <button class="btn" data-o="b"><b>B</b>примерно в 10 раз больше</button>
-      <button class="btn" data-o="c"><b>C</b>примерно в 100 раз больше</button>
-      <button class="btn" data-o="d"><b>D</b>примерно в 1000 раз больше</button>
-    </div>
-    <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><span class="tag rec">записано</span> Наибольшая относительная ошибка при накоплении в FP16 в <b id="errX"></b> раз больше, чем при накоплении в FP32. FP16 хранит 11 значащих битов, и когда текущая сумма 4096 произведений вырастает, каждое новое произведение округляется до шага большого числа. Накопление в FP32 хранит 24 бита. Оставшаяся ошибка (здесь <span id="err32"></span>) возникает из-за того, как складывает тензорное ядро, а не из-за входов, ведь эталон считается из тех же входов, уже округлённых до FP16. См. <a href="tensor.html">главу 7</a>.</div>
+  <div class="panel ex" style="margin-top:20px">
+    <h3 style="margin-top:0">Насколько груба сумма в FP16?</h3>
+    <div class="q" id="f7Q"></div>
+    <label for="f7A">Шаг между соседними числами FP16 рядом с S</label><input type="text" inputmode="decimal" id="f7A" autocomplete="off">
+    <label for="f7B">Произведение меньше этого значения теряется целиком</label><input type="text" inputmode="decimal" id="f7B" autocomplete="off">
+    <div class="row"><button class="btn pri" id="f7C">Проверить</button><button class="btn" id="f7N">Другое задание</button></div>
+    <div class="fb" id="f7F" hidden role="status"></div>
   </div>
+  <details class="reveal"><summary>Как решать</summary>
+  <p>FP16 хранит 11 значащих битов, поэтому числа от 2<sup>e</sup> до 2<sup>e+1</sup> отстоят друг от друга на 2<sup>e</sup> ÷ 2<sup>10</sup>. Найдите наибольшую степень двойки, не превышающую S. Сумма округляется до ближайшего числа FP16, поэтому произведение меньше половины шага её не меняет. Можно ввести дробь, например 1/16. См. <a href="tensor.html#accumulation">главу 7, накопление</a>.</p></details>
 </div>
 <div class="panel">
   <h3 style="margin-top:0">Упорядочите все четыре по записанному времени</h3>
-  <div class="ord" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
+  <div class="ord" data-pred-gate="p-acc p-wmma" data-pred-href="tensor.html" data-pred-ch="7" data-ex="order-ten" data-prog="07-tensor_tensor" data-table="gemm" data-key="kernel" data-items="sgemm_fp32,fp16_in_fp32_acc,fp16_in_fp16_acc,wmma_simple" data-labels="sgemm_fp32|fp16_in_fp32_acc|fp16_in_fp16_acc|wmma_simple"></div>
 </div>
 </div>
 </section>
@@ -263,7 +298,7 @@ __syncwarp();</code></button>
   <p>Roofline даёт наибольшую скорость, которой может достичь ядро. Это меньшее из пиковой производительности и произведения пропускной способности памяти на арифметическую интенсивность, где интенсивность — число операций с плавающей точкой на байт, переданный в DRAM и из неё. Для RTX 2080 Ti паспорт даёт около 13,4 ТФЛОП/с в FP32 и 616 ГБ/с, поэтому точка излома лежит около 22 ФЛОП на байт.</p>
   <p>Для каждого ядра страница даёт число операций и минимальное число байтов, выведенные из кода, и записанное время. Вычислите интенсивность, решите, какая крыша над точкой, и график поставит ядро на место.</p>
   <details class="reveal"><summary>Как решать</summary>
-  <p>Интенсивность = ФЛОП ÷ байты. Левее точки излома ниже крыша пропускной способности, и ядро упирается в память. Правее ниже крыша вычислений. Достигнутые ГФЛОП/с = ФЛОП ÷ время. Сравните их с крышей при этой интенсивности. На машине, где шла запись, счётчики производительности GPU были недоступны, поэтому байты выведены из кода, а не взяты из профилировщика. См. <a href="profiling.html">главу 9</a>.</p></details>
+  <p>Интенсивность = ФЛОП ÷ байты. Левее точки излома ниже крыша пропускной способности, и ядро ограничено памятью. Правее ниже крыша вычислений. Достигнутые ГФЛОП/с = ФЛОП ÷ время. Сравните их с крышей при этой интенсивности. На машине, где шла запись, счётчики производительности GPU были недоступны, поэтому байты выведены из кода, а не взяты из профилировщика. См. <a href="profiling.html">главу 9</a>.</p></details>
 </div>
 <div class="panel ex">
   <div class="lbl">Ядро</div>
@@ -312,12 +347,14 @@ m = m_new</pre>
   <div class="co check mc" data-right="b" data-ex="softmax-why" style="margin-top:20px">
     <h3 class="h"><span>Зачем умножать старую сумму на exp(m − m_new)?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>чтобы сумма не превышала 1</button>
+      <button class="btn" data-o="a"><b>A</b>чтобы exp не переполнилась при большом x</button>
       <button class="btn" data-o="b"><b>B</b>её слагаемые взяты относительно старого максимума, и их нужно перенести к новому</button>
       <button class="btn" data-o="c"><b>C</b>чтобы округлить сумму до FP16</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new). Одно умножение пересчитывает сразу все слагаемые, и это позволяет обрабатывать строку по тайлам.</div>
+    <div class="why" data-o="a" hidden>Переполнение exp предотвращает вычитание максимума в exp(x − m_new). Множитель exp(m − m_new) не больше 1, и задача у него другая.</div>
+    <div class="why" data-o="b" hidden>exp(xⱼ − m) · exp(m − m_new) = exp(xⱼ − m_new). Одно умножение пересчитывает сразу все слагаемые, и это позволяет обрабатывать строку по тайлам.</div>
+    <div class="why" data-o="c" hidden>Ничто в этом обновлении не округляет до FP16. Сумма остаётся в той точности, в которой хранится.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -341,10 +378,13 @@ m = m_new</pre>
       <button class="btn" data-o="a"><b>A</b><code>FFMA</code></button>
       <button class="btn" data-o="b"><b>B</b><code>IMAD</code></button>
       <button class="btn" data-o="c"><b>C</b><code>FMNMX</code></button>
-      <button class="btn" data-o="d"><b>D</b><code>LDG.E.SYS</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>FMUL</code>, а за ней <code>FADD</code></button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code> — слитое умножение-сложение в FP32. Третий операнд, <code>c[0x0][0x164]</code>, читает <code>a</code> прямо из константного банка, где лежат параметры ядра, поэтому в регистр <code>a</code> вовсе не загружается. <code>IMAD</code> — целочисленное умножение-сложение, вычисляющее индекс, а <code>FMNMX</code> — <code>max</code> из relu.</div>
+    <div class="why" data-o="a" hidden><code>FFMA R7, R2, c[0x0][0x164], R7</code> — слитое умножение-сложение в FP32. Его третий операнд, <code>c[0x0][0x164]</code>, читает <code>a</code> прямо из константного банка, где лежат параметры ядра, поэтому <code>a</code> вообще не загружается в регистр.</div>
+    <div class="why" data-o="b" hidden><code>IMAD</code> — целочисленное умножение-сложение. В этом ядре оно вычисляет индекс.</div>
+    <div class="why" data-o="c" hidden><code>FMNMX</code> — минимум или максимум чисел с плавающей точкой. В этом ядре это <code>max</code> из relu.</div>
+    <div class="why" data-o="d" hidden><code>fma.rn</code> округляет один раз, после умножения и сложения. Умножение, а за ним сложение округляют дважды и могут дать другой результат, поэтому компилятор оставляет одну <code>FFMA</code>.</div>
   </div>
 </div>
 <div class="panel ex">
@@ -376,7 +416,10 @@ m = m_new</pre>
       <button class="btn" data-o="c"><b>C</b>строка 11, барьер</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>В отчёте запись — в <code>races.cu:10</code>, чтение — в <code>races.cu:12</code>. <code>+0xa0</code> и <code>+0xc0</code> — смещения этих двух инструкций в SASS ядра.</div>
+    <div class="why" data-o="a" hidden>В отчёте запись — в <code>races.cu:10</code>, чтение — в <code>races.cu:12</code>.</div>
+    <div class="why" data-o="b" hidden>Строка 12 — это чтение из пары. Она читает <code>s[255 − t]</code>, который другой поток пишет в строке 10.</div>
+    <div class="why" data-o="c" hidden>Барьер не читает и не пишет <code>s</code>. Отчёт получен в прогоне с <code>barrier = false</code>, который его пропускает.</div>
+    <div class="why" data-o="*" hidden>racecheck называет пару по строкам исходника, только если программа собрана с <code>-lineinfo</code>, как программы курса. Смещения <code>+0xa0</code> и <code>+0xc0</code> указывают в SASS.</div>
   </div>
   <div class="co check mc" data-right="c" data-ex="race-mem">
     <h3 class="h"><span>В какой памяти гонка?</span></h3>
@@ -386,28 +429,35 @@ m = m_new</pre>
       <button class="btn" data-o="c"><b>C</b>в разделяемой: <code>s</code> пишет один поток, а читает другой</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>Поток <code>t</code> читает <code>s[255 − t]</code>, который пишет поток <code>255 − t</code> из другого варпа. racecheck следит только за разделяемой памятью. В глобальной памяти каждый поток пишет свой элемент <code>d</code>, поэтому конфликта там нет.</div>
+    <div class="why" data-o="a" hidden>В глобальной памяти каждый поток пишет свой элемент <code>d</code>, поэтому конфликта там нет. racecheck следит только за разделяемой памятью.</div>
+    <div class="why" data-o="b" hidden>Регистры принадлежат одному потоку, и другой поток не может участвовать в гонке за них.</div>
+    <div class="why" data-o="c" hidden>Поток <code>t</code> читает <code>s[255 − t]</code>, который пишет поток <code>255 − t</code> из другого варпа. racecheck следит только за разделяемой памятью.</div>
   </div>
-  <div class="co check mc" data-right="c" data-ex="race-fix">
-    <h3 class="h"><span>Что устраняет гонку?</span></h3>
+  <div class="co check mc" data-right="b" data-ex="half-barrier">
+    <h3 class="h"><span>Строка 11 устраняет гонку, когда <code>barrier</code> истинно. Устранит ли её <code>if (t &lt; 128) __syncthreads();</code> на её месте?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>объявить <code>s</code> как <code>volatile</code></button>
-      <button class="btn" data-o="b"><b>B</b><code>__syncwarp()</code> между строками 10 и 12</button>
-      <button class="btn" data-o="c"><b>C</b><code>__syncthreads()</code> между строками 10 и 12, до которого доходит каждый поток</button>
-      <button class="btn" data-o="d"><b>D</b><code>atomicExch</code> в строке 12</button>
+      <button class="btn" data-o="a"><b>A</b>да: половина блока ждёт, а разворот лишь меняет половины местами</button>
+      <button class="btn" data-o="b"><b>B</b>нет: потоки с <code>t ≥ 128</code> не доходят до барьера, это неопределённое поведение, и они могут прочитать <code>s[255 − t]</code> раньше, чем его запишут потоки ниже 128</button>
+      <button class="btn" data-o="c"><b>C</b>да: <code>__syncthreads()</code> упорядочивает всю разделяемую память, кто бы его ни вызвал</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden>Чтение должно произойти после записи другим варпом блока, а это гарантирует только барьер на весь блок. <code>volatile</code> запрещает держать значение в регистре, но ничего не упорядочивает между варпами. <code>__syncwarp()</code> охватывает один варп. Атомарная операция делает отдельный доступ неделимым, но не ставит его после записи. Строка 11 делает то, что описано в C, когда ядро вызвано с <code>barrier = true</code>.</div>
+    <div class="why" data-o="a" hidden>Каждый поток любой половины читает элемент, который записал поток другой половины, поэтому порядок нужен обеим половинам.</div>
+    <div class="why" data-o="b" hidden>До барьера должен дойти каждый поток блока. Условный барьер оставляет потоки начиная со 128 неупорядоченными, и поведение программы не определено.</div>
+    <div class="why" data-o="c" hidden>Барьер упорядочивает только дошедшие до него потоки и требует, чтобы дошли все потоки блока.</div>
   </div>
-  <div class="co check mc" id="mcCnt" data-right="" data-ex="counter">
-    <h3 class="h"><span>Каждый из 1 048 576 потоков выполняет <code>*c += 1</code> над одним счётчиком. Чем закончились записанные прогоны?</span></h3>
+  <div class="co check mc" data-right="b" data-ex="hist-fix">
+    <h3 class="h"><span>Каждый поток сетки выполняет <code>hist[data[i]]++;</code> над глобальным массивом из 256 счётчиков, и счёт получается заниженным. Что делает его верным?</span></h3>
     <div class="opts">
-      <button class="btn" data-o="a"><b>A</b>ровно числом потоков</button>
-      <button class="btn" data-o="b"><b>B</b>от трети этого числа до него целиком</button>
-      <button class="btn" data-o="c"><b>C</b>меньше трети этого числа</button>
+      <button class="btn" data-o="a"><b>A</b><code>__syncthreads();</code> после инкремента</button>
+      <button class="btn" data-o="b"><b>B</b><code>atomicAdd(&amp;hist[data[i]], 1);</code></button>
+      <button class="btn" data-o="c"><b>C</b>объявить <code>hist</code> как <code>volatile</code></button>
+      <button class="btn" data-o="d"><b>D</b><code>__syncwarp();</code> перед инкрементом</button>
     </div>
     <div class="fb" hidden role="status"></div>
-    <div class="why" data-o="*" hidden><span class="tag rec">записано</span> Без атомарных операций счётчик остановился на значениях <span id="cntX"></span>: потоки одновременно читают одно и то же старое значение и записывают одно и то же новое. <code>atomicAdd</code> в каждом прогоне дошёл до полного числа.</div>
+    <div class="why" data-o="a" hidden>Барьер упорядочивает потоки одного блока. Два потока всё равно могут прочитать старое значение раньше, чем кто-то из них запишет, а блоки друг друга не ждут.</div>
+    <div class="why" data-o="b" hidden>Атомарная операция делает чтение, сложение и запись одним неделимым шагом. Для счёта порядок инкрементов не важен.</div>
+    <div class="why" data-o="c" hidden><code>volatile</code> заставляет каждое обращение идти в память, но не делает чтение, сложение и запись неделимыми.</div>
+    <div class="why" data-o="d" hidden>Он упорядочивает только потоки одного варпа, а инкремент остаётся отдельными чтением и записью, поэтому потоки и варпы, попавшие в одну корзину, всё равно сталкиваются.</div>
   </div>
 </div>
 </div>
@@ -418,6 +468,6 @@ m = m_new</pre>
 <div class="w">
   <h2 id="predictions">Ваши предсказания</h2>
   <p>Каждая глава просит предсказать результат, прежде чем показать замер. Ваши ответы хранятся в этом браузере. Ниже они собраны по главам и сверены с ответом, который даёт каждая глава. По ссылке можно вернуться к вопросу.</p>
-  <div id="pS" role="status"></div>
+  <div id="pS"></div>
 </div>
 </section>
