@@ -18,7 +18,9 @@ opts=(--rm --cpus=8 --hostname gpu --shm-size=2g -u "$(id -u):$(id -g)" -v "$PWD
 opts+=(${EXTRA_MOUNTS:-})
 if [ -n "${GPUS:-}" ]; then
   # Each GPU's own node, plus the control and unified-memory nodes every CUDA program opens.
-  for g in $GPUS; do opts+=(--device "/dev/nvidia$g"); done
+  ngpus=0
+  for g in $GPUS; do opts+=(--device "/dev/nvidia$g"); ngpus=$((ngpus + 1)); done
+  opts+=(-e "NGPUS=$ngpus")  # how many GPUs the container has, for run-extra.sh multi
   opts+=(--device /dev/nvidiactl --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools)
   # The driver's libraries, each under the .so.1 name programs open: CUDA itself, the PTX
   # JIT, NVML (nvidia-smi and NCCL use it), and the debugger back end (compute-sanitizer).

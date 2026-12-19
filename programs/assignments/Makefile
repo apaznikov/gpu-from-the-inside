@@ -1,21 +1,22 @@
-# Build the assignment harnesses: `make NAME` builds NAME/test from NAME/test.cu and the
-# starter NAME/NAME.cu (the file you edit); run it as ./NAME/test. It exits 0 on PASS.
-# `make solutions SOLUTIONS=DIR` builds NAME/test-solution from DIR/NAME/NAME.cu instead.
-ARCH ?= sm_75
+# Assignment harnesses (see README.md).
+#   make NAME                      build NAME/test from NAME/NAME.cu (the file you edit)
+#   make                           build all six
+#   make solutions SOLUTIONS=DIR   build DIR/NAME/test from DIR/NAME/NAME.cu, for every NAME
+#   make grade NAME=n SRC=file OUT=binary   build one harness from any file
+# ARCH defaults to the GPU of this machine; set it for another one, e.g. make ARCH=sm_86.
+# Every target is rebuilt every time, so a binary built from another file is never reused.
+ARCH ?= native
 NVCC ?= nvcc
-FLAGS = -O3 -std=c++17 -arch=$(ARCH) -lineinfo
+export ARCH NVCC
 NAMES = transpose reduce sgemm scan softmax overlap
-LIBS_sgemm = -lcublas
 all: $(NAMES)
-solutions: $(NAMES:%=%/test-solution)
-define build
-$(1): $(1)/test
-$(1)/test: $(1)/test.cu $(1)/$(1).cu common/harness.cuh ../common/bench.cuh
-	$$(NVCC) $$(FLAGS) -o $$@ $$< $$(LIBS_$(1))
-$(1)/test-solution: $(1)/test.cu $$(SOLUTIONS)/$(1)/$(1).cu common/harness.cuh ../common/bench.cuh
-	$$(NVCC) $$(FLAGS) -DSTUDENT='"$$(abspath $$(SOLUTIONS))/$(1)/$(1).cu"' -o $$@ $$< $$(LIBS_$(1))
-endef
-$(foreach n,$(NAMES),$(eval $(call build,$(n))))
+$(NAMES):
+	./build.sh $@ $@/$@.cu $@/test
+solutions:
+	@test -n "$(SOLUTIONS)" || { echo "set SOLUTIONS=DIR"; exit 1; }
+	@st=0; for n in $(NAMES); do ./build.sh $$n "$(SOLUTIONS)/$$n/$$n.cu" "$(SOLUTIONS)/$$n/test" || st=1; done; exit $$st
+grade:
+	./build.sh "$(NAME)" "$(SRC)" "$(OUT)"
 clean:
-	rm -f $(NAMES:%=%/test) $(NAMES:%=%/test-solution)
-.PHONY: all solutions clean $(NAMES)
+	rm -f $(NAMES:%=%/test) $(NAMES:%=%/test.student.o) $(NAMES:%=%/test.harness.o)
+.PHONY: all solutions grade clean $(NAMES)

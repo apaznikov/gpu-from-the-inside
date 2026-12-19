@@ -11,5 +11,5 @@
 05-reduction/occupancy
 06-matmul/libraries
 assignments/*/test
-assignments/*/test-solution
+assignments/*/*.o
 cutlass/

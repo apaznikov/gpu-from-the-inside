@@ -5,11 +5,12 @@
 // memory cut that traffic; tiles of C held in registers, several outputs per thread, cut
 // the shared-memory traffic in turn. The target needs both.
 //
-// Build and test:   make sgemm   (in programs/assignments)
-// The harness checks C against cuBLAS for several n and passes when your kernel reaches
-// TARGET (in test.cu) of cuBLAS's GFLOP/s at n = 2048.
-// You may change the launch configuration in sgemm(); keep its signature, and do not call
-// a library.
+// Build and test (see README.md):   make sgemm && ./sgemm/test
+// The harness checks C against cuBLAS for several n and on every timed call, and passes
+// when your kernel reaches TARGET (in test.cu) of cuBLAS's GFLOP/s at n = 2048.
+// Keep the signature of sgemm() (sgemm.h); the launch configuration is yours. Do not call a
+// library: the build rejects a file that uses cuBLAS, CUB or Thrust.
+#include "sgemm.h"
 
 __global__ void sgemm_kernel(const float* A, const float* B, float* C, int n) {
   // TODO: compute a tile of C per thread block.

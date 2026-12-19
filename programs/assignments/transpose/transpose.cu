@@ -7,10 +7,13 @@
 // transposed tile with coalesced stores. Mind the shared-memory banks when the block reads
 // the tile back by columns, and matrices whose sides are not multiples of the tile.
 //
-// Build and test:   make transpose   (in programs/assignments)
-// The harness checks the result on several shapes and passes when the transpose of an
-// 8192 x 8192 matrix reaches TARGET (in test.cu) of the device-to-device copy rate.
-// You may change the launch configuration in transpose(); keep its signature.
+// Build and test (see README.md):   make transpose && ./transpose/test
+// The harness checks the result on several shapes and on every timed call. It passes when
+// the transpose of an 8192 x 8192 matrix reaches TARGET_COPY (in test.cu) of the
+// device-to-device copy rate and TARGET_NAIVE times the speed of a naive transpose.
+// Keep the signature of transpose() (transpose.h); the launch configuration is yours.
+// Do not call a library: the build rejects a file that uses cuBLAS, CUB or Thrust.
+#include "transpose.h"
 
 __global__ void transpose_kernel(const float* in, float* out, int rows, int cols) {
   // TODO: load a tile of `in` into shared memory, synchronise, and store it transposed.

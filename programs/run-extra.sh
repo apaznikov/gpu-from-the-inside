@@ -1,16 +1,22 @@
 #!/bin/sh
 # Record the programs added after the 2026-12-12 run into runs/<date>/. Run inside the CUDA
 # container (container.sh), from the programs/ directory, after `make extra`:
-#   ./run-extra.sh single   with one GPU in the container: every single-GPU program, the
-#                           memory checker, and the assignment harnesses (the starter must
-#                           FAIL; a reference solution, when built as test-solution, must PASS);
-#   ./run-extra.sh multi    with all eight GPUs in the container: peer copies and all-reduce;
-#   ./run-extra.sh sums     after both: SHA256SUMS over every record file and PREREG.md.
+#   ./run-extra.sh single   with one GPU in the container: every single-GPU program and the
+#                           memory checker;
+#   ./run-extra.sh assign   with one GPU: each assignment harness built (assignments/build.sh)
+#                           and run on the starter, which must FAIL, and on every other file
+#                           found for it under $SOLUTIONS (default /sol): DIR/NAME/NAME.cu, a
+#                           reference that must PASS, and DIR/cheats/NAME/*.cu, cheats that must
+#                           FAIL; set ARCH for the build (default native);
+#   ./run-extra.sh multi    with two or more GPUs in the container (their number from NGPUS,
+#                           which container.sh sets, or from nvidia-smi): peer copies and
+#                           all-reduce on the pairs and groups that number allows;
+#   ./run-extra.sh sums     at the end: SHA256SUMS over every record file and PREREG.md.
 # A program's standard output goes to <dir>_<program>.tsv, its standard error and exit status
 # to the .err beside it. Output whose non-zero exit is expected (the memory checker, the
 # starters) goes to .txt files with the exit status as their last line.
 set -eu
-mode=${1:?single, multi or sums}
+mode=${1:?single, assign, multi or sums}
 out=../runs/${RUN_DATE:?set RUN_DATE}
 mkdir -p "$out"
 failed=0
@@ -38,32 +44,71 @@ single)
   smi nvidia-smi-single.txt
   record 05-reduction_occupancy ./05-reduction/occupancy
   record 06-matmul_libraries ./06-matmul/libraries
+  # The chapter-6 program once more, with its error check that keeps a NaN (fixed after 12-12).
+  record 06-matmul_matmul-recheck ./06-matmul/matmul
   record 10-async_unified ./10-async/unified
   record 13-races_oob ./13-races/oob
   text 13-races_memcheck compute-sanitizer --tool memcheck ./13-races/oob
   for p in scan histogram stencil spmv thrust; do record "14-patterns_$p" "./14-patterns/$p"; done
+  ;;
+assign)
+  sol=${SOLUTIONS:-/sol}
+  bin=$(mktemp -d)
+  smi nvidia-smi-assign.txt
+  # One .txt per variant: the build's output and exit status, then (if it built) the
+  # harness's output and exit status.
+  variant() {  # variant NAME LABEL SOURCE
+    f="$out/assignments_$1_$2.txt"
+    echo "== assignments_$1_$2"
+    rc=0
+    (cd assignments && ./build.sh "$1" "$3" "$bin/$1-$2") > "$f" 2>&1 || rc=$?
+    echo "build exit $rc" >> "$f"
+    [ "$rc" -eq 0 ] || return 0
+    rc=0
+    "$bin/$1-$2" >> "$f" 2>&1 || rc=$?
+    echo "exit $rc" >> "$f"
+  }
   for a in transpose reduce sgemm scan softmax overlap; do
-    text "assignments_${a}_starter" "./assignments/$a/test"
-    if [ -x "./assignments/$a/test-solution" ]; then text "assignments_${a}_reference" "./assignments/$a/test-solution"; fi
+    variant "$a" starter "$PWD/assignments/$a/$a.cu"
+    if [ -f "$sol/$a/$a.cu" ]; then variant "$a" reference "$sol/$a/$a.cu"; fi
+    for c in "$sol/cheats/$a"/*.cu; do
+      if [ -f "$c" ]; then variant "$a" "cheat-$(basename "$c" .cu)" "$c"; fi
+    done
   done
+  rm -rf "$bin"
   ;;
 multi)
+  n=${NGPUS:-$(nvidia-smi -L | grep -c '^GPU')}
+  [ "$n" -ge 2 ] || { echo "multi needs at least two GPUs, found $n" >&2; exit 1; }
   smi nvidia-smi-multi.txt
   nvidia-smi topo -m | sed 's/\x1b\[[0-9;]*m//g' > "$out/15-multigpu_topo.txt"
-  # Pairs under one PCIe switch (PIX) and across switches (NODE), as `nvidia-smi topo -m` shows.
-  record 15-multigpu_p2p ./15-multigpu/p2p 0-1:PIX 4-5:PIX 0-4:NODE 3-7:NODE
-  record 15-multigpu_allreduce_2pix ./15-multigpu/allreduce 0,1
-  record 15-multigpu_allreduce_2node ./15-multigpu/allreduce 0,4
-  record 15-multigpu_allreduce_4 ./15-multigpu/allreduce 0,1,2,3
-  record 15-multigpu_allreduce_8 ./15-multigpu/allreduce 0,1,2,3,4,5,6,7
-  # Which transport NCCL picked, from its own log, on a short run (up to 8 MiB).
-  NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH NCCL_DEBUG_FILE="$out/15-multigpu_nccl-info-8.txt" \
-    ./15-multigpu/allreduce 0,1,2,3,4,5,6,7 8388608 > /dev/null 2>&1 || failed=1
+  # The link between GPUs $1 and $2 as `nvidia-smi topo -m` names it (PIX, NODE, SYS, NV2, ...).
+  link() { awk -v row="GPU$1" -v col=$(($2 + 2)) '$0 ~ ("^" row "[ \t]") { print $col }' "$out/15-multigpu_topo.txt"; }
+  lower() { echo "$1" | tr 'A-Z' 'a-z'; }
+  half=$((n / 2))
+  # Pairs: GPUs 0 and 1, and GPU 0 with the first GPU of the second half (on the recording
+  # host the two are under one PCIe switch and across switches); with eight GPUs also 4-5 and 3-7.
+  pairs="0-1:$(link 0 1)"
+  [ "$n" -ge 4 ] && pairs="$pairs 0-$half:$(link 0 $half)"
+  [ "$n" -ge 8 ] && pairs="0-1:$(link 0 1) 4-5:$(link 4 5) 0-4:$(link 0 4) 3-7:$(link 3 7)"
+  # shellcheck disable=SC2086
+  record 15-multigpu_p2p ./15-multigpu/p2p $pairs
+  record "15-multigpu_allreduce_2$(lower "$(link 0 1)")" ./15-multigpu/allreduce 0,1
+  if [ "$n" -ge 4 ] && [ "$(link 0 $half)" != "$(link 0 1)" ]; then
+    record "15-multigpu_allreduce_2$(lower "$(link 0 $half)")" ./15-multigpu/allreduce "0,$half"
+  fi
+  all=$(seq -s, 0 $((n - 1)))
+  [ "$n" -ge 4 ] && record 15-multigpu_allreduce_4 ./15-multigpu/allreduce 0,1,2,3
+  [ "$n" -ge 8 ] && record 15-multigpu_allreduce_8 ./15-multigpu/allreduce 0,1,2,3,4,5,6,7
+  case $n in 2|4|8) ;; *) record "15-multigpu_allreduce_$n" ./15-multigpu/allreduce "$all" ;; esac
+  # Which transport NCCL picked, from its own log, on a short run (up to 8 MiB) on every GPU.
+  NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH NCCL_DEBUG_FILE="$out/15-multigpu_nccl-info-$n.txt" \
+    ./15-multigpu/allreduce "$all" 8388608 > /dev/null 2>&1 || failed=1
   ;;
 sums)
   cd "$out"
   sha256sum PREREG.md *.tsv *.err *.txt > SHA256SUMS
   ;;
-*) echo "mode is single, multi or sums" >&2; exit 1 ;;
+*) echo "mode is single, assign, multi or sums" >&2; exit 1 ;;
 esac
 exit "$failed"

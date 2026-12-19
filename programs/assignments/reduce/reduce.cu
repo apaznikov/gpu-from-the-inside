@@ -5,15 +5,16 @@
 // The sum reads every float once and does almost no arithmetic, so its speed is the rate at
 // which it reads memory. Chapter 5 goes from the first version to one that reads at about
 // the copy rate: work out which of its steps you need. `scratch` is a GPU buffer of
-// SCRATCH_FLOATS floats for partial sums; the result must be back on the host when
-// reduce_sum returns.
+// SCRATCH_FLOATS floats (reduce.h) for partial sums; the result must be back on the host
+// when reduce_sum returns.
 //
-// Build and test:   make reduce   (in programs/assignments)
-// The harness checks the sum on several sizes and passes when summing 2^26 floats reads at
-// TARGET (in test.cu) of the device-to-device copy rate or faster.
-// Do not call a library (CUB, Thrust, cuBLAS); keep the signature of reduce_sum.
-
-constexpr int SCRATCH_FLOATS = 1 << 20;
+// Build and test (see README.md):   make reduce && ./reduce/test
+// The harness checks the sum on several sizes and on every timed call (it changes the input
+// between calls). It passes when summing 2^26 floats reads at TARGET (in test.cu) of the
+// device-to-device copy rate or faster.
+// Keep the signature of reduce_sum (reduce.h). Do not call a library: the build rejects a
+// file that uses cuBLAS, CUB or Thrust.
+#include "reduce.h"
 
 __global__ void reduce_kernel(const float* in, int n, float* partial) {
   // TODO: each block adds up its share of `in` and writes one partial sum.
