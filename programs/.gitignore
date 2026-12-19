@@ -1,0 +1,15 @@
+# Binaries of the programs added after the 2026-12-12 run (the root .gitignore lists the older ones).
+14-patterns/scan
+14-patterns/histogram
+14-patterns/stencil
+14-patterns/spmv
+14-patterns/thrust
+15-multigpu/p2p
+15-multigpu/allreduce
+10-async/unified
+13-races/oob
+05-reduction/occupancy
+06-matmul/libraries
+assignments/*/test
+assignments/*/test-solution
+cutlass/

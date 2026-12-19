@@ -87,7 +87,7 @@ int main() {
     double e = 0;
     for (size_t i = 0; i < got.size(); i++) {
       double d = std::fabs((double)got[i] - ref[i]);
-      if (!(d <= e)) e = d;  // also catches NaN
+      if (e == e && !(d <= e)) e = d;  // a NaN, once seen, stays
     }
     std::printf("%s\t%.3f\t%.0f\t%.2e\n", name, ms, flop / ms / 1e6, e);
   };
