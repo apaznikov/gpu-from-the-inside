@@ -287,7 +287,7 @@ async function runLive() {
     $('vPr').style.width = '100%';
     V.res = {name: V.g.short, bw: 2 * nv * 16 / tc, fp: FMA_T * ITERS * 32 / tf, fb: !!(V.g.info && V.g.info.isFallbackAdapter)};
     store('profiling.res', V.res); drawLive();
-    $('vSt').innerHTML = L(`<b>Done.</b> Measured on ${esc(V.g.short)}. The result is saved in this browser.`, `<b>Готово.</b> Замер сделан на ${esc(V.g.short)}. Результат сохранён в этом браузере.`);
+    $('vSt').innerHTML = L(`<b>Done.</b> Measured on ${esc(V.g.short)}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, `<b>Готово.</b> Замер сделан на ${esc(V.g.short)}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`);
   } catch (e) { $('vSt').innerHTML = L('<b>The measurement stopped</b> with an error.', '<b>Замер прервался</b> с ошибкой.') + `<details><summary>${L('The browser\'s message', 'Сообщение браузера')}</summary><code>${esc(e.message || e)}</code></details>`; }
   a.destroy(); b.destroy(); o.destroy(); V.busy = false; $('vRun').removeAttribute('aria-disabled'); $('vRun').disabled = !V.g;
 }

@@ -94,6 +94,13 @@ function rec(prog, table) {
   return r && r.tables[table] ? r.tables[table] : null;
 }
 function recMeta(prog) { const r = (window.REC || {})[prog]; return r ? r.meta : null; }
+/* the run folder (its date, 2026-12-12) a record comes from: runs/ holds several, and a recorded panel names its own */
+function recRun(prog) { const r = (window.REC || {})[prog]; return r ? r.run : null; }
+/* the label of a recorded panel: tag, what it shows, the device and the date of its run */
+function recLabel(prog, what) {
+  const m = recMeta(prog) || {}, run = recRun(prog);
+  return `<span class="tag rec">${esc(t('recorded'))}</span> ${what}${m.device ? ' · ' + esc(m.device) : ''}${run ? ', ' + esc(run) : ''}`;
+}
 
 /* Predictions. A .predict block (data-right) records the reader's FIRST choice: later clicks show the
    other explanations but never change what was recorded, so the exercises page's tally means something.
@@ -284,7 +291,7 @@ function tocFade() {
   f(); w.addEventListener('scroll', f, {passive: true}); new ResizeObserver(f).observe(w);
 }
 
-window.G = {say, kvText, reveal, $, esc, nf, safe, RM, t, lang, seg, rec, recMeta, gpu, timeIt, pass, bars, store, persist, forget, storedKeys, hl, pl, answered, pget};
+window.G = {say, kvText, reveal, $, esc, nf, safe, RM, t, lang, seg, rec, recMeta, recRun, recLabel, gpu, timeIt, pass, bars, store, persist, forget, storedKeys, hl, pl, answered, pget};
 /* Header: the theme button switches between light and dark and keeps the choice (gft.theme); without a choice the
    page follows the system. The language link carries the section in view, since both languages share section ids. */
 function header() {

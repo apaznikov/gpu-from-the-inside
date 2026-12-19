@@ -233,7 +233,25 @@
 </div>
 </section>
 
-<section class="band alt" id="stat-sec">
+<section class="band alt" id="oob-sec">
+<div class="w g2">
+  <div>
+    <h2 id="memcheck">За границей массива: что видит memcheck</h2>
+    <p>Гонка — один вид ошибок памяти; обращение за пределы выделенного блока — другой, и он так же незаметен. В этом ядре проверка границы использует <code>&lt;=</code> вместо <code>&lt;</code>, поэтому поток с <code>i == n</code> пишет одно число float за концом буфера из 1000 чисел.</p>
+<codefile src="programs/13-races/oob.cu" lang="cuda" lines="8-11"/>
+    <p id="mcP"></p>
+    <p><code>compute-sanitizer --tool memcheck</code>, инструмент по умолчанию того же средства проверки, что запускало racecheck выше, следит за всеми выделенными блоками памяти и сверяет с ними каждое обращение к глобальной памяти. Его отчёт называет инструкцию, строку исходного кода, поток и блок и выделенный блок, мимо которого прошёл адрес. После ошибки он останавливает ядро, поэтому следующий вызов CUDA в программе завершается ошибкой, и итог считает её второй ошибкой.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="mcL"></div>
+    <runlog src="runs/latest/13-races_memcheck.txt" lines="1-6,25,51-52"/>
+    <p class="cap" id="mcT"></p>
+  </div>
+</div>
+</section>
+
+
+<section class="band" id="stat-sec">
 <div class="w">
 <h2 id="static">Статический анализ: доказать, что гонки нет</h2>
 <p style="max-width:80ch">Статический анализ не запускает программу. Он рассуждает обо всех потоках и всех запусках сразу и ошибается в сторону, противоположную детектору. Если он говорит «гонки нет», её нет при его допущениях, но он может поднять тревогу там, где гонки нет. Ниже четыре приёма, у каждого своя маленькая лаборатория. Вердикты четырёх цветов: <b style="color:var(--te)">доказано</b>, <b style="color:var(--au)">доказано при явном допущении о запуске</b>, <b style="color:var(--cu)">контрпример</b>, <b style="color:var(--mut)">доказать не удалось</b>.</p>
@@ -244,7 +262,7 @@
 </div>
 </section>
 
-<section class="band" id="tools-sec">
+<section class="band alt" id="tools-sec">
 <div class="w">
 <h2 id="tools">Дальше: исследовательские инструменты</h2>
 <p style="max-width:80ch">Инструменты делятся на три семейства. Динамические детекторы проверяют каждое обращение во время запуска и полны в лучшем случае для этого запуска и входа. Статические верификаторы доказывают отсутствие гонок для всех запусков, но дают ложные тревоги. Третье семейство убирает проверки перед детектором, сохраняя его точность и снижая цену.</p>
@@ -255,7 +273,7 @@
 </div>
 </section>
 
-<section class="band alt" id="live-sec">
+<section class="band" id="live-sec">
 <div class="w g2">
   <div>
     <h2 id="live">Вживую: гонка на вашей видеокарте</h2>
@@ -286,7 +304,7 @@ fn reverse(@builtin(workgroup_id) wg: vec3u,
 </div>
 </section>
 
-<section class="band" id="fight-sec">
+<section class="band alt" id="fight-sec">
 <div class="w">
 <h2 id="fight">Исключить гонки: приёмы, которые убирают целый вид</h2>
 <div class="pp" id="fP"></div>
@@ -310,7 +328,7 @@ compute-sanitizer --tool initcheck ./app    # чтение неинициали�
 </div>
 </section>
 
-<section class="band alt" id="comp-sec">
+<section class="band" id="comp-sec">
 <div class="w">
 <h2 id="compiler">Компиляторы: барьеры, которые не нужно писать, и проверки, которые можно не выполнять</h2>
 <div class="g2">

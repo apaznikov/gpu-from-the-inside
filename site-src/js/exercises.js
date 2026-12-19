@@ -12,8 +12,8 @@ const pl = (n, ...f) => G.pl(n, ...f);
 const ex2 = v => RU ? String(v).replace('.', ',') : String(v);
 const S = RU ? {
   check: 'Проверить', next: 'Другое задание', newVar: 'Новый вариант:', yours: (v, ok, r) => ok ? `ваш ответ ${v}, верно` : `ваш ответ ${v}, неверно (${r})`, reset: 'Сначала', solved: 'решено', of: 'из',
-  exSolved: 'решено заданий', firstTry: 'верно с первой попытки', shownN: n => pl(n, 'ответ показан', 'ответа показано', 'ответов показано'), preds: n => pl(n, 'предсказание в главах', 'предсказания в главах', 'предсказаний в главах'),
-  forget: 'Забыть мои ответы', forgetQ: 'Удалить из этого браузера ответы на упражнения, ответы на вопросы главной страницы, предсказания в главах, результат теста главы 9 и замер softmax главы 8?',
+  exSolved: 'решено заданий', firstTry: 'верно с первой попытки', shownN: n => pl(n, 'ответ показан', 'ответа показано', 'ответов показано'), preds: n => pl(n, 'прогноз в главах', 'прогноза в главах', 'прогнозов в главах'),
+  forget: 'Забыть мои ответы', forgetQ: 'Удалить из этого браузера ответы на упражнения, ответы на вопросы главной страницы, прогнозы в главах, результат теста главы 9 и замер softmax главы 8?',
   forgetYes: 'Удалить', forgetNo: 'Оставить', forgot: 'Ответы удалены.',
   show: 'Показать ответ', shownH: 'Ответ.', late: 'Но ответ на этот вариант уже был показан, поэтому он не засчитан. «Другое задание» даст новый вариант.',
   lateMC: 'Но ответ уже был показан, поэтому задание не засчитано.',
@@ -46,7 +46,7 @@ const S = RU ? {
   e3fa: (i, b) => `Индекс слова ${i}, банк = ${i} mod 32 = ${b}.`,
   e3fb: d => (d === 1 ? 'Степень 1, потому что ни у одного банка не просят двух разных слов (одинаковое слово раздаётся всем сразу, это не конфликт).' : `Степень ${d}, потому что в самом нагруженном банке ${d} ${pl(d, 'разное слово', 'разных слова', 'разных слов')} (одинаковое слово раздаётся всем сразу, это не конфликт).`) + ' Ниже показано число разных слов в каждом банке.',
   e3rec: (s, x) => `Записано в главе 4: при шаге ${s} время составляет ${x} от времени при шаге 1.`,
-  afterPred: ch => `Запись появится после блока «Предскажите» главы ${ch}.`,
+  afterPred: ch => `Запись появится после блока «Предскажите» главы ${ch}.`, showRec: 'Показать запись',
   /* order */
   ordHint: 'Нажимайте на ядра по порядку, от самого быстрого к самому медленному.', ordPick: 'Ваш порядок', ordCheck: 'Проверить порядок',
   ordOk: 'Порядок совпадает с записанным (времена, различающиеся меньше чем на 3%, считаются равными).',
@@ -85,12 +85,36 @@ const S = RU ? {
   e9h: k => `Совпало ${k} из 6.`,
   e9gate: 'Здесь виден ответ на <a href="backend.html#p-exit">вопрос «Предскажите» главы 12</a>, поэтому сначала ответьте на него.', e9open: 'Показать всё равно',
   e9fb: 'PTX: строчные мнемоники с суффиксами типов и виртуальные регистры %r, %f, %p. SASS: прописные мнемоники, физические регистры R0…R254 и RZ, и константный банк c[0x0][…].',
+  /* 14 */
+  sbq: (k, t, b) => `Префиксная сумма n = 2<sup>${k}</sup> элементов типа <code>${t}</code> (${b} ${pl(b, 'байт', 'байта', 'байт')} на элемент) алгоритмом Hillis–Steele: каждый шаг — запуск ядра, который читает весь массив и пишет весь массив.`,
+  sbh: ['Запусков', 'МБ'],
+  sbok: (k, n, b, mb, one) => `Шагов log₂ n = ${k}, по одному запуску на шаг. Каждый проход читает и пишет n × ${b} байт: ${k} × 2 × ${nf(n)} × ${b} = ${mb} МБ (1 МБ = 10<sup>6</sup> байт). Однопроходное сканирование вроде CUB перемещает ${one} МБ, в ${k} ${pl(k, 'раз', 'раза', 'раз')} меньше.`,
+  sbrec: (k, g, gp, c) => `В записи главы 14 при n = 2<sup>${k}</sup> Hillis–Steele даёт ${g} ГБ/с в пересчёте на один проход, то есть ${gp} ГБ/с на все ${k} ${pl(k, 'проход', 'прохода', 'проходов')}, а CUB — ${c} ГБ/с.`,
+  svq: ls => `Тридцать две строки разреженной матрицы имеют такую длину (ненулевых элементов): <code>${ls}</code>. В скалярном ядре SpMV они достаются одному варпу, по строке на дорожку. В векторном каждая строка достаётся своему варпу, и его дорожки берут каждый 32-й элемент.`,
+  svh: ['Итераций варпа, скалярное', 'Итераций варпов, векторное'],
+  svok: (mx, sum, pc, vec) => `Скалярное: варп крутит цикл, пока не закончится самая длинная строка, ${mx} ${pl(mx, 'итерация', 'итерации', 'итераций')}. Из ${nf(32 * mx)} мест дорожек полезны ${nf(sum)} (${pc}%). Векторное: строка длины l занимает ⌈l / 32⌉ итераций своего варпа, в сумме ${nf(vec)}. Счёт учитывает только выдачу инструкций; доступы к памяти у двух ядер тоже разные (глава 3).`,
+  svrec: (s, v) => `В записи главы 14 на степенной матрице скалярное ядро заняло ${s} мс, векторное — ${v} мс.`,
+  stq: (N, t, p, f) => `Один проход ${p}-точечного трафарета по сетке ${nf(N)} × ${nf(N)} элементов <code>${t}</code>: ${f} ${pl(f, 'операция', 'операции', 'операций')} с плавающей точкой на точку. Каждое значение читается из DRAM один раз и пишется один раз.`,
+  sth: ['ФЛОП на байт', 'мс'],
+  stok: (f, b, I, c, ms) => `Байтов на точку 2 × ${b} = ${2 * b}, интенсивность ${f} ÷ ${2 * b} = ${I} ФЛОП на байт, намного левее точки излома. Время задаёт память: 2 × ${b} байт × N² ÷ ${c} ГБ/с = ${ms} мс при скорости копирования из записи главы 14.`,
+  strec: (ms, m) => `В записи главы 14 пятиточечный проход по сетке 4096 × 4096 float занял ${ms} мс, а та же формула даёт ${m} мс.`,
+  stnone: 'Скорость копирования берётся из записи главы 14, а она не загрузилась.',
+  stcp: c => `Программа главы 14 измерила копирование внутри устройства со скоростью ${c} ГБ/с.`,
+  /* 15 */
+  bbq: (n, S, t) => `All-reduce буфера по ${nf(S)} МиБ на каждой из ${n} видеокарт занял ${t} мс.`,
+  bbh: ['algbw, ГБ/с', 'busbw, ГБ/с'],
+  bbok: (S, t, a, n, b) => `algbw = S ÷ t = ${nf(S)} × 2<sup>20</sup> байт ÷ ${t} мс = ${a} ГБ/с. busbw = algbw × 2(n − 1) ÷ n = ${a} × ${nf(2 * (n - 1) / n, 3)} = ${b} ГБ/с: в кольцевом all-reduce столько должен выдерживать канал каждой видеокарты, и это число можно сравнивать со скоростью канала при любом n.`,
+  bbrec: (a, b, s) => `В записи главы 15 восемь видеокарт при 1 ГиБ: algbw ${a} ГБ/с, busbw ${b} ГБ/с, время ${s} мс.`,
+  sgq: (S, a, b) => `Копирование ${nf(S)} МиБ с видеокарты A на видеокарту B без доступа к памяти соседа идёт через закреплённый буфер на хосте: сначала устройство → хост со скоростью ${a} ГБ/с, затем хост → устройство со скоростью ${b} ГБ/с, одно после другого.`,
+  sgh: ['мс', 'ГБ/с'],
+  sgok: (S, a, b, ms, r) => `Время ${nf(S)} × 2<sup>20</sup> байт × (1 ÷ ${a} + 1 ÷ ${b}) с/ГБ = ${ms} мс. Скорость S ÷ t = ${r} ГБ/с, меньше скорости каждого из двух каналов: при последовательных половинах складываются обратные величины скоростей.`,
+  sgrec: (h, d, m, g) => `С записанными в главе 10 скоростями (хост → устройство ${h} ГБ/с, устройство → хост ${d} ГБ/с) модель даёт ${m} ГБ/с; копирование 1 ГиБ между картами в записи главы 15 — ${g} ГБ/с.`,
   /* scoreboard */
-  predNone: 'В этом браузере пока нет предсказаний. Они появятся, когда вы ответите на блок «Предскажите» в любой главе.',
+  predNone: 'В этом браузере пока нет прогнозов. Они появятся, когда вы ответите на блок «Предскажите» в любой главе.',
   predLoad: 'Читаю главы…', chap: 'Глава', made: 'сделано', right: 'верно', open: 'открыть',
   predNoPage: 'страница главы недоступна',
-  predOff: 'Не удалось загрузить главы. Если страница открыта с диска, откройте её через HTTP-сервер. Ваши предсказания:',
-  predSum: (m, r) => `Сделано предсказаний: ${m}, верных: ${r}.`,
+  predOff: 'Не удалось загрузить главы. Если страница открыта с диска, откройте её через HTTP-сервер. Ваши прогнозы:',
+  predSum: (m, r) => `Сделано прогнозов: ${m}, верных: ${r}.`,
   /* 5, occupancy */
   o5q: R => `SM архитектуры Turing имеет 65 536 регистров и вмещает не больше 32 варпов и 16 блоков. Ядро запускается блоками по 256 потоков, использует R = ${R} ${pl(R, 'регистр', 'регистра', 'регистров')} на поток и не использует разделяемую память.`,
   o5h: ['Блоков', 'Занятость'],
@@ -133,7 +157,7 @@ const S = RU ? {
   e3fa: (i, b) => `Word index ${i}, bank = ${i} mod 32 = ${b}.`,
   e3fb: d => (d === 1 ? 'Degree 1, because no bank is asked for two different words (the same word is broadcast to every reader, which is not a conflict).' : `Degree ${d}, a ${d}-way bank conflict, because the busiest bank holds ${d} different words (the same word is broadcast to every reader, which is not a conflict).`) + ' Below is the number of different words in each bank.',
   e3rec: (s, x) => `Recorded in chapter 4: stride ${s} takes ${x} times as long as stride 1.`,
-  afterPred: ch => `The recorded value appears after chapter ${ch}'s Predict.`,
+  afterPred: ch => `The recorded value appears after chapter ${ch}'s Predict.`, showRec: 'Show the record',
   ordHint: 'Press the kernels in order, fastest first.', ordPick: 'Your order', ordCheck: 'Check the order',
   ordOk: 'Your order matches the record (times within 3% of each other count as equal).',
   ordNo: k => `${k} of 4 positions match.`, ordShown: 'The recorded order, fastest first:',
@@ -178,6 +202,30 @@ const S = RU ? {
   f7q: S => `FP16 keeps 11 significant bits. A running sum kept in FP16 has reached S = ${nf(S)}. (1) What is the gap between neighbouring FP16 numbers near S? (2) Below what size is a product lost entirely when it is added to the sum?`,
   f7h: ['Gap', 'Threshold'],
   f7ok: (S, e, g) => `Near ${nf(S)} the FP16 numbers lie between 2<sup>${e}</sup> = ${nf(2 ** e)} and 2<sup>${e + 1}</sup>, 2<sup>${e}</sup> ÷ 2<sup>10</sup> = ${ex2(g)} apart. The sum is rounded to the nearest FP16 number, so a product below ${ex2(g / 2)}, half the gap, leaves it unchanged. If the products are added one at a time, a sum of 4096 products of numbers in [0, 1) grows to about 4096 × ¼ = 1024 on average, where the gap is 1, so every product below 0.5 vanishes. Chapter 7 measures what this does to the error.`,
+  /* 14 */
+  sbq: (k, t, b) => `A Hillis–Steele scan of n = 2<sup>${k}</sup> elements of type <code>${t}</code> (${b} bytes each): every step is a kernel launch that reads the whole array and writes the whole array.`,
+  sbh: ['Launches', 'MB'],
+  sbok: (k, n, b, mb, one) => `There are log₂ n = ${k} steps, one launch each. Each pass reads and writes n × ${b} bytes: ${k} × 2 × ${nf(n)} × ${b} = ${mb} MB (1 MB = 10<sup>6</sup> bytes). A one-pass scan such as CUB's moves ${one} MB, ${k} times less.`,
+  sbrec: (k, g, gp, c) => `In chapter 14's record at n = 2<sup>${k}</sup>, Hillis–Steele runs at ${g} GB/s counted as one pass, so ${gp} GB/s over all ${k} passes, and CUB at ${c} GB/s.`,
+  svq: ls => `Thirty-two rows of a sparse matrix have these lengths (nonzeros): <code>${ls}</code>. In the scalar SpMV kernel they go to one warp, a row per lane. In the vector kernel each row goes to a warp of its own, whose lanes take every 32nd element.`,
+  svh: ['Warp iterations, scalar', 'Warp iterations, vector'],
+  svok: (mx, sum, pc, vec) => `Scalar: the warp loops until its longest row is done, ${mx} ${mx === 1 ? 'iteration' : 'iterations'}. Of its ${nf(32 * mx)} lane slots, ${nf(sum)} do useful work (${pc}%). Vector: a row of length l takes ⌈l / 32⌉ iterations of its warp, ${nf(vec)} in all. The count covers instruction issue only; the two kernels also access memory differently (chapter 3).`,
+  svrec: (s, v) => `In chapter 14's record the scalar kernel took ${s} ms on the power-law matrix and the vector kernel ${v} ms.`,
+  stq: (N, t, p, f) => `One sweep of a ${p}-point stencil over a ${nf(N)} × ${nf(N)} grid of <code>${t}</code>: ${f} floating-point operations per point. Each value is read from DRAM once and written once.`,
+  sth: ['FLOP per byte', 'ms'],
+  stok: (f, b, I, c, ms) => `Bytes per point 2 × ${b} = ${2 * b}, intensity ${f} ÷ ${2 * b} = ${I} FLOP per byte, far left of the ridge point. Memory sets the time: 2 × ${b} bytes × N² ÷ ${c} GB/s = ${ms} ms at the copy rate in chapter 14's record.`,
+  strec: (ms, m) => `In chapter 14's record the 5-point sweep over a 4096 × 4096 float grid took ${ms} ms, and the same formula gives ${m} ms.`,
+  stnone: 'The copy rate comes from chapter 14\'s record, which did not load.',
+  stcp: c => `Chapter 14's program measured the device-to-device copy at ${c} GB/s.`,
+  /* 15 */
+  bbq: (n, S, t) => `An all-reduce of a buffer of ${nf(S)} MiB on each of ${n} GPUs took ${t} ms.`,
+  bbh: ['algbw, GB/s', 'busbw, GB/s'],
+  bbok: (S, t, a, n, b) => `algbw = S ÷ t = ${nf(S)} × 2<sup>20</sup> bytes ÷ ${t} ms = ${a} GB/s. busbw = algbw × 2(n − 1) ÷ n = ${a} × ${nf(2 * (n - 1) / n, 3)} = ${b} GB/s, the rate each GPU's link must sustain in a ring all-reduce, which can be compared with a link's rate whatever n is.`,
+  bbrec: (a, b, s) => `In chapter 15's record, eight GPUs at 1 GiB: algbw ${a} GB/s, busbw ${b} GB/s, ${s} ms.`,
+  sgq: (S, a, b) => `A copy of ${nf(S)} MiB from GPU A to GPU B without peer access goes through a pinned buffer on the host: device to host at ${a} GB/s, then host to device at ${b} GB/s, one after the other.`,
+  sgh: ['ms', 'GB/s'],
+  sgok: (S, a, b, ms, r) => `Time ${nf(S)} × 2<sup>20</sup> bytes × (1 ÷ ${a} + 1 ÷ ${b}) s/GB = ${ms} ms. Rate S ÷ t = ${r} GB/s, below either link's rate: when the halves run one after the other, the inverses of the rates add.`,
+  sgrec: (h, d, m, g) => `With the rates recorded in chapter 10 (host to device ${h} GB/s, device to host ${d} GB/s) the model gives ${m} GB/s; a 1 GiB copy between GPUs in chapter 15's record ran at ${g} GB/s.`,
   gateP: (pg, ids, ch) => ids.length > 1 ? `This shows the answers to chapter ${ch}'s Predicts, <a href="${pg}#${ids[0]}">the first</a> and <a href="${pg}#${ids[1]}">the second</a>, so answer them first.` : `This shows the answer to <a href="${pg}#${ids[0]}">chapter ${ch}'s Predict</a>, so answer it first.`,
 };
 
@@ -185,7 +233,8 @@ const S = RU ? {
 const GROUPS = [['workers', ['grid']], ['warp', ['warp']], ['memory', ['sectors']], ['shared', ['bank', 'degree']],
   ['reduction', ['fix', 'order-red', 'occ']], ['matmul', ['tiles', 'tile-sync']], ['tensor', ['fp16-gap', 'order-ten']], ['fusion', ['chain']],
   ['profiling', ['roofline']], ['async', ['pipe']], ['attention', ['softmax', 'softmax-why']], ['backend', ['ptx', 'ffma']],
-  ['races', ['race-line', 'race-mem', 'half-barrier', 'hist-fix']]];
+  ['races', ['race-line', 'race-mem', 'half-barrier', 'hist-fix']],
+  ['patterns', ['scan-bytes', 'hist-choice', 'spmv-warp', 'stencil-roof']], ['multigpu', ['topo', 'busbw', 'staged']]];
 const EX = GROUPS.flatMap(g => g[1]);
 /* Round 5 replaced three questions with new ones under new names (err -> fp16-gap, race-fix -> half-barrier,
    counter -> hist-fix). Once per browser, remove what was kept for the old ones, so it neither credits nor locks
@@ -247,9 +296,14 @@ function fb(el, ok, html) { put(el, 'fb ' + (ok ? 'ok' : 'no'), `<b>${ok ? G.t('
 function say(el, html) { put(el, 'fb', html); }
 
 /* a recorded sentence that answers a chapter's Predict shows only once that Predict is answered, like the orderings */
-const gp = (id, ch, html) => G.answered(id) ? html : S.afterPred(ch);
+/* until the Predict is answered the record waits behind a button, so it can still be opened when the answer cannot be
+   read (storage blocked, another browser) */
+const GPR = [];
+const later = (ch, html) => { GPR.push(html); return `<span class="gp">${S.afterPred(ch)} <button class="btn sm" type="button" data-gp="${GPR.length - 1}">${esc(S.showRec)}</button></span>`; };
+document.addEventListener('click', e => { const b = e.target.closest('[data-gp]'); if (!b) return; const sp = b.closest('.gp'); sp.innerHTML = GPR[+b.dataset.gp]; land(sp); });
+const gp = (id, ch, html) => G.answered(id) ? html : later(ch, html);
 /* the tag goes with the value: a placeholder carries none */
-const gpr = (id, ch, html) => G.answered(id) ? `${recTag()} ${html}` : S.afterPred(ch);
+const gpr = (id, ch, html) => G.answered(id) ? `${recTag()} ${html}` : later(ch, `${recTag()} ${html}`);
 
 /* ---------- progress: solved, shown, first try ---------- */
 const isSolved = n => !!store('ex.' + n);
@@ -566,7 +620,7 @@ function t6() {
   numeric({name: 'tiles', check: 't6C', next: 't6N', fb: 't6F', inputs: ['t6A', 't6B'], labels: S.t6h, gen,
     want: () => [q.x, q.gb], same: (i, v, w) => close(v, w, .02),
     worked: () => {
-      let h = S.t6ok(q.T, `1/${q.T / 2} = ${nf(q.x, 4)}`, nf(q.gb, 2), nf(q.ms, 1)) + ` ${modTag()}`;
+      let h = `${modTag()} ` + S.t6ok(q.T, `1/${q.T / 2} = ${nf(q.x, 4)}`, nf(q.gb, 2), nf(q.ms, 1));
       const r = rec('06-matmul_matmul', 'kernels'), s = r && r.find(x => x.kernel === 'smem_tiles');
       if (s) h += ` ${recTag()} ` + S.t6rec(nf(s.ms, 2), nf(2 * 2048 ** 3 * 4 / 32 / 616e9 * 1e3, 1));
       return h;
@@ -598,7 +652,7 @@ function c8() {
     want: () => [q.u, q.f],
     worked: () => {
       const parts = q.ops.map(o => 4 * (1 + o.extra) + 4).join(' + ');
-      let h = S.c8ok(q.u, q.f, parts, q.ins.join(', ')) + ` ${modTag()}`;
+      let h = `${modTag()} ` + S.c8ok(q.u, q.f, parts, q.ins.join(', '));
       const r = rec('08-fusion_fusion', 'fusion'), z = r && r[r.length - 1];
       if (z) h +=  ' ' + gpr('p-fuse', 8, S.c8rec(nf(z.unfused_bytes / z.n), nf(z.fused_bytes / z.n)));
       return h;
@@ -695,7 +749,7 @@ function e7() {
   numeric({name: 'pipe', check: 'e7C', next: 'e7N', fb: 'e7F', inputs: ['e7A', 'e7B'], labels: S.e7h, gen,
     want: () => [q.s, q.p],
     worked: () => {
-      let h = S.e7fb(q.s, q.p) + ` ${modTag()}`;
+      let h = `${modTag()} ` + S.e7fb(q.s, q.p);
       const r = rec('10-async_streams', 'timeline');
       if (r) { const end = n => Math.max(...r.filter(x => x.streams === n).map(x => x.end_ms)), e1 = end(1), e4 = end(4); if (e1 && e4) h +=  ' ' + gpr('p-async', 10, S.e7rec(nf(e1, 2), nf(e4, 2), nf(e1 / e4, 2))); }
       return h;
@@ -769,6 +823,107 @@ function e9() {
   gen(false);
 }
 
+/* ---------- 14. the passes of a scan, the iterations of SpMV warps, a stencil on the roofline ---------- */
+function x14() {
+  if ($('sbQ')) {
+    let q;
+    const TS = [{n: 'int', b: 4}, {n: 'float', b: 4}, {n: 'double', b: 8}];
+    const gen = () => {
+      q = fresh1(() => { const k = rnd(16, 28), ty = pick(TS), n = 2 ** k; return {k, ty, n, mb: k * 2 * n * ty.b / 1e6}; }, function sbk(x) { return x.k + x.ty.n; });
+      $('sbQ').innerHTML = S.sbq(q.k, q.ty.n, q.ty.b);
+    };
+    numeric({name: 'scan-bytes', check: 'sbC', next: 'sbN', fb: 'sbF', inputs: ['sbA', 'sbB'], labels: S.sbh, gen,
+      want: () => [q.k, q.mb], same: (i, v, w) => i === 0 ? v === w : close(v, w, .02),
+      worked: () => {
+        let h = `${modTag()} ` + S.sbok(q.k, q.n, q.ty.b, nf(q.mb, q.mb < 100 ? 2 : 0), nf(2 * q.n * q.ty.b / 1e6, 2 * q.n * q.ty.b / 1e6 < 100 ? 2 : 0));
+        const r = rec('14-patterns_scan', 'scan');
+        if (r) {
+          const N = Math.max(...r.map(x => x.n)), f = v => r.find(x => x.type === 'int32' && x.variant === v && x.n === N), k = Math.round(Math.log2(N));
+          if (f('hillis_steele') && f('cub')) h += ' ' + gpr('p-scan', 14, S.sbrec(k, nf(f('hillis_steele').gbps, 1), nf(f('hillis_steele').gbps * k, 0), nf(f('cub').gbps, 0)));
+        }
+        return h;
+      }});
+  }
+  if ($('svQ')) {
+    let q;
+    const gen = () => {
+      q = fresh1(() => {
+        const lens = Array.from({length: 32}, () => Math.min(4096, Math.floor(1.5 / Math.pow(1 - Math.random() * .9999, 1 / 1.2))));
+        const mx = Math.max(...lens), sum = lens.reduce((a, l) => a + l, 0), vec = lens.reduce((a, l) => a + Math.ceil(l / 32), 0);
+        return {lens, mx, sum, vec};
+      }, function svk(x) { return x.lens.join(); });
+      $('svQ').innerHTML = S.svq(q.lens.join(', '));
+    };
+    numeric({name: 'spmv-warp', check: 'svC', next: 'svN', fb: 'svF', inputs: ['svA', 'svB'], labels: S.svh, gen,
+      want: () => [q.mx, q.vec],
+      worked: () => {
+        let h = `${modTag()} ` + S.svok(q.mx, q.sum, nf(q.sum / (32 * q.mx) * 100), q.vec);
+        const r = rec('14-patterns_spmv', 'spmv'), f = v => r && r.find(x => x.matrix === 'powerlaw' && x.variant === v);
+        if (f('scalar_thread_per_row') && f('vector_warp_per_row')) h += ' ' + gpr('p-spmv', 14, S.svrec(nf(f('scalar_thread_per_row').ms, 2), nf(f('vector_warp_per_row').ms, 2)));
+        return h;
+      }});
+  }
+  if ($('stQ')) {
+    let q;
+    const rf = rec('14-patterns_stencil', 'roofline'), cp = rf && (rf.find(x => x.quantity === 'copy_gbps') || {}).value;
+    const gen = () => {
+      q = fresh1(() => {
+        const N = pick([2048, 4096, 8192, 16384]), ty = pick([{n: 'float', b: 4}, {n: 'double', b: 8}]), st = pick([{p: 5, f: 4}, {p: 9, f: 9}]);
+        return {N, ty, st, I: st.f / (2 * ty.b), ms: cp ? 2 * ty.b * N * N / (cp * 1e6) : null};
+      }, function stk(x) { return [x.N, x.ty.n, x.st.p].join(); });
+      $('stQ').innerHTML = S.stq(q.N, q.ty.n, q.st.p, q.st.f) + ' ' + (cp ? S.stcp(nf(cp, 1)) : S.stnone);
+    };
+    numeric({name: 'stencil-roof', check: 'stC', next: 'stN', fb: 'stF', inputs: ['stA', 'stB'], labels: S.sth, gen,
+      want: () => [q.I, q.ms === null ? NaN : q.ms], same: (i, v, w) => close(v, w, .02),
+      worked: () => {
+        let h = `${modTag()} ${recTag()} ` + S.stok(q.st.f, q.ty.b, nf(q.I, 4).replace(/[.,]?0+$/, ''), nf(cp || 0, 1), q.ms === null ? '—' : nf(q.ms, q.ms < 1 ? 3 : 2));
+        const sw = rec('14-patterns_stencil', 'sweep'), nv = sw && sw.find(x => x.variant === 'naive_global');
+        if (nv && cp) h += ` ${recTag()} ` + S.strec(nf(nv.ms, 3), nf(8 * 4096 * 4096 / (cp * 1e6), 3));
+        return h;
+      }});
+  }
+}
+
+/* ---------- 15. algbw and busbw, a staged copy ---------- */
+function x15() {
+  if ($('bbQ')) {
+    let q;
+    const gen = () => {
+      q = fresh1(() => {
+        const n = pick([2, 4, 8, 16]), S_ = pick([64, 256, 1024]), alg = .8 + Math.random() * 12, t = +(S_ * 1048576 / (alg * 1e6)).toFixed(1);
+        const a = S_ * 1048576 / t / 1e6; return {n, S: S_, t, a, b: a * 2 * (n - 1) / n};
+      }, function bbk(x) { return [x.n, x.S, x.t].join(); });
+      $('bbQ').innerHTML = S.bbq(q.n, q.S, nf(q.t, 1));
+    };
+    numeric({name: 'busbw', check: 'bbC', next: 'bbN', fb: 'bbF', inputs: ['bbA', 'bbB'], labels: S.bbh, gen,
+      want: () => [q.a, q.b], same: (i, v, w) => close(v, w, .02),
+      worked: () => {
+        let h = `${modTag()} ` + S.bbok(q.S, nf(q.t, 1), nf(q.a, 2), q.n, nf(q.b, 2));
+        const r = rec('15-multigpu_allreduce_8', 'allreduce'), x = r && r.filter(z => z.method === 'nccl').sort((u, v) => v.bytes - u.bytes)[0];
+        if (x) h += ` ${recTag()} ` + S.bbrec(nf(x.algbw_gbps, 2), nf(x.busbw_gbps, 2), nf(x.ms, 1));
+        return h;
+      }});
+  }
+  if ($('sgQ')) {
+    let q;
+    const gen = () => {
+      q = fresh1(() => { const S_ = pick([16, 64, 256, 1024]), a = rnd(6, 13), b = rnd(6, 13), ms = S_ * 1048576 / 1e6 * (1 / a + 1 / b); return {S: S_, a, b, ms, r: S_ * 1048576 / ms / 1e6}; },
+        function sgk(x) { return [x.S, x.a, x.b].join(); });
+      $('sgQ').innerHTML = S.sgq(q.S, q.a, q.b);
+    };
+    numeric({name: 'staged', check: 'sgC', next: 'sgN', fb: 'sgF', inputs: ['sgA', 'sgB'], labels: S.sgh, gen,
+      want: () => [q.ms, q.r], same: (i, v, w) => close(v, w, .02),
+      worked: () => {
+        let h = `${modTag()} ` + S.sgok(q.S, q.a, q.b, nf(q.ms, q.ms < 10 ? 2 : 1), nf(q.r, 2));
+        const c = rec('10-async_streams', 'copy'), pp = rec('15-multigpu_p2p', 'peer_copy');
+        const h2d = c && c.find(x => x.memory === 'pinned' && x.direction === 'h2d'), d2h = c && c.find(x => x.memory === 'pinned' && x.direction === 'd2h');
+        const big = pp && pp.filter(x => x.peer_access === 'off' && x.bytes === Math.max(...pp.filter(z => typeof z.bytes === 'number').map(z => z.bytes)));
+        if (h2d && d2h && big && big.length) h += ` ${recTag()} ` + S.sgrec(nf(h2d.gbps, 2), nf(d2h.gbps, 2), nf(1 / (1 / h2d.gbps + 1 / d2h.gbps), 2), nf(big.reduce((s_, x) => s_ + x.gbps, 0) / big.length, 2));
+        return h;
+      }});
+  }
+}
+
 /* ---------- predictions scoreboard ---------- */
 /* a question cut to n characters at a word boundary, with an ellipsis */
 const cut = (t, n) => t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…';
@@ -837,13 +992,58 @@ async function keys() {
       el.innerHTML = `<b>${esc(letter)}</b>, ${c.innerHTML.trim()}`;
     });
   }
+  /* chapters 14 and 15, and the programming assignments, from the run of 2026-12-20 */
+  const rf = rec('14-patterns_stencil', 'roofline'), cp = rf && rf.find(x => x.quantity === 'copy_gbps');
+  if (cp && $('kCopy')) $('kCopy').textContent = `${nf(cp.value, 1)} ${RU ? 'ГБ/с' : 'GB/s'}`;
+  const pc = rec('15-multigpu_p2p', 'peer_copy');
+  if (pc && $('kStage')) {
+    const m = k => { const r = pc.filter(x => x.link === k && x.peer_access === 'off' && x.bytes >= 64 << 20); return r.reduce((a, x) => a + x.gbps, 0) / r.length; };
+    $('kStage').textContent = RU ? `${nf(m('PIX'), 2)} ГБ/с под одним коммутатором, ${nf(m('NODE'), 2)} ГБ/с через два` : `${nf(m('PIX'), 2)} GB/s under one switch, ${nf(m('NODE'), 2)} GB/s across two`;
+  }
+  safe(assignments);
   const hb = $('printHo');
   if (hb) hb.addEventListener('click', () => { const d = $('hoD'); if (d) d.open = true; document.body.classList.add('print-ho'); window.print(); });
   window.addEventListener('afterprint', () => document.body.classList.remove('print-ho'));
 }
 
+/* ---------- the programming assignments on the instructors page: targets, verdicts and values from the record ---------- */
+const ASG = ['transpose', 'reduce', 'sgemm', 'scan', 'softmax', 'overlap'];
+const CHEATS = ['skip', 'macro', 'library', 'timedsize', 'nonblocking'];
+function assignments() {
+  const tb = $('asgT'); if (!tb) return;
+  const R = window.REC || {};
+  const UNIT = RU ? {of_copy: 'от копирования', of_naive: 'от простого', of_cublas: 'от cuBLAS', of_cub: 'от CUB', of_unfused: 'от версии без слияния', of_pipeline: 'от конвейера'}
+    : {of_copy: 'of copy', of_naive: 'of naive', of_cublas: 'of cuBLAS', of_cub: 'of CUB', of_unfused: 'of unfused', of_pipeline: 'of pipeline'};
+  const CN = RU ? {skip: 'пропуск', macro: 'макросы', library: 'библиотека', timedsize: 'размер замера', nonblocking: 'неблокирующий поток'} : {skip: 'skip', macro: 'macro', library: 'library', timedsize: 'timed size', nonblocking: 'non-blocking'};
+  /* the table that has a "target" row, and the columns where the target is a number */
+  const targets = r => { for (const t of Object.values(r.tables)) { const tg = t.find(x => x.variant === 'target'); if (tg) return {t, cols: Object.keys(tg).filter(k => k !== 'variant' && typeof tg[k] === 'number'), tg}; } return null; };
+  const status = r => !r ? '—' : r.meta.build_exit === 3 ? 'REJECTED' : r.meta.build_exit === 4 ? (RU ? 'не компилируется' : 'does not compile') : (r.meta.verdict || '?');
+  const val = (r, tt) => { const y = r && tt && r.tables && Object.values(r.tables).flat().find(x => x.variant === 'yours'); return y ? tt.cols.map(c => nf(y[c], 2)).join(' · ') : '—'; };
+  let margin = Infinity, spread = 0;
+  const rows = ASG.map(a => {
+    const st = R[`assignments_${a}_starter`], re = R[`assignments_${a}_reference`], co = R[`assignments_${a}_control-nonblocking`]; if (!st || !re) return '';
+    const tt = targets(re); if (!tt) return '';
+    const lower = tt.cols.includes('of_pipeline');
+    const tgt = tt.cols.map(c => `${lower ? '≤' : '≥'} ${nf(tt.tg[c], 2)} ${UNIT[c] || esc(c)}`).join('<br>');
+    const yo = tt.t.find(x => x.variant === 'yours');
+    tt.cols.forEach(c => { margin = Math.min(margin, lower ? tt.tg[c] / yo[c] : yo[c] / tt.tg[c]); });
+    [re, co].forEach(r => r && Object.values(r.tables).flat().forEach(x => { if (typeof x.spread_pct === 'number') spread = Math.max(spread, x.spread_pct); }));
+    const cheats = CHEATS.map(c => [c, status(R[`assignments_${a}_cheat-${c}`])]), caught = cheats.filter(c => c[1] !== 'PASS' && c[1] !== '—').length;
+    const sv = `${esc(status(st))}, exit ${st.meta.exit}${st.meta.fail && st.meta.fail.length ? ': ' + esc(st.meta.fail[0]) : ''}`;
+    return `<tr><td data-l="${RU ? 'Задание' : 'Assignment'}"><code>${a}</code></td><td data-l="${RU ? 'Цель' : 'Target'}">${tgt}</td><td data-l="${RU ? 'Заготовка' : 'Starter'}">${sv}</td>`
+      + `<td data-l="${RU ? 'Эталон' : 'Reference'}">${val(re, tt)}, ${esc(status(re))}</td>`
+      + `<td data-l="${RU ? 'Пять обманов' : 'Five cheats'}">${caught} ${RU ? 'из' : 'of'} ${CHEATS.length} ${RU ? 'пойманы' : 'caught'}<br><span class="m">${cheats.map(c => `${CN[c[0]]} ${esc(c[1])}`).join(' · ')}</span></td>`
+      + `<td data-l="${RU ? 'Контроль' : 'Control'}">${co ? `${val(co, tt)}, ${esc(status(co))}` : '—'}</td></tr>`;
+  });
+  tb.innerHTML = rows.join('');
+  if ($('asgL')) $('asgL').innerHTML = G.recLabel('assignments_sgemm_reference', RU ? 'сборка и проверка заготовок, эталонов, обманов и верного решения в неблокирующем потоке' : 'build and harness on the starters, the references, the cheats and a correct solution on a non-blocking stream');
+  if ($('asgC')) $('asgC').innerHTML = RU
+    ? `Каждая строка собрана и запущена в своём процессе. Пять обманов: пропустить работу после вызовов, которые проверяет проверка правильности; макросы, которые переписывали проверки старой версии; вызов библиотеки; особый случай на измеряемом размере; медленная, но верная работа в неблокирующем потоке команд, который функция не дожидается. Последний столбец — верное решение в неблокирующем потоке, которое ждёт его перед возвратом. ${isFinite(margin) ? `Эталоны превышают цели не меньше чем на ${nf((margin - 1) * 100, 0)}%, а разброс каждого измерения в прогонах эталонов и верных решений не больше ${nf(spread, 1)}%.` : ''}`
+    : `Each row was built and run in a process of its own. The five cheats: skip the work after the calls the correctness checks make; macros that rewrote the checks of the old harness; a library call; a special case at the timed size; slow but correct work on a non-blocking stream that the function does not wait for. The last column is a correct solution on a non-blocking stream that waits for it before returning. ${isFinite(margin) ? `The references clear their targets by at least ${nf((margin - 1) * 100, 0)}%, and every timed arm of the reference and control runs had a spread of at most ${nf(spread, 1)}%.` : ''}`;
+}
+
 /* ---------- start ---------- */
-[mcs, g1, e1, e2, e3, o5, ords, t6, f7, c8, e6, e7, e8, e9, progress].forEach(f => safe(f));
+[mcs, g1, e1, e2, e3, o5, ords, t6, f7, c8, e6, e7, e8, e9, x14, x15, progress].forEach(f => safe(f));
 safe(() => keys().catch(e => console.error(e))); safe(() => preds().catch(e => console.error(e)));
 const xm = $('xMsg');
 if (xm && !G.persist) say(xm, G.t('storageBlocked'));

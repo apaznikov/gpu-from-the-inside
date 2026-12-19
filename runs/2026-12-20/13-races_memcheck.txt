@@ -1,0 +1,52 @@
+========= COMPUTE-SANITIZER
+========= Invalid __global__ write of size 4 bytes
+=========     at scale(float *, int)+0xa0 in /w/programs/13-races/oob.cu:10
+=========     by thread (232,0,0) in block (3,0,0)
+=========     Address 0x7f009a600fa0 is out of bounds
+=========     and is 1 bytes after the nearest allocation at 0x7f009a600000 of size 4000 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========     Host Frame:cuLaunchKernel [0x368d1a]
+=========                in /lib/x86_64-linux-gnu/libcuda.so.1
+=========     Host Frame:libcudart_static_4d8b33a106dceb3c07a56e26de61f2d53bb62a68 [0x10a82]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame:cudaLaunchKernel [0x746ed]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame:__device_stub__Z5scalePfi(float*, int) [0xb07a]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame:main [0xabea]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame: [0x29d8f]
+=========                in /lib/x86_64-linux-gnu/libc.so.6
+=========     Host Frame:__libc_start_main [0x29e3f]
+=========                in /lib/x86_64-linux-gnu/libc.so.6
+=========     Host Frame:_start [0xae24]
+=========                in /w/programs/./13-races/oob
+========= 
+========= Program hit cudaErrorLaunchFailure (error 719) due to "unspecified launch failure" on CUDA API call to cudaDeviceSynchronize.
+=========     Saved host backtrace up to driver entry point at error
+=========     Host Frame: [0x464105]
+=========                in /lib/x86_64-linux-gnu/libcuda.so.1
+=========     Host Frame:cudaDeviceSynchronize [0x4a523]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame:main [0xaabb]
+=========                in /w/programs/./13-races/oob
+=========     Host Frame: [0x29d8f]
+=========                in /lib/x86_64-linux-gnu/libc.so.6
+=========     Host Frame:__libc_start_main [0x29e3f]
+=========                in /lib/x86_64-linux-gnu/libc.so.6
+=========     Host Frame:_start [0xae24]
+=========                in /w/programs/./13-races/oob
+========= 
+CUDA error unspecified launch failure at 13-races/oob.cu:19
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+========= Target application returned an error
+========= ERROR SUMMARY: 2 errors
+exit 2

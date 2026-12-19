@@ -27,7 +27,7 @@ const S_ = RU ? {
   ballotThreads: c => pl(c, 'поток', 'потока', 'потоков'), kA: ['ветка then', 'тело цикла'], nv: v => `${v} по дорожкам 0–31:`,
   recL: 'Время ядра в зависимости от G', recCap: (g, x) => `Ступенька на G = ${g}. Начиная с этого G каждый варп выполняет только одну ветку. При G = 1 ядро в ${x} раза медленнее.`,
   liveL: n => `Ваша видеокарта: ${n}`, modelL: 'Модель видеокарты с варпом 32, не замер', run: 'Запустить замер', measuring: (g, i, n) => `<b>Идёт замер:</b> G = ${g}, ${i} из ${n}…`,
-  done: n => `<b>Готово.</b> Замер сделан на ${n}. Результат сохранён в этом браузере.`, broke: '<b>Запуск прервался из-за ошибки в странице;</b> сообщение браузера: ',
+  done: n => `<b>Готово.</b> Замер сделан на ${n}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`, broke: '<b>Запуск прервался из-за ошибки в странице;</b> сообщение браузера: ',
   knee: 'ступенька', slow: 'медленнее при G = 1', sg: 'ширина варпа по данным браузера', ms: 'мс',
   liveCap: (g, sg) => `Ступенька на G = ${g} показывает ширину варпа вашей видеокарты, найденную только по времени.` + (sg && sg !== g ? ` Браузер сообщает ${sg}. Драйвер мог выбрать ширину сам или иначе скомпилировать ветки.` : ''),
 } : {
@@ -54,7 +54,7 @@ const S_ = RU ? {
   ballotThreads: c => pl(c, 'thread', 'threads'), kA: ['then branch', 'loop body'], nv: v => `${v} for lanes 0–31:`,
   recL: 'Kernel time against G', recCap: (g, x) => `The step is at G = ${g}. From this G on, each warp executes only one branch. At G = 1 the kernel is ${x} times slower.`,
   liveL: n => `Your GPU: ${n}`, modelL: 'Model of a GPU with 32-wide warps, not a measurement', run: 'Run the measurement', measuring: (g, i, n) => `<b>Measuring:</b> G = ${g}, ${i} of ${n}…`,
-  done: n => `<b>Done.</b> Measured on ${n}. The result is saved in this browser.`, broke: '<b>The run stopped because of an error in the page;</b> the browser\'s message: ',
+  done: n => `<b>Done.</b> Measured on ${n}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, broke: '<b>The run stopped because of an error in the page;</b> the browser\'s message: ',
   knee: 'the step', slow: 'slower at G = 1', sg: 'warp width reported by the browser', ms: 'ms',
   liveCap: (g, sg) => `The step at G = ${g} is your GPU's warp width, found from timing alone.` + (sg && sg !== g ? ` The browser reports ${sg}. The driver may pick the width itself or compile the branches differently.` : ''),
 };

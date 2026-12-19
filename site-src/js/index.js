@@ -7,7 +7,7 @@ const CH = window.CHAPTERS || [];
 /* the die: chapter tiles laid out as SMs around an L2 strip, memory pads at the edges */
 safe(() => {
   const tile = c => `<a class="sm${c.new ? ' nw' : ''}" href="${c.slug}.html"><span class="n">${c.n}</span><span class="t">${esc(c[lang][0])}</span>${c.new ? `<span class="vh"> (${RU ? 'новая' : 'new'})</span>` : ''}</a>`;
-  const extra = [['exercises.html', '✓', RU ? 'Упражнения' : 'Exercises'], ['glossary.html', 'Aa', RU ? 'Словарь' : 'Glossary'], ['instructors.html', '¶', RU ? 'Преподавателям' : 'Instructors']]
+  const extra = [['exercises.html', '✓', RU ? 'Упражнения' : 'Exercises'], ['glossary.html', 'Aa', RU ? 'Глоссарий' : 'Glossary'], ['instructors.html', '¶', RU ? 'Преподавателям' : 'Instructors']]
     .map(([h, n, t]) => `<a class="sm ex" href="${h}"><span class="n">${n}</span><span class="t">${t}</span></a>`).join('');
   const pads = n => Array.from({length: n}, () => '<i></i>').join('');
   $('die').innerHTML = `<div class="pads h">${pads(22)}</div><div class="core"><div class="gpc">${CH.slice(0, 8).map(tile).join('')}</div><div class="l2" aria-hidden="true"><span>L2</span></div><div class="gpc">${CH.slice(8).map(tile).join('')}${extra}</div></div><div class="pads h">${pads(22)}</div>`;

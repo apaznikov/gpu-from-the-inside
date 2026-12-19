@@ -459,18 +459,26 @@ document.querySelector('#tT tbody').innerHTML = TT.map(r => r[0] === 'g' ? `<tr 
 /* ---------- patterns ---------- */
 const FP = RU ? [
   ['Каждый поток пишет только свои ячейки', 'Поток пишет только в принадлежащие ему ячейки, а общие данные только читает. Такой приём надёжнее всех: гонке негде случиться, и это легко доказать.', 'out[i] = f(in, i);   // i — номер потока\n// никто не пишет в чужой out[j]'],
-  ['Приватизировать, потом свести', 'Вместо одного общего счётчика у каждого потока или блока свой, а в конце выполняется одно сведение, и потерянных обновлений нет. Сколько стоит конкуренция за один адрес, в записи курса не измерено. Обновления одного адреса аппаратура выполняет по одному, поэтому приватизация сокращает число обновлений горячего адреса с одного на поток до одного на блок.', '__shared__ int h[256];   // гистограмма блока\nif (t < 256) h[t] = 0;\n__syncthreads();         // обнулить до подсчёта\natomicAdd(&h[bin], 1);   // атомарная операция в разделяемой памяти: на кристалле, конкуренция только внутри блока\n__syncthreads();\nif (t < 256) atomicAdd(&hist[t], h[t]);'],
+  ['Приватизировать, потом свести', 'Вместо одного общего счётчика у каждого потока или блока свой, а в конце выполняется одно сведение, и потерянных обновлений нет. {hot} Обновления одного адреса аппаратура выполняет по одному, поэтому приватизация сокращает число обновлений горячего адреса с одного на поток до одного на блок.', '__shared__ int h[256];   // гистограмма блока\nif (t < 256) h[t] = 0;\n__syncthreads();         // обнулить до подсчёта\natomicAdd(&h[bin], 1);   // атомарная операция в разделяемой памяти: на кристалле, конкуренция только внутри блока\n__syncthreads();\nif (t < 256) atomicAdd(&hist[t], h[t]);'],
   ['Атомарные операции с правильной областью видимости', 'У атомарных операций libcu++ область видимости задаётся явно: thread_scope_block — внутри блока, thread_scope_device — между блоками, thread_scope_system — с хостом.', 'cuda::atomic_ref<int, cuda::thread_scope_device> c(*p);\nc.fetch_add(1, cuda::memory_order_relaxed);'],
   ['Фазы и двойная буферизация', 'Барьеры делят код на фазы, а два буфера чередуются. Пока одни потоки читают буфер k, другие пишут k + 1.', 'for (int k = 0; k < K; ++k) {\n  buf[(k + 1) % 2][t] = load(k + 1);\n  compute(buf[k % 2]);\n  __syncthreads();\n}'],
   ['Варпы: только *_sync', 'Не рассчитывайте, что потоки варпа идут в ногу. Обменивайтесь данными через shuffle, синхронизируйтесь через __syncwarp и передавайте каждой операции маску участников.', 'v += __shfl_xor_sync(0xffffffff, v, 16);\nunsigned m = __ballot_sync(0xffffffff, p);'],
   ['Потоки команд: явные зависимости', 'Каждая зависимость между потоками команд выражается событием. Ещё лучше граф операций, где зависимости входят в саму структуру.', 'cudaEventRecord(e, s1);\ncudaStreamWaitEvent(s2, e);\n// или cudaGraph: узлы и рёбра']] : [
   ['Each thread writes only its own cells', 'A thread writes only cells that belong to it and only reads shared data. This is the most reliable pattern. There is nowhere for a race to happen, and race freedom is easy to prove.', 'out[i] = f(in, i);   // i is the thread id\n// nobody writes another thread\'s out[j]'],
-  ['Privatise, then combine', 'Instead of one shared counter, each thread or block keeps its own, and a single combine runs at the end, so no update is lost. How much contention costs was not measured in this course\'s record. The hardware applies updates to one address one at a time, so privatising cuts the updates to the hot address from one per thread to one per block.', '__shared__ int h[256];   // the block\'s histogram\nif (t < 256) h[t] = 0;\n__syncthreads();         // zero before counting\natomicAdd(&h[bin], 1);   // shared-memory atomic: on-chip, contended only within the block\n__syncthreads();\nif (t < 256) atomicAdd(&hist[t], h[t]);'],
+  ['Privatise, then combine', 'Instead of one shared counter, each thread or block keeps its own, and a single combine runs at the end, so no update is lost. {hot} The hardware applies updates to one address one at a time, so privatising cuts the updates to the hot address from one per thread to one per block.', '__shared__ int h[256];   // the block\'s histogram\nif (t < 256) h[t] = 0;\n__syncthreads();         // zero before counting\natomicAdd(&h[bin], 1);   // shared-memory atomic: on-chip, contended only within the block\n__syncthreads();\nif (t < 256) atomicAdd(&hist[t], h[t]);'],
   ['Atomics with the right scope', 'libcu++ atomics take an explicit scope: thread_scope_block within a block, thread_scope_device across blocks, thread_scope_system with the host.', 'cuda::atomic_ref<int, cuda::thread_scope_device> c(*p);\nc.fetch_add(1, cuda::memory_order_relaxed);'],
   ['Phases and double buffering', 'Barriers split the code into phases, and two buffers alternate. While some threads read buffer k, others write k + 1.', 'for (int k = 0; k < K; ++k) {\n  buf[(k + 1) % 2][t] = load(k + 1);\n  compute(buf[k % 2]);\n  __syncthreads();\n}'],
   ['Warps: *_sync only', 'Do not rely on the warp moving together. Exchange data through shuffles, synchronise with __syncwarp, and give every operation its member mask.', 'v += __shfl_xor_sync(0xffffffff, v, 16);\nunsigned m = __ballot_sync(0xffffffff, p);'],
   ['Streams: explicit dependencies', 'Every dependency between streams is an event. Better still is a graph of operations in which dependencies are part of the structure.', 'cudaEventRecord(e, s1);\ncudaStreamWaitEvent(s2, e);\n// or cudaGraph: nodes and edges']];
-$('fP').innerHTML = FP.map(p => `<div class="panel"><h3>${esc(p[0])}</h3><p>${esc(p[1])}</p><pre data-hl="${/\btl\./.test(p[2]) ? 'python' : 'cuda'}">${esc(p[2])}</pre></div>`).join('');
+/* the single-hot-counter histogram recorded for chapter 14 (runs/2026-12-20) answers what contention costs */
+const HOT = (() => {
+  const h = rec('14-patterns_histogram', 'histogram'); if (!h) return L('Chapter 14 measures what contention costs.', 'Сколько стоит конкуренция, измеряет глава 14.');
+  const N = Math.max(...h.map(r => r.n)), g = h.find(r => r.data === 'single' && r.variant === 'global_atomics' && r.n === N), q = h.find(r => r.data === 'single' && r.variant === 'shared_private' && r.n === N);
+  const x = nf(q.gbps / g.gbps, 0), gu = h.find(r => r.data === 'uniform' && r.variant === 'global_atomics' && r.n === N), qu = h.find(r => r.data === 'uniform' && r.variant === 'shared_private' && r.n === N);
+  return L(`<a href="patterns.html#histogram">Chapter 14</a> measured a single hot counter. With every byte of the input the same, so that every update goes to one counter, the histogram with one <code>atomicAdd</code> per byte in global memory counts ${nf(g.gbps, 1)} GB/s of input, and the privatised one ${nf(q.gbps, 0)} GB/s, ${x} times as fast. From uniform bytes to a single value, global atomics fall from ${nf(gu.gbps, 1)} to ${nf(g.gbps, 1)} GB/s and the privatised kernel from ${nf(qu.gbps, 0)} to ${nf(q.gbps, 0)} <span class="tag rec">${esc(G.t('recorded'))}</span>.`,
+    `<a href="patterns.html#histogram">Глава 14</a> измерила один горячий счётчик. Когда все байты входа одинаковы и каждое обновление идёт в один счётчик, гистограмма с одним <code>atomicAdd</code> на байт в глобальной памяти обрабатывает ${nf(g.gbps, 1)} ГБ/с входа, а приватизированная — ${nf(q.gbps, 0)} ГБ/с, в ${x} раз быстрее. От равномерных байтов к одному значению глобальные атомарные операции падают с ${nf(gu.gbps, 1)} до ${nf(g.gbps, 1)} ГБ/с, а приватизация — с ${nf(qu.gbps, 0)} до ${nf(q.gbps, 0)} <span class="tag rec">${esc(G.t('recorded'))}</span>.`);
+})();
+$('fP').innerHTML = FP.map(p => `<div class="panel"><h3>${esc(p[0])}</h3><p>${esc(p[1]).replace('{hot}', HOT)}</p><pre data-hl="${/\btl\./.test(p[2]) ? 'python' : 'cuda'}">${esc(p[2])}</pre></div>`).join('');
 
 /* ---------- labelled kernel ---------- */
 const LG = [
@@ -553,7 +561,7 @@ async function runLive() {
       done++; $('vPr').style.width = (done / steps * 100) + '%';
     }
     V.res = res; store('races.res', res); drawLive();
-    $('vSt').innerHTML = L(`<b>Done.</b> Ran on: ${esc(V.g.short)}. The result is saved in this browser.`, `<b>Готово.</b> Запущено на: ${esc(V.g.short)}. Результат сохранён в этом браузере.`);
+    $('vSt').innerHTML = L(`<b>Done.</b> Ran on: ${esc(V.g.short)}. ${G.persist ? 'The result is saved in this browser.' : 'The result is kept until you leave this page.'}`, `<b>Готово.</b> Запущено на: ${esc(V.g.short)}. ${G.persist ? 'Результат сохранён в этом браузере.' : 'Результат хранится, пока вы не уйдёте с этой страницы.'}`);
   } catch (e) { $('vSt').innerHTML = L('<b>The run stopped</b> with an error.', '<b>Прогон прервался</b> с ошибкой.') + `<details><summary>${L('The browser\'s message', 'Сообщение браузера')}</summary><code>${esc(e.message || e)}</code></details>`; }
   cb.destroy(); db.destroy(); V.busy = false; $('vRun').removeAttribute('aria-disabled'); $('vRun').disabled = !V.g;
 }
@@ -561,4 +569,19 @@ $('vRun').textContent = L('Run both experiments', 'Запустить оба о�
 $('vRun').addEventListener('click', runLive);
 safe(drawLive);
 initLive();
+}
+
+/* ---------- recorded (runs/2026-12-20): an out-of-bounds write without a tool and under memcheck ---------- */
+{
+const {$, nf, rec, lang, safe} = G;
+const L = (en, ru) => lang === 'ru' ? ru : en;
+safe(() => {
+  const r = rec('13-races_oob', 'result'); if (!r || !$('mcP')) return;
+  const w = r[0];
+  $('mcP').innerHTML = L(`Run without a tool, the program finds ${nf(w.wrong_elements)} wrong ${w.wrong_elements === 1 ? 'element' : 'elements'} among its ${nf(w.n)} and runs to the end <span class="tag rec">${G.t('recorded')}</span>. The stray store lands outside the array the program checks, and nothing on the host notices it.`,
+    `Без инструмента программа находит ${nf(w.wrong_elements)} ${G.pl(w.wrong_elements, 'неверный элемент', 'неверных элемента', 'неверных элементов')} из ${nf(w.n)} и доходит до конца <span class="tag rec">${G.t('recorded')}</span>. Лишняя запись попадает за пределы массива, который проверяет программа, и на хосте её никто не замечает.`);
+  $('mcL').innerHTML = G.recLabel('13-races_oob', L('compute-sanitizer --tool memcheck ./13-races/oob, the first lines and the summary', 'compute-sanitizer --tool memcheck ./13-races/oob, первые строки и итог'));
+  $('mcT').innerHTML = L('The thread and block in the report give i = blockIdx.x × 256 + threadIdx.x = n, the first index past the end, and the address the tool names is the first byte after the buffer of n floats, which it words as "1 bytes after". The paths in the report are paths inside the recording container. The program exits with status 2: its check of <code>cudaDeviceSynchronize</code> sees the failed launch.',
+    'Поток и блок из отчёта дают i = blockIdx.x × 256 + threadIdx.x = n, первый индекс за концом, а адрес, который называет инструмент, — первый байт после буфера из n чисел float; инструмент пишет об этом «1 bytes after». Пути в отчёте — пути внутри контейнера, где шла запись. Программа завершается с кодом 2: её проверка <code>cudaDeviceSynchronize</code> видит неудачный запуск.');
+});
 }

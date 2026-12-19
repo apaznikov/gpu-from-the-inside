@@ -1,0 +1,115 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	devices
+device	name	pci_bus
+0	NVIDIA GeForce RTX 2080 Ti	3d:00
+1	NVIDIA GeForce RTX 2080 Ti	3e:00
+2	NVIDIA GeForce RTX 2080 Ti	3f:00
+3	NVIDIA GeForce RTX 2080 Ti	40:00
+4	NVIDIA GeForce RTX 2080 Ti	60:00
+5	NVIDIA GeForce RTX 2080 Ti	61:00
+6	NVIDIA GeForce RTX 2080 Ti	62:00
+7	NVIDIA GeForce RTX 2080 Ti	63:00
+table	can_access_peer
+src	dst	can_access
+0	1	0
+0	2	0
+0	3	0
+0	4	0
+0	5	0
+0	6	0
+0	7	0
+1	0	0
+1	2	0
+1	3	0
+1	4	0
+1	5	0
+1	6	0
+1	7	0
+2	0	0
+2	1	0
+2	3	0
+2	4	0
+2	5	0
+2	6	0
+2	7	0
+3	0	0
+3	1	0
+3	2	0
+3	4	0
+3	5	0
+3	6	0
+3	7	0
+4	0	0
+4	1	0
+4	2	0
+4	3	0
+4	5	0
+4	6	0
+4	7	0
+5	0	0
+5	1	0
+5	2	0
+5	3	0
+5	4	0
+5	6	0
+5	7	0
+6	0	0
+6	1	0
+6	2	0
+6	3	0
+6	4	0
+6	5	0
+6	7	0
+7	0	0
+7	1	0
+7	2	0
+7	3	0
+7	4	0
+7	5	0
+7	6	0
+table	peer_copy
+src	dst	link	peer_access	bytes	ms	gbps	check
+0	1	PIX	off	1048576	0.1842	5.69	ok
+0	1	PIX	off	4194304	0.7325	5.73	ok
+0	1	PIX	off	16777216	2.9272	5.73	ok
+0	1	PIX	off	67108864	11.7786	5.70	ok
+0	1	PIX	off	268435456	46.9529	5.72	ok
+0	1	PIX	off	1073741824	187.2025	5.74	ok
+0	1	PIX	on	n/a	n/a	n/a	not_supported
+4	5	PIX	off	1048576	0.1834	5.72	ok
+4	5	PIX	off	4194304	0.7390	5.68	ok
+4	5	PIX	off	16777216	2.9417	5.70	ok
+4	5	PIX	off	67108864	11.7179	5.73	ok
+4	5	PIX	off	268435456	47.0611	5.70	ok
+4	5	PIX	off	1073741824	186.7125	5.75	ok
+4	5	PIX	on	n/a	n/a	n/a	not_supported
+0	4	NODE	off	1048576	1.1356	0.92	ok
+0	4	NODE	off	4194304	0.7031	5.97	ok
+0	4	NODE	off	16777216	2.9500	5.69	ok
+0	4	NODE	off	67108864	11.2174	5.98	ok
+0	4	NODE	off	268435456	45.8515	5.85	ok
+0	4	NODE	off	1073741824	186.5070	5.76	ok
+0	4	NODE	on	n/a	n/a	n/a	not_supported
+3	7	NODE	off	1048576	0.1856	5.65	ok
+3	7	NODE	off	4194304	0.7383	5.68	ok
+3	7	NODE	off	16777216	2.8434	5.90	ok
+3	7	NODE	off	67108864	11.4459	5.86	ok
+3	7	NODE	off	268435456	46.1891	5.81	ok
+3	7	NODE	off	1073741824	186.0393	5.77	ok
+3	7	NODE	on	n/a	n/a	n/a	not_supported
+table	host_to_device
+device	bytes	ms	gbps
+0	268435456	22.084	12.16
+1	268435456	22.080	12.16
+3	268435456	22.073	12.16
+4	268435456	22.063	12.17
+5	268435456	22.066	12.16
+7	268435456	21.999	12.20

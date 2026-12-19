@@ -1,9 +1,11 @@
-# Run 2026-12-21b: assignment harnesses after the synchronisation fix
+# Run 2026-12-20c: assignment harnesses after the synchronisation fix (20 Dec 2026)
 
-This run repeats the 21 Dec assignment run (`runs/2026-12-21/`) on the fixed harnesses, and adds one control per
+**Name of this folder.** It was first named `runs/2026-12-21b/`, and the run it repeats `runs/2026-12-21/`. Both were renamed before publishing, to `runs/2026-12-20c/` and `runs/2026-12-20b/`, since both runs took place on 20 Dec 2026 in UTC+8. `PREREG.md` is covered by the checksums and stays unchanged, so it still calls this run 2026-12-21b and the earlier one 2026-12-21. The record files and `SHA256SUMS` are unchanged by the rename.
+
+This run repeats the assignment run in `runs/2026-12-20b/` on the fixed harnesses, and adds one control per
 assignment.
 - **The fix.** `HK(cudaDeviceSynchronize())` before the first student call in each `test.cu`. It closes the defect the
-  21 Dec run found: a memset on the legacy stream was not ordered before student work on a non-blocking stream.
+  2026-12-20b run found: a memset on the legacy stream was not ordered before student work on a non-blocking stream.
 - **The controls.** `control-nonblocking` is the reference solution's kernels on a non-blocking stream, waiting for that
   stream before returning: a correct solution with streams, which must PASS.
 
@@ -14,7 +16,7 @@ the ones in that commit.
 ## How it was made
 
 - **GPU and toolkit.**
-  - One NVIDIA GeForce RTX 2080 Ti, the card at bus 3D, the same one as on 20 and 21 Dec; driver 595.71.05. Before the
+  - One NVIDIA GeForce RTX 2080 Ti, the card at bus 3D, the same one as in the runs 2026-12-20 and 2026-12-20b; driver 595.71.05. Before the
     run it was idle: 0 % utilisation, 1 MiB in use, no compute process.
   - CUDA 12.6.3 in the container image
     `nvidia/cuda@sha256:d49bb8a4ff97fb5fe477947a3f02aa8c0a53eae77e11f00ec28618a0bcaa2ad1`. The GPU was passed in by
@@ -55,7 +57,7 @@ the ones in that commit.
 - **Extra FAIL reasons.** Starters and cheats whose calls do no work also fail the plausibility ceiling, as PREREG
   allowed.
 - **The fix, checked.** The transpose and softmax non-blocking cheats now pass their correctness tables and fail on speed
-  only. On 21 Dec, with the old harness, they also failed correctness.
+  only. In the 2026-12-20b run, with the old harness, they also failed correctness.
 - **The six controls pass.** Their correctness tables are clean, their timed calls are all right, and they clear their
   targets by the references' margins:
 
@@ -68,7 +70,7 @@ the ones in that commit.
 | softmax (of unfused) | 1.93 | 1.92 | 1.5 |
 | overlap (of pipeline) | 1.06 | 1.06 | at most 1.2 |
 
-- **Values.** The other values are as on 21 Dec.
+- **Values.** The other values are as in the 2026-12-20b run.
   - overlap: 3 copy engines; h 0.699, k 0.621 and d 0.647 ms (reference run); pipeline 6.856 ms, target 8.227 ms;
     one stream 2.27 times the pipeline; `ITERS` between 1593 and 1609.
   - The non-blocking cheats measured: transpose 1.01 times naive, sgemm 0.15 of cuBLAS, scan 0.04 of CUB, softmax 0.39

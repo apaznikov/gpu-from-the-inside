@@ -1,0 +1,23 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# grid	4096 x 4096 float
+# bytes	8 per point (each value read once and written once)
+# flops	4 per point (3 additions, 1 multiplication)
+table	sweep
+variant	ms	gbps	gflops	max_err	check
+naive_global	0.2552	525.9	263.0	0.00e+00	ok
+shared_tile_halo	0.2579	520.4	260.2	0.00e+00	ok
+table	roofline
+quantity	value
+bytes_per_point_min	8
+bytes_per_point_no_reuse	24
+flops_per_point	4
+intensity_flop_per_byte	0.5
+copy_gbps	524.9

@@ -12,6 +12,20 @@ while other pages are still missing). Chapter 2 (`pages/en/warp.html`, `pages/ru
 | `site-src/pages/ru/<slug>.html` | Russian mirror: the same sections, ids and widgets |
 | `site-src/js/<slug>.js` | the chapter's widgets, one file for both languages |
 | `programs/NN-<slug>/*.cu` | CUDA programs whose recorded runs the page quotes |
+| `site-src/glossary-links.json` | glossary links: a pattern per entry; tools such as cuBLAS or NCCL go under "tools" and are linked in one chapter only |
+| `site-src/objectives.json` | the chapter's 2–4 learning objectives, EN and RU, one entry per slug |
+
+The objectives are the single source of the "After this chapter you can" list that the build puts under the hero's
+last lead paragraph and of the table on the instructors' page; a chapter page without an entry there does not build.
+Each item completes "you can" and "The student can" (RU «вы сможете», «Студент умеет»), without the final
+punctuation, and must not state the answer to any Predict of its chapter.
+
+Glossary links are made by the build at the first use of a term in a chapter (`glosslink.py`), from the patterns in
+`site-src/glossary-links.json`: per entry a regular expression for each language, optional words before or after a
+match that rule it out (a homonym), "not" for a page that uses the word in another sense, "common" for words every
+chapter uses, and "max" links per page. A new chapter whose Predict would be answered by a glossary entry adds that
+entry under "after" with the Predict's id: the entry is then linked only below that Predict and in later chapters.
+Build with `GLOSS_REPORT=<file>` and read the links it lists.
 
 Slugs and titles are in `site-src/chapters.json`. Do not edit shared files (`build.py`,
 `css/site.css`, `js/common.js`, `chapters.json`, `i18n/*`); put chapter-only CSS in a `<style>`
@@ -71,7 +85,11 @@ Do not invent measurements. If a record does not show something, say so.
 `G.rec('<program>', '<table>')` returns the rows of one table of a record, for example
 `G.rec('02-warp_divergence', 'group')` → `[{g: 1, ms: 4.231}, …]`, the rows of the `.tsv` as they
 are; `G.recMeta(prog)` gives the device lines. The record file name is `<dir>_<binary>.tsv` (e.g. `05-reduction_reduce.tsv`).
-Records live in `runs/2026-12-12/`.
+Records live in `runs/<date>/`, one folder per recording session (`2026-12-12` for chapters 1 to 13, `2026-12-20` for
+what was added later, `2026-12-20b` and `2026-12-20c` for the assignment harnesses; a letter after the date orders the
+sessions of one day). A file name found in several folders comes from the newest of them, in name order, and `runs/latest/<file>` in
+a `<runlog>` resolves the same way. A panel drawn from `window.REC` names its run with `G.recLabel(prog, what)`
+(tag, device and date).
 
 ## Code
 
@@ -133,6 +151,9 @@ as "Compiling neural networks" with its link, then "the companion course". Inter
 
 Terms, Russian: thread = «поток»; stream = «поток команд (stream)» at its first use on a page, then
 «поток команд»; kernel = «ядро», compute units = «вычислительные блоки» or «ядра CUDA»; «тайл»; ridge
-point = «точка излома»; lowering = «понижение»; shared memory = «разделяемая память» (the owner's decision, 2026-12-17); units «ГФЛОП/с», «ТФЛОП/с», «ФЛОП на
+point = «точка излома»; lowering = «понижение»; shared memory = «разделяемая память» (the owner's decision, 2026-12-17);
+padding = «дополнение (padding)» at its first use on a page, then «дополнение»; the Predict block is «Предскажите», a
+reader's answer to it is «прогноз» («Ваши прогнозы»); the glossary is «Глоссарий», the instructors' page
+«Преподавателям» (the owner's decisions, 2026-12-20); units «ГФЛОП/с», «ТФЛОП/с», «ФЛОП на
 байт», «КиБ», «МиБ». The build puts non-breaking spaces between a number and its unit and before
 «—»; do not type them.

@@ -1,0 +1,56 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# nccl	22304
+# gpus	2
+# devices	0,4
+# algbw	bytes per GPU / time
+# busbw	algbw * 2 (n - 1) / n
+table	devices
+device	name	pci_bus
+0	NVIDIA GeForce RTX 2080 Ti	3d:00
+4	NVIDIA GeForce RTX 2080 Ti	60:00
+table	allreduce
+method	gpus	bytes	ms	algbw_gbps	busbw_gbps	check
+nccl	2	8192	0.0327	0.25	0.25	ok
+nccl	2	16384	0.0222	0.74	0.74	ok
+nccl	2	32768	0.0216	1.52	1.52	ok
+nccl	2	65536	0.0299	2.19	2.19	ok
+nccl	2	131072	0.0472	2.78	2.78	ok
+nccl	2	262144	0.0657	3.99	3.99	ok
+nccl	2	524288	0.1005	5.22	5.22	ok
+nccl	2	1048576	0.1691	6.20	6.20	ok
+nccl	2	2097152	0.3094	6.78	6.78	ok
+nccl	2	4194304	0.5985	7.01	7.01	ok
+nccl	2	8388608	1.1524	7.28	7.28	ok
+nccl	2	16777216	2.2672	7.40	7.40	ok
+nccl	2	33554432	4.5094	7.44	7.44	ok
+nccl	2	67108864	9.0071	7.45	7.45	ok
+nccl	2	134217728	17.8635	7.51	7.51	ok
+nccl	2	268435456	35.6054	7.54	7.54	ok
+nccl	2	536870912	71.1862	7.54	7.54	ok
+nccl	2	1073741824	142.3344	7.54	7.54	ok
+host_staged	2	8192	0.0208	0.39	0.39	ok
+host_staged	2	16384	0.0234	0.70	0.70	ok
+host_staged	2	32768	0.0328	1.00	1.00	ok
+host_staged	2	65536	0.0353	1.86	1.86	ok
+host_staged	2	131072	0.0483	2.71	2.71	ok
+host_staged	2	262144	0.0666	3.94	3.94	ok
+host_staged	2	524288	0.1096	4.78	4.78	ok
+host_staged	2	1048576	0.1926	5.45	5.45	ok
+host_staged	2	2097152	0.3598	5.83	5.83	ok
+host_staged	2	4194304	0.7044	5.95	5.95	ok
+host_staged	2	8388608	1.3940	6.02	6.02	ok
+host_staged	2	16777216	2.7644	6.07	6.07	ok
+host_staged	2	33554432	5.5157	6.08	6.08	ok
+host_staged	2	67108864	11.0123	6.09	6.09	ok
+host_staged	2	134217728	22.0192	6.10	6.10	ok
+host_staged	2	268435456	44.0161	6.10	6.10	ok
+host_staged	2	536870912	88.1014	6.09	6.09	ok
+host_staged	2	1073741824	176.7049	6.08	6.08	ok

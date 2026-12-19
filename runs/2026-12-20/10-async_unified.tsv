@@ -1,0 +1,17 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# n	67108864 floats per array
+# concurrent_managed_access	1
+table	unified
+variant	total_ms	kernel_ms	check
+explicit_pinned_copies	65.940	1.479	ok
+managed_fault	128.195	85.853	ok
+managed_prefetch	71.801	1.468	ok
+managed_gpu_first_touch	135.036	1.466	ok

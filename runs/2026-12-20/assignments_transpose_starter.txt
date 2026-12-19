@@ -1,0 +1,29 @@
+FAIL: transpose of 1 x 1 is wrong
+FAIL: transpose of 33 x 17 is wrong
+FAIL: transpose of 1000 x 1000 is wrong
+FAIL: transpose of 4100 x 2052 is wrong
+FAIL: transpose of 8192 x 8192 is wrong
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	correctness
+rows	cols	wrong_elements
+1	1	1
+33	17	561
+1000	1000	1000000
+4100	2052	8413200
+8192	8192	67108864
+table	bandwidth
+variant	ms	gbps	of_copy
+copy	0.9881	543.4	1.00
+naive	3.4373	156.2	0.29
+yours	0.0565	9505.5	17.49
+target			0.60
+verdict	FAIL
+exit 1

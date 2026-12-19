@@ -202,4 +202,9 @@ th{font-weight:500;color:var(--mut);font-size:14px}td.n,th.n{text-align:right;fo
 .contents .sub{color:var(--mut);font-size:14px}
 .contents tfoot td{font-weight:600;border-bottom:0}
 .goals{padding-left:1.4em}.goals li{margin:0 0 6px}
+/* a chapter's goals under the hero's lead (build.py, from objectives.json): a small labelled list, not a card;
+   the same block as in the sister courses */
+.cg{margin:14px 0 0;padding-left:14px;border-left:2px solid var(--ln)}
+.cg .cg-h{font:500 13px/1.4 var(--mono);letter-spacing:0;color:var(--mut);margin:0 0 6px;max-width:none}
+.cg ul{margin:0;padding-left:1.1em;font-size:15px;line-height:1.5}.cg li{margin:0 0 2px}
 .exlink{margin:0}.exlink a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}

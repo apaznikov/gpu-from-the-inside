@@ -1,0 +1,29 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# cutlass	3.5.1
+# cublaslt	120604
+# cutlass_tile	128x128x8 threadblock, 32x64x8 warp, 2 stages
+# error	largest |C - C_cublas| divided by the largest |C_cublas|
+table	kernels
+n	kernel	ms	gflops	max_rel_err	check
+2048	naive	70.738	243	0.00e+00	ok
+2048	coalesced	14.495	1185	0.00e+00	ok
+2048	smem_tiles	8.042	2136	0.00e+00	ok
+2048	register_tiles	3.115	5515	0.00e+00	ok
+2048	cublas	1.189	14444	0.00e+00	ok
+2048	cublaslt	1.180	14564	0.00e+00	ok
+2048	cutlass_simt	1.196	14364	0.00e+00	ok
+4096	naive	564.979	243	0.00e+00	ok
+4096	coalesced	116.161	1183	0.00e+00	ok
+4096	smem_tiles	63.305	2171	0.00e+00	ok
+4096	register_tiles	25.028	5491	0.00e+00	ok
+4096	cublas	10.481	13114	0.00e+00	ok
+4096	cublaslt	10.580	12991	0.00e+00	ok
+4096	cutlass_simt	10.702	12842	0.00e+00	ok

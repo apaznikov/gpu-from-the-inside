@@ -143,7 +143,25 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band" id="rec-sec">
+<section class="band" id="occapi-sec">
+<div class="w g2">
+  <div>
+    <h2 id="occupancy-api">Записано: API занятости и барьер для всей сетки</h2>
+    <p>Калькулятор выше следует правилам; CUDA может ответить на тот же вопрос для скомпилированного кода. <code>cudaFuncGetAttributes</code> сообщает число регистров на поток и статическую разделяемую память ядра, <code>cudaOccupancyMaxActiveBlocksPerMultiprocessor</code> — сколько блоков помещается на SM при данном размере блока, а <code>cudaOccupancyMaxPotentialBlockSize</code> предлагает размер блока. Программа задаёт им эти вопросы о ядрах главы при размерах блока от 64 до 1024. <span id="oaR"></span></p>
+    <p>Редукция главы заканчивается одной частичной суммой на блок, и второй запуск их складывает, потому что внутри ядра блоки не могут ждать друг друга (глава 1). <b>Кооперативный запуск</b> (<code>cudaLaunchCooperativeKernel</code>) снимает это правило для одного ядра. Он стартует, только если все блоки сетки могут находиться на SM одновременно, и тогда <code>grid.sync()</code> из cooperative groups становится барьером для всей сетки. Поэтому сетка — это число SM, умноженное на число блоков на SM, которое разрешает API занятости.</p>
+<codefile src="programs/05-reduction/occupancy.cu" lang="cuda" lines="17-32"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="oaL"></div>
+    <div class="kv" id="oaKV"></div>
+    <p class="cap" id="oaT"></p>
+    <runlog src="runs/latest/05-reduction_occupancy.tsv" lines="14-22,60-65"/>
+  </div>
+</div>
+</section>
+
+
+<section class="band alt" id="rec-sec">
 <div class="w g2">
   <div>
     <h2 id="recorded">Записано: восемь ядер против потолка копирования</h2>
@@ -161,7 +179,7 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band alt" id="bench-sec">
+<section class="band" id="bench-sec">
 <div class="w g2">
   <div>
     <h2 id="bench">Вживую: шаги на вашей видеокарте</h2>
@@ -299,7 +317,7 @@ fn main(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) wg: vec3
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band alt" id="comp-sec">
 <div class="w">
 <h2 id="compiler">Что компиляторы делают с редукциями</h2>
 <p>Компиляторы нейросетей проделывают эти шаги автоматически. Сначала каждый поток складывает в регистрах, потом варп объединяет суммы через shuffle, и только частичные суммы разных варпов проходят через разделяемую память.</p>

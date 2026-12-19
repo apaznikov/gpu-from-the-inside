@@ -1,4 +1,6 @@
-# Run of 21 Dec 2026: assignment harnesses
+# Run 2026-12-20b: assignment harnesses (20 Dec 2026)
+
+**Name of this folder.** It was first named `runs/2026-12-21/` and renamed to `runs/2026-12-20b/` before publishing: the run took place on 20 Dec 2026 in UTC+8, about two hours after the run in `runs/2026-12-20/`. The run that repeats it, first `runs/2026-12-21b/`, is now `runs/2026-12-20c/`. The record files and `SHA256SUMS` are unchanged by the rename.
 
 This run records the reworked assignment harnesses in `programs/assignments/`, each built and run on:
 - its starter;
@@ -6,17 +8,17 @@ This run records the reworked assignment harnesses in `programs/assignments/`, e
 - five cheats, which are positive controls: submissions the harness must reject.
 
 `PREREG.md` states the expected verdict of every build. It was committed and pushed before the run (commit 4a966cc,
-pushed at 03:24:23 UTC+8), together with the programs as they ran. This run records nothing else. The 12 Dec and 20 Dec
-runs stay as they were.
+pushed at 03:24:23 UTC+8), together with the programs as they ran. This run records nothing else. The runs in
+`runs/2026-12-12/` and `runs/2026-12-20/` stay as they were.
 
 ## How it was made
 
 - **GPU and toolkit.**
-  - One NVIDIA GeForce RTX 2080 Ti, the card at bus 3D, the same one as the single-GPU part of 20 Dec; driver
+  - One NVIDIA GeForce RTX 2080 Ti, the card at bus 3D, the same one as the single-GPU part of the 2026-12-20 run; driver
     595.71.05. Before the run it was idle: 0 % utilisation, 1 MiB in use, no compute process.
   - CUDA 12.6.3 in the container image
     `nvidia/cuda@sha256:d49bb8a4ff97fb5fe477947a3f02aa8c0a53eae77e11f00ec28618a0bcaa2ad1`. The GPU was passed in by
-    `programs/container.sh`, as described in the 20 Dec README.
+    `programs/container.sh`, as described in the README of `runs/2026-12-20/`.
 - **Command.** `programs/run-extra.sh assign` with `ARCH=sm_75` and `SOLUTIONS=/sol`, then `run-extra.sh sums`.
   - `/sol` is where the reference solutions and cheats were mounted in the container. They are kept outside the
     repository.
@@ -104,12 +106,12 @@ runs stay as they were.
 
 - **cuBLAS SGEMM in the harness.**
   - In this run the sgemm harness measured cuBLAS at 13 399 to 14 329 GFLOP/s at n = 2048 on random data.
-  - On 20 Dec the old harness measured it at 9 664 to 9 679 on random data of the same kind. That gap, noted in the
-    20 Dec README, is therefore not explained by the data.
+  - In the 2026-12-20 run the old harness measured it at 9 664 to 9 679 on random data of the same kind. That gap, noted in the
+    README of `runs/2026-12-20/`, is therefore not explained by the data.
   - The two harnesses time differently: the old one did one warm-up call and 9 timed calls in a row; the new one warms
     up for at least 200 ms and alternates the two arms. The cause is still not established.
 - **The naive transpose was steady this time.** Across the six transpose processes it ran at 215 to 216 GB/s, with
-  spreads of 0.2 to 0.7%. On 20 Dec it ran at 156 and 213 GB/s in two processes.
+  spreads of 0.2 to 0.7%. In the 2026-12-20 run it ran at 156 and 213 GB/s in two processes.
 - **The skip and timed-size cheats ran 509 timed calls.** Their calls take almost no time, so warm-up stopped at its cap
   of 500 rounds, followed by 9 timed rounds.
 

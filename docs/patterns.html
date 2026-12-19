@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallel patterns · GPU from the inside</title>
+<meta name="description" content="Scan, histogram, stencil and sparse matrix–vector product on a GPU: hand-written kernels beside CUB, Thrust and cuSPARSE, with models, runs recorded on an RTX 2080 Ti and a live histogram on your GPU.">
+<link rel="alternate" hreflang="ru" href="ru/patterns.html">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="site.css">
+<script>try{var t=JSON.parse(localStorage.getItem('gft.theme'));if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23b0591f'/%3E%3Crect x='3' y='3' width='4' height='4' fill='%23fff'/%3E%3Crect x='9' y='3' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='3' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3Crect x='9' y='9' width='4' height='4' fill='%23fff' opacity='.6'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top"><div class="w"><a class="brand" href="index.html">GPU from the inside</a><nav class="die" aria-label="Chapters"><a href="workers.html" aria-label="1. A thousand slow workers" title="1. A thousand slow workers" data-t="1. A thousand slow workers" class="">1</a><a href="warp.html" aria-label="2. Inside a warp" title="2. Inside a warp" data-t="2. Inside a warp" class="">2</a><a href="memory.html" aria-label="3. How a warp reads memory" title="3. How a warp reads memory" data-t="3. How a warp reads memory" class="">3</a><a href="shared.html" aria-label="4. Shared memory and banks" title="4. Shared memory and banks" data-t="4. Shared memory and banks" class="">4</a><a href="reduction.html" aria-label="5. Reduction in seven steps" title="5. Reduction in seven steps" data-t="5. Reduction in seven steps" class="">5</a><a href="matmul.html" aria-label="6. Matrix multiply" title="6. Matrix multiply" data-t="6. Matrix multiply" class="">6</a><a href="tensor.html" aria-label="7. Tensor cores and precision" title="7. Tensor cores and precision" data-t="7. Tensor cores and precision" class="">7</a><a href="fusion.html" aria-label="8. Fusion" title="8. Fusion" data-t="8. Fusion" class="">8</a><a href="profiling.html" aria-label="9. Profiling and the roofline" title="9. Profiling and the roofline" data-t="9. Profiling and the roofline" class="">9</a><a href="async.html" aria-label="10. Asynchrony" title="10. Asynchrony" data-t="10. Asynchrony" class="">10</a><a href="attention.html" aria-label="11. Attention, tile by tile" title="11. Attention, tile by tile" data-t="11. Attention, tile by tile" class="">11</a><a href="backend.html" aria-label="12. A GPU backend for your compiler" title="12. A GPU backend for your compiler" data-t="12. A GPU backend for your compiler" class="">12</a><a href="races.html" aria-label="13. Data races on GPUs" title="13. Data races on GPUs" data-t="13. Data races on GPUs" class="">13</a><a href="patterns.html" aria-label="14. Parallel patterns" title="14. Parallel patterns" data-t="14. Parallel patterns" class="on" aria-current="page">14</a><a href="multigpu.html" aria-label="15. Many GPUs" title="15. Many GPUs" data-t="15. Many GPUs" class="">15</a></nav><a href="index.html#contents" class="lang chl">Chapters</a><a href="exercises.html" class="lang">Exercises</a><a href="glossary.html" class="lang">Glossary</a><a href="instructors.html" class="lang">Instructors</a><button class="theme" type="button" aria-label="Dark theme" title="Dark theme" aria-pressed="false"><span aria-hidden="true">◐</span></button><span class="lang lsw"><span lang="en" aria-current="true">EN</span> <span aria-hidden="true">·</span> <a href="ru/patterns.html" lang="ru" hreflang="ru">RU</a></span></div></header>
+<nav class="toc" aria-label="On this page"><div class="w"><span class="mins">About 35 min</span><a href="#guess">Before reading on: one kernel per step</a><a href="#scan">Scan: from log₂ n passes to one</a><a href="#histogram">Histogram: where the atomics go</a><a href="#stencil">Stencil: the tile that the caches already make</a><a href="#spmv-guess">Before reading on: rows of very different lengths</a><a href="#spmv">SpMV: the shape of the rows decides</a><a href="#libraries">The library beside the hand-written kernel</a><a href="#live">Live: a histogram on your GPU</a><a href="#compiler">Patterns in compilers</a></div></nav>
+<main id="main">
+
+<style>
+.pt-fig{min-height:250px}
+.pt-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.pt-key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.pt-arr{font:13px/1.7 "IBM Plex Mono",monospace;overflow-x:auto;margin-top:10px}
+.pt-arr span{display:inline-block;min-width:2.2em;text-align:center;border:1px solid var(--ln);margin:0 -1px -1px 0;padding:0 2px;background:var(--s1)}
+.pt-arr span.on{background:color-mix(in srgb,var(--cu) 26%,var(--s1));border-color:var(--cu)}
+.pt-arr b{display:inline-block;width:6.5em;font-weight:500;color:var(--mut)}
+.pt-tab td,.pt-tab th{font-variant-numeric:tabular-nums}
+.pt-tab td.n,.pt-tab th.n{text-align:right}.pt-tab th{white-space:normal;hyphens:auto;overflow-wrap:anywhere}@media(min-width:601px){.pt-tab th,.pt-tab td{padding-left:6px;padding-right:6px}}@media(max-width:600px){.pt-tab td.n{text-align:start}}.pt-tab .m{font-size:13px}.pt-tab code{overflow-wrap:anywhere}
+@media(forced-colors:active){.pt-key i,.pt-arr span.on{forced-color-adjust:none}}
+@media(max-width:520px){.pt-arr b{display:block;width:auto}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 14</div>
+<h1>Parallel patterns: scan, histogram, stencil, SpMV</h1>
+<p class="lead">Chapter 5 turned one sum into eight kernels. Four other patterns come up in almost every GPU program. A <b><a href="glossary.html#g-scan">scan</a></b> gives every element the sum of all elements before it. A <b><a href="glossary.html#g-histogram">histogram</a></b> counts how often each value occurs. A <b><a href="glossary.html#g-stencil">stencil</a></b> updates every point of a grid from its neighbours. A <b>sparse matrix–vector product</b> (<a href="glossary.html#g-spmv">SpMV</a>) multiplies a matrix that is mostly zeros by a vector. For each, this chapter writes the kernel by hand and sets a library call beside it. CUB, Thrust and cuSPARSE come with the CUDA Toolkit.</p>
+<div class="cg"><h2 class="cg-h">After this chapter you can</h2><ul><li>trace a work-efficient scan through its tile scans and the scan of the tile totals, and count the passes over memory each scan makes;</li><li>choose between global atomics, privatisation in shared memory and a library call for a histogram, given the data;</li><li>place a stencil on the roofline from its bytes per point and say what a shared-memory tile can still save;</li><li>pick a CSR SpMV kernel from the row-length profile of a matrix.</li></ul></div>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hT" style="margin-bottom:14px"></div>
+  <div class="row" id="hX" style="margin-bottom:10px"></div>
+  <div class="fig pt-fig" id="hF"><svg id="hG" role="img" aria-label="The pattern chosen above, drawn on a small example"></svg></div>
+  <div id="hA"></div>
+  <p class="cap" id="hC"></p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w g2">
+<div>
+<h2 id="guess">Before reading on: one kernel per step</h2>
+<p>The widget at the top shows the simplest scan, the Hillis–Steele scan. At step <i>k</i> every element adds the element 2<sup><i>k</i>−1</sup> places to its left, and after log₂ n steps every element holds its prefix sum. On the GPU each step is one kernel launch that reads the whole array from memory and writes the whole array back.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/scan.cu#L24">programs/14-patterns/scan.cu · 24-28</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">template</span> &lt;<span class="k">class</span> V&gt;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">hs_step</span>(<span class="k">const</span> V* in, V* out, <span class="t">int</span> n, <span class="t">int</span> d) {  <span class="c">// one Hillis-Steele step</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (i &lt; n) out[i] = i &gt;= d ? in[i] + in[i - d] : in[i];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+<p>CUB's <code>DeviceScan::InclusiveSum</code> scans the same array in a single pass. It reads every element once and writes it once. Both are <a href="glossary.html#g-memory-bound">memory-bound</a>, like the <a href="glossary.html#g-reduction">reductions</a> of chapter 5.</p>
+</div>
+<div class="co predict" id="p-scan" data-right="c">
+  <div class="h">Predict</div>
+  <p id="optq1">For n = 2<sup>26</sup> integers, how many times faster is CUB's scan than the Hillis–Steele scan?</p>
+  <div class="opts" role="group" aria-labelledby="optq1">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>about 2 times, since both read and write the whole array</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>about 5 times, since a launch costs a few microseconds each</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>about 25 to 30 times</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Hillis–Steele makes log₂ 2<sup>26</sup> = 26 passes over memory, and CUB makes one, so the ratio should be close to 26. The recorded run gives <span id="psA"></span>.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="scan-sec">
+<div class="w g2">
+  <div>
+    <h2 id="scan">Scan: from log₂ n passes to one</h2>
+    <p>A scan can be work-efficient, with about 2n additions and a constant number of passes over memory, against n log₂ n additions and log₂ n passes for Hillis–Steele. The course's version has three phases. Each block of 256 threads scans a <a href="glossary.html#g-tile">tile</a> of 1024 elements in <a href="glossary.html#g-shared-memory">shared memory</a>, four per thread, with a warp <a href="glossary.html#g-shuffle">shuffle</a> for the thread totals (chapter 2). It writes the tile's total to a small array. That array is scanned the same way, and a last kernel adds each tile's offset to its elements. The data crosses memory twice, in the tile pass and in the add pass.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/scan.cu#L40">programs/14-patterns/scan.cu · 40-66</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">template</span> &lt;<span class="k">class</span> V&gt;
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">scan_tile</span>(<span class="k">const</span> V* in, V* out, V* sums, <span class="t">int</span> n) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> V s[TILE + TILE / <span class="n">32</span>];  <span class="c">// one pad slot per 32 elements against bank conflicts</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> V wsum[T / <span class="n">32</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> base = <span class="v">blockIdx</span>.x * TILE, t = <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">auto</span> at = [](<span class="t">int</span> k) { <span class="k">return</span> k + k / <span class="n">32</span>; };
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = t; k &lt; TILE; k += T) s[<span class="f">at</span>(k)] = base + k &lt; n ? in[base + k] : <span class="f">V</span>(<span class="n">0</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>V x[ITEMS];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; ITEMS; j++) x[j] = s[<span class="f">at</span>(t * ITEMS + j)];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">1</span>; j &lt; ITEMS; j++) x[j] += x[j - <span class="n">1</span>];      <span class="c">// serial scan of this thread&#x27;s items</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span>V incl = <span class="f">warp_inclusive</span>(x[ITEMS - <span class="n">1</span>]);                <span class="c">// scan of the thread totals in the warp</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> ((t &amp; <span class="n">31</span>) == <span class="n">31</span>) wsum[t / <span class="n">32</span>] = incl;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t &lt; <span class="n">32</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span>V w = t &lt; T / <span class="n">32</span> ? wsum[t] : <span class="f">V</span>(<span class="n">0</span>);
+</span><span class="ln" style="--i:4"><span class="in">    </span>w = <span class="f">warp_inclusive</span>(w);                               <span class="c">// scan of the warp totals</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (t &lt; T / <span class="n">32</span>) wsum[t] = w;
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span>V off = incl - x[ITEMS - <span class="n">1</span>] + (t &gt;= <span class="n">32</span> ? wsum[t / <span class="n">32</span> - <span class="n">1</span>] : <span class="f">V</span>(<span class="n">0</span>));
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> j = <span class="n">0</span>; j &lt; ITEMS; j++) s[<span class="f">at</span>(t * ITEMS + j)] = x[j] + off;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = t; k &lt; TILE; k += T)
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (base + k &lt; n) out[base + k] = s[<span class="f">at</span>(k)];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (t == T - <span class="n">1</span>) sums[<span class="v">blockIdx</span>.x] = s[<span class="f">at</span>(TILE - <span class="n">1</span>)];
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+    <p>CUB's scan avoids the second crossing. Each block scans its tile and publishes the tile's total. The next block waits for its predecessors' totals, looking back over them, and adds them before it writes. This scheme is called <b><a href="glossary.html#g-lookback">decoupled look-back</a></b> (an NVIDIA technical report of 2016 describes it). A tile waits only for totals, which are a few bytes, so the blocks stay busy while the data passes through once.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="sL"></div>
+    <div id="sM" style="margin-bottom:10px"></div>
+    <div class="fig" id="sF" data-gate="p-scan"><svg id="sG" role="img" aria-label="Recorded scan bandwidth against the number of elements, three variants"></svg></div>
+    <div class="pt-key" id="sK"></div>
+    <p class="cap" id="sT" data-gate="p-scan"></p>
+    <div data-gate="p-scan"><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/14-patterns_scan.tsv">raw record: 14-patterns_scan.tsv</a></div><pre><code># bytes	2 * n * element size (input read once, output written once)
+# error	int32: largest absolute difference; float: largest relative difference to a double scan
+table	scan
+type	variant	n	ms	gbps	max_err	check
+int32	hillis_steele	65536	0.0318	16.5	0.00e+00	ok
+int32	block_scan	65536	0.0079	66.1	0.00e+00	ok
+int32	cub	65536	0.0081	64.8	0.00e+00	ok
+int32	hillis_steele	262144	0.0521	40.3	0.00e+00	ok
+int32	block_scan	262144	0.0098	214.9	0.00e+00	ok
+int32	cub	262144	0.0098	213.5	0.00e+00	ok
+int32	hillis_steele	1048576	0.3543	23.7	0.00e+00	ok
+int32	block_scan	1048576	0.0268	312.8	0.00e+00	ok
+int32	cub	1048576	0.0209	402.1	0.00e+00	ok
+int32	hillis_steele	4194304	1.4766	22.7	0.00e+00	ok
+int32	block_scan	4194304	0.1372	244.5	0.00e+00	ok
+int32	cub	4194304	0.0696	481.9	0.00e+00	ok
+int32	hillis_steele	16777216	6.5311	20.6	0.00e+00	ok
+int32	block_scan	16777216	0.5141	261.1	0.00e+00	ok
+int32	cub	16777216	0.2583	519.5	0.00e+00	ok
+int32	hillis_steele	67108864	28.9369	18.6	0.00e+00	ok
+int32	block_scan	67108864	2.0351	263.8	0.00e+00	ok
+int32	cub	67108864	1.0179	527.5	0.00e+00	ok</code></pre></div></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="hist-sec">
+<div class="w g2">
+  <div>
+    <h2 id="histogram">Histogram: where the atomics go</h2>
+    <p>A histogram of bytes has 256 counters. In the simplest kernel every thread reads its bytes and does one <code>atomicAdd</code> on a counter in global memory per byte. Chapter 13 <a href="glossary.html#g-privatisation">privatised</a> the counters: each block counts into its own 256 counters in shared memory, and at the end it adds them to the global histogram, 256 <a href="glossary.html#g-atomic">atomics</a> per block instead of one per byte. CUB's <code>DeviceHistogram::HistogramEven</code> is the library call.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/histogram.cu#L22">programs/14-patterns/histogram.cu · 22-40</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="c">// Each thread reads 4 bytes at a time; n is a multiple of 4.</span>
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">hist_global</span>(<span class="k">const</span> <span class="t">uint32_t</span>* in, <span class="k">unsigned</span>* hist, <span class="t">int</span> words) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x; i &lt; words; i += <span class="v">gridDim</span>.x * <span class="v">blockDim</span>.x) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">uint32_t</span> w = in[i];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; <span class="n">4</span>; k++) <span class="f">atomicAdd</span>(&amp;hist[(w &gt;&gt; (<span class="n">8</span> * k)) &amp; <span class="n">255</span>], <span class="n">1u</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">hist_shared</span>(<span class="k">const</span> <span class="t">uint32_t</span>* in, <span class="k">unsigned</span>* hist, <span class="t">int</span> words) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="k">unsigned</span> h[<span class="n">256</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="v">threadIdx</span>.x; k &lt; <span class="n">256</span>; k += <span class="v">blockDim</span>.x) h[k] = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> i = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x; i &lt; words; i += <span class="v">gridDim</span>.x * <span class="v">blockDim</span>.x) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="t">uint32_t</span> w = in[i];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> k = <span class="n">0</span>; k &lt; <span class="n">4</span>; k++) <span class="f">atomicAdd</span>(&amp;h[(w &gt;&gt; (<span class="n">8</span> * k)) &amp; <span class="n">255</span>], <span class="n">1u</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = <span class="v">threadIdx</span>.x; k &lt; <span class="n">256</span>; k += <span class="v">blockDim</span>.x)
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">if</span> (h[k]) <span class="f">atomicAdd</span>(&amp;hist[k], h[k]);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+    <p>The program counts three kinds of data. On uniform data every byte value is equally likely. On skewed data byte k occurs with probability 2<sup>−(k+1)</sup>, so half the bytes fall into bin 0 and a quarter into bin 1. On single-value data every byte is the same, and all updates go to one counter. The widget at the top draws one warp's bytes for each kind.</p>
+    <p id="hP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="gL"></div>
+    <div id="gM" style="margin-bottom:12px"></div>
+    <div id="gB"></div>
+    <p class="cap" id="gT"></p>
+    <table class="stack pt-tab" style="margin-top:14px"><thead><tr><th>Variant</th><th class="n">uniform</th><th class="n">skewed</th><th class="n">single</th></tr></thead><tbody id="gTab"></tbody></table>
+    <p class="cap" id="gU"></p>
+    <details class="reveal"><summary>The raw record</summary><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/14-patterns_histogram.tsv">raw record: 14-patterns_histogram.tsv</a></div><pre><code># bytes	n input bytes read once
+# grid	544 blocks of 256 threads for the two hand-written kernels
+table	histogram
+data	variant	n	ms	gbps	check
+uniform	global_atomics	16777216	4.5254	3.7	ok
+uniform	shared_private	16777216	0.0413	406.1	ok
+uniform	cub	16777216	0.0472	355.2	ok
+uniform	global_atomics	67108864	18.0884	3.7	ok
+uniform	shared_private	67108864	0.1532	438.0	ok
+uniform	cub	67108864	0.1628	412.3	ok
+uniform	global_atomics	268435456	72.3306	3.7	ok
+uniform	shared_private	268435456	0.6584	407.7	ok
+uniform	cub	268435456	0.6164	435.5	ok
+skewed	global_atomics	16777216	7.0356	2.4	ok
+skewed	shared_private	16777216	0.1414	118.6	ok
+skewed	cub	16777216	0.0958	175.1	ok
+skewed	global_atomics	67108864	28.1219	2.4	ok
+skewed	shared_private	67108864	0.5431	123.6	ok
+skewed	cub	67108864	0.3475	193.1	ok
+skewed	global_atomics	268435456	112.4689	2.4	ok
+skewed	shared_private	268435456	2.1516	124.8	ok
+skewed	cub	268435456	1.3540	198.2	ok
+single	global_atomics	16777216	9.2533	1.8	ok
+single	shared_private	16777216	0.2703	62.1	ok
+single	cub	16777216	0.0407	411.9	ok
+single	global_atomics	67108864	36.9954	1.8	ok
+single	shared_private	67108864	1.0609	63.3	ok
+single	cub	67108864	0.1270	528.5	ok
+single	global_atomics	268435456	147.9619	1.8	ok
+single	shared_private	268435456	4.2210	63.6	ok
+single	cub	268435456	0.4731	567.4	ok</code></pre></div></details>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="stencil-sec">
+<div class="w g2">
+  <div>
+    <h2 id="stencil">Stencil: the tile that the caches already make</h2>
+    <p>One sweep of a 5-point Jacobi stencil replaces every interior point of a 4096 × 4096 grid with the mean of its four neighbours. Each point needs five values and does four floating-point operations. Every value is read by five threads, so a kernel that reads only from DRAM and reuses nothing would move 4 × 5 bytes in and 4 bytes out, 24 bytes per point. With perfect reuse it moves 8, each value read once and written once. Either way the <a href="glossary.html#g-intensity">intensity</a> is far below the <a href="glossary.html#g-ridge">ridge point</a> of chapter 9, so the stencil is memory-bound.</p>
+    <p>The tiled kernel loads a 32 × 8 tile plus a one-point <a href="glossary.html#g-halo">halo</a> into shared memory, as the widget at the top shows, and then reads the neighbours from there. The naive kernel reads all five values from global memory and leaves the reuse to the <a href="glossary.html#g-l2">L1 and L2 caches</a>.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/stencil.cu#L18">programs/14-patterns/stencil.cu · 18-37</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">naive</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> x = <span class="v">blockIdx</span>.x * BX + <span class="v">threadIdx</span>.x, y = <span class="v">blockIdx</span>.y * BY + <span class="v">threadIdx</span>.y, i = y * N + x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (x == <span class="n">0</span> || y == <span class="n">0</span> || x == N - <span class="n">1</span> || y == N - <span class="n">1</span>) { out[i] = in[i]; <span class="k">return</span>; }
+</span><span class="ln" style="--i:2"><span class="in">  </span>out[i] = <span class="f">jacobi</span>(in[i - N], in[i + N], in[i - <span class="n">1</span>], in[i + <span class="n">1</span>]);
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">tiled</span>(<span class="k">const</span> <span class="t">float</span>* in, <span class="t">float</span>* out) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">__shared__</span> <span class="t">float</span> s[BY + <span class="n">2</span>][BX + <span class="n">2</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> tx = <span class="v">threadIdx</span>.x, ty = <span class="v">threadIdx</span>.y;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> x = <span class="v">blockIdx</span>.x * BX + tx, y = <span class="v">blockIdx</span>.y * BY + ty, i = y * N + x;
+</span><span class="ln" style="--i:2"><span class="in">  </span>s[ty + <span class="n">1</span>][tx + <span class="n">1</span>] = in[i];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="c">// The halo: one row above and below, one column left and right (inside the grid only).</span>
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (ty == <span class="n">0</span> &amp;&amp; y &gt; <span class="n">0</span>) s[<span class="n">0</span>][tx + <span class="n">1</span>] = in[i - N];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (ty == BY - <span class="n">1</span> &amp;&amp; y &lt; N - <span class="n">1</span>) s[BY + <span class="n">1</span>][tx + <span class="n">1</span>] = in[i + N];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (tx == <span class="n">0</span> &amp;&amp; x &gt; <span class="n">0</span>) s[ty + <span class="n">1</span>][<span class="n">0</span>] = in[i - <span class="n">1</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (tx == BX - <span class="n">1</span> &amp;&amp; x &lt; N - <span class="n">1</span>) s[ty + <span class="n">1</span>][BX + <span class="n">1</span>] = in[i + <span class="n">1</span>];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">__syncthreads</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (x == <span class="n">0</span> || y == <span class="n">0</span> || x == N - <span class="n">1</span> || y == N - <span class="n">1</span>) { out[i] = s[ty + <span class="n">1</span>][tx + <span class="n">1</span>]; <span class="k">return</span>; }
+</span><span class="ln" style="--i:2"><span class="in">  </span>out[i] = <span class="f">jacobi</span>(s[ty][tx + <span class="n">1</span>], s[ty + <span class="n">2</span>][tx + <span class="n">1</span>], s[ty + <span class="n">1</span>][tx], s[ty + <span class="n">1</span>][tx + <span class="n">2</span>]);
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="tL"></div>
+    <div class="kv" id="tKV"></div>
+    <p class="cap" id="tT"></p>
+    <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/14-patterns_stencil.tsv">raw record: 14-patterns_stencil.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# grid	4096 x 4096 float
+# bytes	8 per point (each value read once and written once)
+# flops	4 per point (3 additions, 1 multiplication)
+table	sweep
+variant	ms	gbps	gflops	max_err	check
+naive_global	0.2552	525.9	263.0	0.00e+00	ok
+shared_tile_halo	0.2579	520.4	260.2	0.00e+00	ok
+table	roofline
+quantity	value
+bytes_per_point_min	8
+bytes_per_point_no_reuse	24
+flops_per_point	4
+intensity_flop_per_byte	0.5
+copy_gbps	524.9</code></pre></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="spmv-pred-sec">
+<div class="w g2">
+<div>
+<h2 id="spmv-guess">Before reading on: rows of very different lengths</h2>
+<p>A sparse matrix in <b>CSR</b> form keeps, row after row, the values of its nonzeros and their column indices, plus an array of row starts (the widget at the top, SpMV). The scalar kernel gives each row to one thread, which loops over the row's nonzeros. The vector kernel gives each row to one warp. Its 32 lanes take every 32nd nonzero of the row, and a shuffle adds up their parts.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/spmv.cu#L26">programs/14-patterns/spmv.cu · 26-40</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">spmv_scalar</span>(<span class="k">const</span> <span class="t">int</span>* rp, <span class="k">const</span> <span class="t">int</span>* ci, <span class="k">const</span> <span class="t">float</span>* v, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> r = <span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (r &gt;= ROWS) <span class="k">return</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = rp[r]; k &lt; rp[r + <span class="n">1</span>]; k++) acc += v[k] * x[ci[k]];
+</span><span class="ln" style="--i:2"><span class="in">  </span>y[r] = acc;
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0"><span class="k">__global__</span> <span class="t">void</span> <span class="f">spmv_vector</span>(<span class="k">const</span> <span class="t">int</span>* rp, <span class="k">const</span> <span class="t">int</span>* ci, <span class="k">const</span> <span class="t">float</span>* v, <span class="k">const</span> <span class="t">float</span>* x, <span class="t">float</span>* y) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">int</span> r = (<span class="v">blockIdx</span>.x * <span class="v">blockDim</span>.x + <span class="v">threadIdx</span>.x) / <span class="n">32</span>, lane = <span class="v">threadIdx</span>.x &amp; <span class="n">31</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (r &gt;= ROWS) <span class="k">return</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="t">float</span> acc = <span class="n">0</span>;
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> k = rp[r] + lane; k &lt; rp[r + <span class="n">1</span>]; k += <span class="n">32</span>) acc += v[k] * x[ci[k]];
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="t">int</span> o = <span class="n">16</span>; o &gt; <span class="n">0</span>; o &gt;&gt;= <span class="n">1</span>) acc += <span class="f">__shfl_down_sync</span>(0xffffffffu, acc, o);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (lane == <span class="n">0</span>) y[r] = acc;
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+<p>The program builds two matrices with 2<sup>20</sup> rows each. In the uniform one every row has 4 to 12 nonzeros. In the power-law one the row lengths follow a Pareto law: <span id="pwS"></span></p>
+</div>
+<div class="co predict" id="p-spmv" data-right="c">
+  <div class="h">Predict</div>
+  <p id="optq2">On the power-law matrix, how do the two kernels compare?</p>
+  <div class="opts" role="group" aria-labelledby="optq2">
+    <button class="btn" data-o="a" aria-pressed="false"><b>A</b><span class="vh">. </span>the scalar kernel is faster, because most rows are short and in the vector kernel most lanes of a warp have nothing to do</button>
+    <button class="btn" data-o="b" aria-pressed="false"><b>B</b><span class="vh">. </span>about the same, because both read the same nonzeros once</button>
+    <button class="btn" data-o="c" aria-pressed="false"><b>C</b><span class="vh">. </span>the vector kernel is several times faster</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> In the scalar kernel a warp stays in its loop until its longest row is done (chapter 2), and the longest rows run on a single thread each. With some rows thousands of nonzeros long, the warps that hold them dominate the time. The vector kernel splits every row across 32 lanes. The recorded run: <span id="psB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="spmv-sec">
+<div class="w g2">
+  <div>
+    <h2 id="spmv">SpMV: the shape of the rows decides</h2>
+    <p>SpMV does two floating-point operations per nonzero and reads 8 bytes for it, a value and a column index, plus an element of x at a column that jumps around the vector. It is memory-bound. The program counts the bytes an SpMV cannot avoid: 8 per nonzero, the row starts, x once and y once.</p>
+    <p id="vP" data-gate="p-spmv"></p>
+    <p>cuSPARSE's <code>cusparseSpMV</code> was called with its default CSR algorithm. The record does not say which kernel it ran or how it splits rows, so the reason it leads on both matrices is not in the record either.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="vL"></div>
+    <div id="vB" data-gate="p-spmv"></div>
+    <p class="cap" id="vT" data-gate="p-spmv"></p>
+    <div data-gate="p-spmv"><div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/14-patterns_spmv.tsv">raw record: 14-patterns_spmv.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# rows	1048576 (square matrices)
+# bytes	8 per nonzero + 4 * (rows + 1) row pointers + 4 * rows for x + 4 * rows for y
+# flops	2 per nonzero
+table	matrices
+matrix	nnz	mean_row	max_row	rows_over_32
+uniform	8386706	8.00	12	0
+powerlaw	8093875	7.72	65536	25678
+table	spmv
+matrix	variant	ms	gbps	gflops	max_rel_err	check
+uniform	scalar_thread_per_row	0.6533	122.0	25.7	2.35e-07	ok
+uniform	vector_warp_per_row	0.5837	136.5	28.7	1.75e-07	ok
+uniform	cusparse	0.2580	308.8	65.0	2.26e-07	ok
+powerlaw	scalar_thread_per_row	2.8103	27.5	5.8	4.94e-06	ok
+powerlaw	vector_warp_per_row	0.6881	112.4	23.5	2.68e-07	ok
+powerlaw	cusparse	0.2540	304.5	63.7	6.84e-07	ok</code></pre></div></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="lib-sec">
+<div class="w g2">
+  <div>
+    <h2 id="libraries">The library beside the hand-written kernel</h2>
+    <p>Every pattern above has a library call. CUB provides block-wide and device-wide primitives for CUDA C++, such as scans, histograms, reductions, sorts and selections. Thrust puts an interface in the style of the C++ standard library on top of it, so a sort is one line. cuSPARSE does sparse linear algebra. The table sets the best hand-written kernel of each pattern beside the library, from the records of this chapter.</p>
+<div class="codebox"><div class="bar"><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/programs/14-patterns/thrust.cu#L42">programs/14-patterns/thrust.cu · 42-51</a><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:3"><code class="lang-cuda"><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="t">int</span> rep = <span class="n">0</span>; rep &lt; <span class="n">13</span>; rep++) {  <span class="c">// a fresh unsorted copy before every sort, outside the timing</span>
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaMemcpy</span>(keys, src, n * <span class="n">4</span>, cudaMemcpyDeviceToDevice));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(a));
+</span><span class="ln" style="--i:6"><span class="in">      </span>thrust::<span class="f">sort</span>(thrust::device, keys, keys + n);
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaEventRecord</span>(b));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaEventSynchronize</span>(b));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="t">float</span> ms;
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">CK</span>(<span class="f">cudaEventElapsedTime</span>(&amp;ms, a, b));
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="k">if</span> (rep &gt;= <span class="n">2</span>) t.<span class="f">push_back</span>(ms);  <span class="c">// the first two are warm-up</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span>}</span></code></pre></div>
+    <p id="lP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <table class="stack pt-tab" data-gate="p-spmv"><thead><tr><th>Pattern, library · hand-written kernel</th><th class="n">hand, GB/s</th><th class="n">library, GB/s</th><th class="n">÷</th></tr></thead><tbody id="lTab"></tbody></table>
+    <p class="cap" id="lT"></p>
+    <div class="run"><div class="rh"><span><span class="tag rec">recorded</span> on NVIDIA GeForce RTX 2080 Ti, 2026-12-20</span><a href="https://github.com/apaznikov/gpu-from-the-inside/blob/main/runs/2026-12-20/14-patterns_thrust.tsv">raw record: 14-patterns_thrust.tsv</a></div><pre><code># device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+table	thrust
+operation	variant	n	ms	rate	unit	check
+sort	thrust_sort_uint32	16777216	1.829	9.175	gkeys_per_s	ok
+reduce	ch5_unrolled_last_warp_one_pass	33554432	0.2358	569.3	gbps	ok
+reduce	ch5_warp_shuffle_one_pass	33554432	0.2461	545.4	gbps	ok
+reduce	ch5_warp_shuffle_two_passes	33554432	0.2485	540.1	gbps	ok
+reduce	thrust_reduce	33554432	0.2510	534.6	gbps	ok</code></pre></div>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Live: a histogram on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>Your browser counts 2<sup>22</sup> bytes into 256 bins in WGSL, twice: with <code>atomicAdd</code> on the histogram in a storage buffer, and with a private histogram per workgroup in <code>var&lt;workgroup&gt;</code> memory that is added to the storage buffer at the end. Each runs on uniform bytes and on bytes that are all the same. The page checks every count against the CPU.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<div class="codebox"><div class="bar"><span>histogram.wgsl</span><button class="copy" type="button">Copy</button></div><pre id="bK" class="wrap" style="--h:3"><code class="lang-wgsl"><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">0</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read</span>&gt; data: <span class="t">array</span>&lt;<span class="t">u32</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="v">@group</span>(<span class="n">0</span>) <span class="v">@binding</span>(<span class="n">1</span>) <span class="k">var</span>&lt;<span class="t">storage</span>, <span class="t">read_write</span>&gt; hist: <span class="t">array</span>&lt;<span class="t">atomic</span>&lt;<span class="t">u32</span>&gt;, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0"><span class="k">var</span>&lt;<span class="t">workgroup</span>&gt; h: <span class="t">array</span>&lt;<span class="t">atomic</span>&lt;<span class="t">u32</span>&gt;, <span class="n">256</span>&gt;;
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">global_atomics</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:18"><span class="in">                  </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> i = g.x; i &lt; <span class="f">arrayLength</span>(&amp;data); i += nw.x * <span class="n">256u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> w = data[i];                       <span class="c">// four bytes per word</span>
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4u</span>; k++) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">atomicAdd</span>(&amp;hist[(w &gt;&gt; (<span class="n">8u</span> * k)) &amp; <span class="n">255u</span>], <span class="n">1u</span>);
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:0">}
+</span><span class="ln" style="--i:0">
+</span><span class="ln" style="--i:0"><span class="v">@compute</span> <span class="v">@workgroup_size</span>(<span class="n">256</span>)
+</span><span class="ln" style="--i:0"><span class="k">fn</span> <span class="f">privatised</span>(<span class="v">@builtin</span>(global_invocation_id) g: <span class="t">vec3u</span>,
+</span><span class="ln" style="--i:14"><span class="in">              </span><span class="v">@builtin</span>(local_invocation_index) t: <span class="t">u32</span>,
+</span><span class="ln" style="--i:14"><span class="in">              </span><span class="v">@builtin</span>(num_workgroups) nw: <span class="t">vec3u</span>) {
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">atomicStore</span>(&amp;h[t], <span class="n">0u</span>);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">for</span> (<span class="k">var</span> i = g.x; i &lt; <span class="f">arrayLength</span>(&amp;data); i += nw.x * <span class="n">256u</span>) {
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">let</span> w = data[i];
+</span><span class="ln" style="--i:4"><span class="in">    </span><span class="k">for</span> (<span class="k">var</span> k = <span class="n">0u</span>; k &lt; <span class="n">4u</span>; k++) {
+</span><span class="ln" style="--i:6"><span class="in">      </span><span class="f">atomicAdd</span>(&amp;h[(w &gt;&gt; (<span class="n">8u</span> * k)) &amp; <span class="n">255u</span>], <span class="n">1u</span>);
+</span><span class="ln" style="--i:4"><span class="in">    </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span>}
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="f">workgroupBarrier</span>();
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">let</span> c = <span class="f">atomicLoad</span>(&amp;h[t]);
+</span><span class="ln" style="--i:2"><span class="in">  </span><span class="k">if</span> (c &gt; <span class="n">0u</span>) { <span class="f">atomicAdd</span>(&amp;hist[t], c); }
+</span><span class="ln" style="--i:0">}</span></code></pre></div>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Patterns in compilers</h2>
+    <p>Triton has the patterns as operations on a block: <code>tl.cumsum</code> and <code>tl.associative_scan</code> for scans, and <code>tl.histogram</code>. The compiler lowers them to shuffles and shared memory inside one program instance, which plays the role of a block. A scan or histogram over a whole tensor still needs the steps of this chapter across blocks, and libraries such as CUB do that part.</p>
+    <p>Stencils are where compilers do the most. Halide and polyhedral tools such as PPCG choose tiles and halos for loop nests like the Jacobi sweep, and they can also fuse several sweeps into one tile, which a cache alone does not do.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>On this GPU the shared-memory tile did not make the 5-point stencil faster. Name two changes to the stencil after which an explicit tile could pay off, and say why.</p>
+    <details class="reveal"><summary>One way to see it</summary><p>The tile pays when the caches cannot hold the reuse. A wider stencil, such as 9 or 25 points, reads each value many more times, from rows further apart. A 3D stencil reuses values across planes that are a whole plane of memory apart, so the reuse distance is far larger than L1 holds. Running several sweeps on a tile before writing it back (temporal blocking, blocking in time) cuts DRAM traffic below the 8 bytes per point of one sweep, which no cache does for you, because each sweep's result has to be written somewhere before the next sweep reads it. In all three the explicit tile keeps data on chip that the caches would lose.</p></details>
+    </div>
+  </div>
+  <div>
+<div class="codebox"><div class="bar"><span>Triton: a scan and a histogram of one block</span><button class="copy" type="button">Copy</button></div><pre class="wrap" style="--h:2"><code class="lang-python"><span class="ln" style="--i:0">x = tl.<span class="f">load</span>(ptr + offs, mask=offs &lt; n, other=<span class="n">0</span>)
+</span><span class="ln" style="--i:0">prefix = tl.<span class="f">cumsum</span>(x, axis=<span class="n">0</span>)          <span class="c"># inclusive scan</span>
+</span><span class="ln" style="--i:0">counts = tl.<span class="f">histogram</span>(x, <span class="n">256</span>)          <span class="c"># 256 bins</span>
+</span><span class="ln" style="--i:0">tl.<span class="f">store</span>(out + offs, prefix, mask=offs &lt; n)</span></code></pre></div>
+    <p class="cap">Inside one Triton program the scan and the histogram cover one block of elements. Joining the blocks of a whole array takes another pass or a look-back, as in CUB.</p>
+  </div>
+</div>
+</section>
+
+<div class="band exl"><div class="w"><p class="exlink"><a href="exercises.html#ex-patterns">Exercise 14, for this chapter →</a></p></div></div>
+</main>
+<nav class="band pn-wrap" aria-label="Previous and next page"><div class="w pn"><a href="races.html"><span>Previous</span>Data races on GPUs</a><a class="nx" href="multigpu.html"><span>Next</span>Many GPUs</a></div></nav>
+<footer class="band ft"><div class="w"><p>Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.</p><p>Text and diagrams CC BY 4.0, code MIT. <a href="https://github.com/apaznikov/gpu-from-the-inside">Source, programs and runs</a>.</p><p class="fnav"><a href="exercises.html">Exercises</a> · <a href="glossary.html">Glossary</a> · <a href="instructors.html">Instructors</a></p><p class="more">More courses: <a href="https://apaznikov.github.io/compiling-neural-networks/">Compiling neural networks</a> · <a href="https://edu.kisp-lab.org/memory-safety-in-hardware/">Memory Safety with Hardware Capabilities</a> · <a href="https://apaznikov.github.io/teaching/">all courses</a>. <a href="https://apaznikov.github.io/">The author's homepage</a>.</p></div></footer>
+<script>window.I18N={"site": "GPU from the inside", "chapter": "Chapter {0}", "onThisPage": "On this page", "prev": "Previous", "next": "Next", "skip": "Skip to the content", "exercises": "Exercises", "instructors": "Instructors", "glossary": "Glossary", "home": "Overview", "recorded": "recorded", "model": "model", "live": "live, your GPU", "copy": "Copy", "copied": "Copied", "copyFailed": "Copy failed", "right": "Right.", "notQuite": "Not quite.", "source": "source", "rawRecord": "raw record", "recordedOn": "on {0}, {1}", "noWebGPU": "<b>WebGPU is not available in this browser.</b> It needs Chrome or Edge 113+, Safari 26+, or Firefox 141+ on Windows. The page shows the recorded run and the model instead.", "noAdapter": "<b>The browser found no GPU for WebGPU.</b> The page shows the recorded run and the model instead.", "unnamedGPU": "an unnamed GPU", "deviceLost": "<b>The GPU dropped the WebGPU device.</b> Reload the page.", "webgpuOK": "<b>WebGPU works:</b> {0}.", "webgpuFail": "<b>WebGPU failed to start:</b>", "needsJS": "This widget needs JavaScript. The recorded results are in the tables on this page.", "footer": "Every recorded number on these pages is copied from a run stored in the repository, never typed. Live numbers are measured in your browser and stay there.", "license": "Text and diagrams CC BY 4.0, code MIT.", "repo": "Source, programs and runs", "moreCourses": "More courses: {links} · <a href=\"{all}\">all courses</a>. <a href=\"{home}\">The author's homepage</a>.", "notQuiteIs": "Not quite: the answer is {0}.", "firstAnswer": "Your first answer, the one counted: {0}.", "gateNote": "This shows the answer to {0}; answer it first.", "gatePredict": "the Predict", "showAnyway": "Show anyway", "theme": "Dark theme", "navChapters": "Chapters", "navPages": "Previous and next page", "contents": "Contents", "storageBlocked": "This browser blocks site storage: answers are checked, but progress lasts only until you leave this page.", "exFor": "Exercise {0}, for this chapter →", "goalsTitle": "After this chapter you can", "objChapter": "Chapter", "objCan": "Can"};window.CHAPTERS=[{"slug": "workers", "n": 1, "en": ["A thousand slow workers", "What a GPU is built from, grids and blocks, the first measurement"], "ru": ["Тысяча медленных рабочих", "Из чего сделана видеокарта, сетка и блоки, первый замер"]}, {"slug": "warp", "n": 2, "en": ["Inside a warp", "32 threads, one instruction: masks, divergence, shuffles"], "ru": ["Варп изнутри", "32 потока, одна инструкция: маски, расхождение, обмен"]}, {"slug": "memory", "n": 3, "en": ["How a warp reads memory", "Coalescing, strides and alignment"], "ru": ["Как варп читает память", "Коалесцирование, шаг и выравнивание"]}, {"slug": "shared", "n": 4, "en": ["Shared memory and banks", "32 banks, conflicts, the padded tile"], "ru": ["Разделяемая память и банки", "32 банка, конфликты, тайл с дополнением"]}, {"slug": "reduction", "n": 5, "en": ["Reduction in seven steps", "One sum, eight kernels, occupancy"], "ru": ["Редукция за семь шагов", "Одна сумма, восемь ядер, занятость"]}, {"slug": "matmul", "n": 6, "en": ["Matrix multiply", "From naive loops to register tiles"], "ru": ["Умножение матриц", "От наивных циклов до регистровых тайлов"]}, {"slug": "tensor", "n": 7, "en": ["Tensor cores and precision", "FP16 in, FP32 out, and what rounding costs"], "ru": ["Тензорные ядра и точность", "FP16 на входе, FP32 на выходе и цена округления"]}, {"slug": "fusion", "n": 8, "en": ["Fusion", "Why one kernel beats three"], "ru": ["Слияние", "Почему одно ядро быстрее трёх"]}, {"slug": "profiling", "n": 9, "en": ["Profiling and the roofline", "Which roof limits your kernel?"], "ru": ["Профилирование и roofline", "Какая крыша ограничивает ваше ядро?"], "new": true}, {"slug": "async", "n": 10, "en": ["Asynchrony", "Streams, copy engines and overlap"], "ru": ["Асинхронность", "Потоки команд, копирующие движки и перекрытие"], "new": true}, {"slug": "attention", "n": 11, "en": ["Attention, tile by tile", "Online softmax and the FlashAttention idea"], "ru": ["Attention по тайлам", "Онлайн-softmax и идея FlashAttention"], "new": true}, {"slug": "backend", "n": 12, "en": ["A GPU backend for your compiler", "From loops to PTX and SASS"], "ru": ["GPU-бэкенд для своего компилятора", "От циклов до PTX и SASS"]}, {"slug": "races", "n": 13, "en": ["Data races on GPUs", "Barriers, atomics and the race detector"], "ru": ["Гонки данных на GPU", "Барьеры, атомарные операции и детектор гонок"]}, {"slug": "patterns", "n": 14, "en": ["Parallel patterns", "Scan, histogram, stencil, SpMV and their libraries"], "ru": ["Параллельные шаблоны", "Префиксная сумма, гистограмма, трафарет, SpMV и их библиотеки"], "new": true}, {"slug": "multigpu", "n": 15, "en": ["Many GPUs", "Peer copies, PCIe switches and NCCL all-reduce"], "ru": ["Несколько видеокарт", "Копирование между картами, коммутаторы PCIe и all-reduce в NCCL"], "new": true}];</script>
+<script src="data.js"></script>
+<script src="js/common.js"></script>
+<script src="js/patterns.js"></script>
+</body>
+</html>

@@ -164,7 +164,26 @@ details.cr{margin:14px 0 4px}details.cr>summary{cursor:pointer;color:var(--te);f
 </div>
 </section>
 
-<section class="band" id="comp-sec">
+<section class="band" id="libs-sec">
+<div class="w g2">
+  <div>
+    <h2 id="libraries">Записано: cuBLASLt и CUTLASS рядом с ядрами главы</h2>
+    <p>cuBLAS — не единственный путь через библиотеку. <b>cuBLASLt</b> — её низкоуровневый интерфейс умножения матриц: вызывающий описывает операцию и раскладку данных, спрашивает у эвристики алгоритм и может добавить завершающую операцию (epilogue), например смещение или функцию активации. <b>CUTLASS</b> — открытая коллекция шаблонов C++ от NVIDIA для умножения матриц. Она выписывает тайлы этой главы уровень за уровнем, от блока до потока, с конвейером из нескольких стадий. Программа создаёт его SGEMM по умолчанию на ядрах CUDA, без тензорных ядер, из выпуска, указанного в её записи.</p>
+<codefile src="programs/06-matmul/libraries.cu" lang="cuda" lines="69-76"/>
+    <p id="lbP" data-gate="p-err"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lbL"></div>
+    <div id="lbM" style="margin-bottom:10px"></div>
+    <div id="lbB"></div>
+    <p class="cap" id="lbT"></p>
+    <div data-gate="p-err"><runlog src="runs/latest/06-matmul_libraries.tsv" lines="12-29"/></div>
+  </div>
+</div>
+</section>
+
+
+<section class="band alt" id="comp-sec">
 <div class="w">
 <h2 id="compiler">Что ещё делает cuBLAS и кто напишет это за вас</h2>
 <div style="max-width:80ch">

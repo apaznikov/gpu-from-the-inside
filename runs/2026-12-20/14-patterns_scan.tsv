@@ -1,0 +1,49 @@
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# bytes	2 * n * element size (input read once, output written once)
+# error	int32: largest absolute difference; float: largest relative difference to a double scan
+table	scan
+type	variant	n	ms	gbps	max_err	check
+int32	hillis_steele	65536	0.0318	16.5	0.00e+00	ok
+int32	block_scan	65536	0.0079	66.1	0.00e+00	ok
+int32	cub	65536	0.0081	64.8	0.00e+00	ok
+int32	hillis_steele	262144	0.0521	40.3	0.00e+00	ok
+int32	block_scan	262144	0.0098	214.9	0.00e+00	ok
+int32	cub	262144	0.0098	213.5	0.00e+00	ok
+int32	hillis_steele	1048576	0.3543	23.7	0.00e+00	ok
+int32	block_scan	1048576	0.0268	312.8	0.00e+00	ok
+int32	cub	1048576	0.0209	402.1	0.00e+00	ok
+int32	hillis_steele	4194304	1.4766	22.7	0.00e+00	ok
+int32	block_scan	4194304	0.1372	244.5	0.00e+00	ok
+int32	cub	4194304	0.0696	481.9	0.00e+00	ok
+int32	hillis_steele	16777216	6.5311	20.6	0.00e+00	ok
+int32	block_scan	16777216	0.5141	261.1	0.00e+00	ok
+int32	cub	16777216	0.2583	519.5	0.00e+00	ok
+int32	hillis_steele	67108864	28.9369	18.6	0.00e+00	ok
+int32	block_scan	67108864	2.0351	263.8	0.00e+00	ok
+int32	cub	67108864	1.0179	527.5	0.00e+00	ok
+float	hillis_steele	65536	0.0313	16.8	1.92e-07	ok
+float	block_scan	65536	0.0078	67.1	2.01e-07	ok
+float	cub	65536	0.0081	64.8	4.81e-07	ok
+float	hillis_steele	262144	0.0517	40.6	1.92e-07	ok
+float	block_scan	262144	0.0095	219.9	2.01e-07	ok
+float	cub	262144	0.0099	212.1	4.81e-07	ok
+float	hillis_steele	1048576	0.3544	23.7	1.92e-07	ok
+float	block_scan	1048576	0.0267	314.3	2.01e-07	ok
+float	cub	1048576	0.0207	404.5	5.47e-07	ok
+float	hillis_steele	4194304	1.4767	22.7	1.92e-07	ok
+float	block_scan	4194304	0.1372	244.5	2.01e-07	ok
+float	cub	4194304	0.0696	481.9	8.82e-07	ok
+float	hillis_steele	16777216	6.5301	20.6	1.95e-07	ok
+float	block_scan	16777216	0.5140	261.1	2.15e-07	ok
+float	cub	16777216	0.2582	519.7	1.20e-06	ok
+float	hillis_steele	67108864	28.9338	18.6	2.20e-07	ok
+float	block_scan	67108864	2.0324	264.2	2.20e-07	ok
+float	cub	67108864	1.0163	528.2	1.51e-06	ok

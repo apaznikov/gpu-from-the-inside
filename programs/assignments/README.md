@@ -44,18 +44,20 @@ printed on standard error.
 | 1 | FAIL: a wrong result on some size or on some timed call, a missed target, a result implausibly faster than the hardware allows, or a program that ended before the harness finished |
 | 2 | the harness could not run before your code was called (no GPU, out of memory) |
 
-Treat any exit other than 0 as not passed. A build for the wrong `ARCH` fails at the first kernel with "no kernel image is available". A build rejected by `build.sh` exits 3, and a file that does not compile
-exits 4; there is then no binary to run.
+Treat any exit other than 0 as not passed. A build for the wrong `ARCH` fails at the first kernel with "no kernel image is available". A build rejected by `build.sh` exits 3, a file that does not compile
+exits 4, and an unknown assignment or a harness that does not compile or link exits 5; there is then no binary to run.
+Statuses 3 to 5 are `build.sh`'s: when `make` runs it, `make` reports "Error 3" (and so on) and exits 2 itself.
 
 What the harness does:
 - It draws its input from a seed, printed as `# seed`. Set `ASSIGN_SEED=<that number>` to repeat a run with the same
   data.
 - It checks the result on several sizes, including the timed one, and prints only the error, never the expected values.
-- It checks every timed call too. The output is filled with NaN (or -1) before the call. The input changes slightly
+- It checks every timed call too. The output is filled with NaN (or -1) before the call (overlap refills its buffer with
+  new input instead; the comment at the top of `common/harness.cuh` predates this note and is left as it ran). The input changes slightly
   before every round, and the result is compared with the harness's own reference computed on the same input.
 - It brackets each timed call with `cudaDeviceSynchronize`, so work on any stream, including a non-blocking one, is
   counted.
-- It times your code and its baselines in alternation, after a warm-up of at least 200 ms of your code, and prints the
+- It times your code and its baselines in alternation, after a warm-up of at least 200 ms of your code (and every arm at least 3 times, for at most 500 rounds), and prints the
   median, minimum, maximum and spread of each.
 
 | assignment | passes when (timed size) | baseline measured in the same process |

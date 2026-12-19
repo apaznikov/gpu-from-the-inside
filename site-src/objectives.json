@@ -1,0 +1,85 @@
+[
+ {"slug": "workers", "items": [
+  {"en": "write and launch a kernel that indexes its data with <code>blockIdx</code>, <code>blockDim</code> and <code>threadIdx</code>",
+   "ru": "написать и запустить ядро, которое индексирует данные через <code>blockIdx</code>, <code>blockDim</code> и <code>threadIdx</code>"},
+  {"en": "read a bandwidth-against-size curve and tell from it how large a launch must be to keep the GPU busy",
+   "ru": "прочитать кривую «пропускная способность от размера» и определить по ней, каким большим должен быть запуск, чтобы загрузить видеокарту"}]},
+ {"slug": "warp", "items": [
+  {"en": "predict the cost of a branch from the masks of each warp",
+   "ru": "предсказать цену ветвления по маскам каждого варпа"},
+  {"en": "explain independent thread scheduling and why warp-synchronous code needs <code>__syncwarp()</code>",
+   "ru": "объяснить независимое планирование потоков и почему код, рассчитанный на синхронность варпа, требует <code>__syncwarp()</code>"},
+  {"en": "use shuffles and ballots for warp-level sums and votes",
+   "ru": "применять обмены (shuffle) и ballot для сумм и голосований на уровне варпа"}]},
+ {"slug": "memory", "items": [
+  {"en": "count the 32-byte sectors a warp's access touches",
+   "ru": "посчитать 32-байтные секторы, которые затрагивает доступ варпа"},
+  {"en": "explain from the recorded runs what a stride between threads and a misaligned start do to the bandwidth",
+   "ru": "объяснить по записанным прогонам, что шаг между потоками и невыровненное начало делают с пропускной способностью"}]},
+ {"slug": "shared", "items": [
+  {"en": "compute the bank of an address and the conflict degree of an access pattern",
+   "ru": "вычислить банк адреса и степень конфликта шаблона доступа"},
+  {"en": "remove conflicts by padding, and place the barriers a shared tile needs",
+   "ru": "убрать конфликты дополнением (padding) и расставить барьеры, нужные тайлу в разделяемой памяти"}]},
+ {"slug": "reduction", "items": [
+  {"en": "write a correct block reduction and name what each of the eight kernels improves",
+   "ru": "написать правильную блочную редукцию и назвать, что улучшает каждое из восьми ядер"},
+  {"en": "relate a kernel's occupancy to the bandwidth it reaches, and tell from the recorded timings what limits each version",
+   "ru": "связать занятость ядра с пропускной способностью, которой оно достигает, и сказать по записанным временам, что ограничивает каждую версию"}]},
+ {"slug": "matmul", "items": [
+  {"en": "explain shared-memory and register tiles as ways to raise arithmetic intensity",
+   "ru": "объяснить тайлы в разделяемой памяти и в регистрах как способы поднять арифметическую интенсивность"},
+  {"en": "measure a hand-written kernel against cuBLAS and say where the gap comes from",
+   "ru": "сравнить самописное ядро с cuBLAS и сказать, откуда разрыв"}]},
+ {"slug": "tensor", "items": [
+  {"en": "read a WMMA kernel and the mma fragment layout behind it",
+   "ru": "читать ядро на WMMA и раскладку фрагментов mma, которая за ним стоит"},
+  {"en": "measure what the accumulation precision changes in a matrix product, and choose it",
+   "ru": "измерить, что меняет точность накопления в произведении матриц, и выбрать её"}]},
+ {"slug": "fusion", "items": [
+  {"en": "count the DRAM bytes and the launches of a chain of element-wise kernels with and without fusion, and estimate its time from them",
+   "ru": "посчитать байты DRAM и запуски цепочки поэлементных ядер со слиянием и без него и по ним оценить её время"},
+  {"en": "tell which operations a compiler can fuse and which need a reduction or a barrier in between",
+   "ru": "сказать, какие операции компилятор может слить, а между какими нужна редукция или барьер"}]},
+ {"slug": "profiling", "items": [
+  {"en": "compute a kernel's arithmetic intensity and its achieved rate, and place it on the roofline",
+   "ru": "вычислить арифметическую интенсивность ядра и достигнутую им скорость и поставить его на roofline"},
+  {"en": "decide whether memory or compute limits it, and what to change first",
+   "ru": "решить, ограничивает ли его память или вычисления, и что менять первым"}]},
+ {"slug": "async", "items": [
+  {"en": "overlap copies with kernels using streams and pinned memory",
+   "ru": "перекрыть копирование с ядрами с помощью потоков команд (streams) и закреплённой памяти"},
+  {"en": "read a timeline and estimate the time of a pipeline",
+   "ru": "читать временную шкалу и оценивать время конвейера"}]},
+ {"slug": "attention", "items": [
+  {"en": "derive the online-softmax update",
+   "ru": "вывести формулу обновления онлайн-softmax"},
+  {"en": "explain why the tiled kernel is faster although it rescales its partial output at every tile",
+   "ru": "объяснить, почему ядро по тайлам быстрее, хотя на каждом тайле перемасштабирует частичный выход"}]},
+ {"slug": "backend", "items": [
+  {"en": "read the PTX and SASS of a small kernel and map them to the source",
+   "ru": "читать PTX и SASS небольшого ядра и сопоставлять их с исходником"},
+  {"en": "describe the path from a compiler's loop IR to PTX",
+   "ru": "описать путь от представления циклов в компиляторе до PTX"}]},
+ {"slug": "races", "items": [
+  {"en": "recognise a data race and read a racecheck report",
+   "ru": "распознать гонку данных и прочитать отчёт racecheck"},
+  {"en": "choose between a barrier and an atomic, and explain what each guarantees",
+   "ru": "выбрать между барьером и атомарной операцией и объяснить, что гарантирует каждый"}]},
+ {"slug": "patterns", "items": [
+  {"en": "trace a work-efficient scan through its tile scans and the scan of the tile totals, and count the passes over memory each scan makes",
+   "ru": "разобрать эффективную по работе префиксную сумму по шагам, от сканирования тайлов до сканирования их итогов, и посчитать проходы по памяти у каждого варианта"},
+  {"en": "choose between global atomics, privatisation in shared memory and a library call for a histogram, given the data",
+   "ru": "выбрать для гистограммы между глобальными атомарными операциями, приватизацией в разделяемой памяти и вызовом библиотеки с учётом данных"},
+  {"en": "place a stencil on the roofline from its bytes per point and say what a shared-memory tile can still save",
+   "ru": "поместить трафарет на roofline по числу байтов на точку и сказать, что ещё может сэкономить тайл в разделяемой памяти"},
+  {"en": "pick a CSR SpMV kernel from the row-length profile of a matrix",
+   "ru": "выбрать ядро SpMV для формата CSR по распределению длин строк матрицы"}]},
+ {"slug": "multigpu", "items": [
+  {"en": "read a PCIe topology from <code>nvidia-smi topo -m</code> and trace the links a transfer between two GPUs crosses",
+   "ru": "прочитать топологию PCIe из <code>nvidia-smi topo -m</code> и проследить, по каким каналам идёт передача между двумя видеокартами"},
+  {"en": "compute the algorithm and bus bandwidth of an all-reduce as nccl-tests defines them, and compare the bus bandwidth with a link's rate",
+   "ru": "вычислить алгоритмическую и шинную пропускную способность all-reduce по определениям nccl-tests и сравнить шинную со скоростью канала"},
+  {"en": "estimate with a model what an NVLink bridge would change for two GPUs",
+   "ru": "оценить по модели, что изменил бы мост NVLink для двух видеокарт"}]}
+]

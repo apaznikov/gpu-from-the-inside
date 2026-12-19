@@ -1,0 +1,231 @@
+<!--{"title":"Parallel patterns","desc":"Scan, histogram, stencil and sparse matrix–vector product on a GPU: hand-written kernels beside CUB, Thrust and cuSPARSE, with models, runs recorded on an RTX 2080 Ti and a live histogram on your GPU.","js":["patterns.js"]}-->
+<style>
+.pt-fig{min-height:250px}
+.pt-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin-top:8px}.pt-key i{display:inline-block;width:13px;height:13px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+.pt-arr{font:13px/1.7 "IBM Plex Mono",monospace;overflow-x:auto;margin-top:10px}
+.pt-arr span{display:inline-block;min-width:2.2em;text-align:center;border:1px solid var(--ln);margin:0 -1px -1px 0;padding:0 2px;background:var(--s1)}
+.pt-arr span.on{background:color-mix(in srgb,var(--cu) 26%,var(--s1));border-color:var(--cu)}
+.pt-arr b{display:inline-block;width:6.5em;font-weight:500;color:var(--mut)}
+.pt-tab td,.pt-tab th{font-variant-numeric:tabular-nums}
+.pt-tab td.n,.pt-tab th.n{text-align:right}.pt-tab th{white-space:normal;hyphens:auto;overflow-wrap:anywhere}@media(min-width:601px){.pt-tab th,.pt-tab td{padding-left:6px;padding-right:6px}}@media(max-width:600px){.pt-tab td.n{text-align:start}}.pt-tab .m{font-size:13px}.pt-tab code{overflow-wrap:anywhere}
+@media(forced-colors:active){.pt-key i,.pt-arr span.on{forced-color-adjust:none}}
+@media(max-width:520px){.pt-arr b{display:block;width:auto}}
+</style>
+
+<header class="band hero">
+<div class="w">
+<div class="eyebrow">Chapter 14</div>
+<h1>Parallel patterns: scan, histogram, stencil, SpMV</h1>
+<p class="lead">Chapter 5 turned one sum into eight kernels. Four other patterns come up in almost every GPU program. A <b>scan</b> gives every element the sum of all elements before it. A <b>histogram</b> counts how often each value occurs. A <b>stencil</b> updates every point of a grid from its neighbours. A <b>sparse matrix–vector product</b> (SpMV) multiplies a matrix that is mostly zeros by a vector. For each, this chapter writes the kernel by hand and sets a library call beside it. CUB, Thrust and cuSPARSE come with the CUDA Toolkit.</p>
+<div class="panel chip" style="margin-top:24px">
+  <div id="hT" style="margin-bottom:14px"></div>
+  <div class="row" id="hX" style="margin-bottom:10px"></div>
+  <div class="fig pt-fig" id="hF"><svg id="hG" role="img" aria-label="The pattern chosen above, drawn on a small example"></svg></div>
+  <div id="hA"></div>
+  <p class="cap" id="hC"></p>
+  <noscript><p class="noscript">This widget needs JavaScript. The recorded results are in the tables on this page.</p></noscript>
+</div>
+</div>
+</header>
+
+<section class="band" id="predict-sec">
+<div class="w g2">
+<div>
+<h2 id="guess">Before reading on: one kernel per step</h2>
+<p>The widget at the top shows the simplest scan, the Hillis–Steele scan. At step <i>k</i> every element adds the element 2<sup><i>k</i>−1</sup> places to its left, and after log₂ n steps every element holds its prefix sum. On the GPU each step is one kernel launch that reads the whole array from memory and writes the whole array back.</p>
+<codefile src="programs/14-patterns/scan.cu" lang="cuda" lines="24-28"/>
+<p>CUB's <code>DeviceScan::InclusiveSum</code> scans the same array in a single pass. It reads every element once and writes it once. Both are memory-bound, like the reductions of chapter 5.</p>
+</div>
+<div class="co predict" id="p-scan" data-right="c">
+  <div class="h">Predict</div>
+  <p>For n = 2<sup>26</sup> integers, how many times faster is CUB's scan than the Hillis–Steele scan?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>about 2 times, since both read and write the whole array</button>
+    <button class="btn" data-o="b"><b>B</b>about 5 times, since a launch costs a few microseconds each</button>
+    <button class="btn" data-o="c"><b>C</b>about 25 to 30 times</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> Hillis–Steele makes log₂ 2<sup>26</sup> = 26 passes over memory, and CUB makes one, so the ratio should be close to 26. The recorded run gives <span id="psA"></span>.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="scan-sec">
+<div class="w g2">
+  <div>
+    <h2 id="scan">Scan: from log₂ n passes to one</h2>
+    <p>A scan can be work-efficient, with about 2n additions and a constant number of passes over memory, against n log₂ n additions and log₂ n passes for Hillis–Steele. The course's version has three phases. Each block of 256 threads scans a tile of 1024 elements in shared memory, four per thread, with a warp shuffle for the thread totals (chapter 2). It writes the tile's total to a small array. That array is scanned the same way, and a last kernel adds each tile's offset to its elements. The data crosses memory twice, in the tile pass and in the add pass.</p>
+<codefile src="programs/14-patterns/scan.cu" lang="cuda" lines="40-66"/>
+    <p>CUB's scan avoids the second crossing. Each block scans its tile and publishes the tile's total. The next block waits for its predecessors' totals, looking back over them, and adds them before it writes. This scheme is called <b>decoupled look-back</b> (an NVIDIA technical report of 2016 describes it). A tile waits only for totals, which are a few bytes, so the blocks stay busy while the data passes through once.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="sL"></div>
+    <div id="sM" style="margin-bottom:10px"></div>
+    <div class="fig" id="sF" data-gate="p-scan"><svg id="sG" role="img" aria-label="Recorded scan bandwidth against the number of elements, three variants"></svg></div>
+    <div class="pt-key" id="sK"></div>
+    <p class="cap" id="sT" data-gate="p-scan"></p>
+    <div data-gate="p-scan"><runlog src="runs/latest/14-patterns_scan.tsv" lines="10-31"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="hist-sec">
+<div class="w g2">
+  <div>
+    <h2 id="histogram">Histogram: where the atomics go</h2>
+    <p>A histogram of bytes has 256 counters. In the simplest kernel every thread reads its bytes and does one <code>atomicAdd</code> on a counter in global memory per byte. Chapter 13 privatised the counters: each block counts into its own 256 counters in shared memory, and at the end it adds them to the global histogram, 256 atomics per block instead of one per byte. CUB's <code>DeviceHistogram::HistogramEven</code> is the library call.</p>
+<codefile src="programs/14-patterns/histogram.cu" lang="cuda" lines="22-40"/>
+    <p>The program counts three kinds of data. On uniform data every byte value is equally likely. On skewed data byte k occurs with probability 2<sup>−(k+1)</sup>, so half the bytes fall into bin 0 and a quarter into bin 1. On single-value data every byte is the same, and all updates go to one counter. The widget at the top draws one warp's bytes for each kind.</p>
+    <p id="hP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="gL"></div>
+    <div id="gM" style="margin-bottom:12px"></div>
+    <div id="gB"></div>
+    <p class="cap" id="gT"></p>
+    <table class="stack pt-tab" style="margin-top:14px"><thead><tr><th>Variant</th><th class="n">uniform</th><th class="n">skewed</th><th class="n">single</th></tr></thead><tbody id="gTab"></tbody></table>
+    <p class="cap" id="gU"></p>
+    <details class="reveal"><summary>The raw record</summary><runlog src="runs/latest/14-patterns_histogram.tsv" lines="10-40"/></details>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="stencil-sec">
+<div class="w g2">
+  <div>
+    <h2 id="stencil">Stencil: the tile that the caches already make</h2>
+    <p>One sweep of a 5-point Jacobi stencil replaces every interior point of a 4096 × 4096 grid with the mean of its four neighbours. Each point needs five values and does four floating-point operations. Every value is read by five threads, so a kernel that reads only from DRAM and reuses nothing would move 4 × 5 bytes in and 4 bytes out, 24 bytes per point. With perfect reuse it moves 8, each value read once and written once. Either way the intensity is far below the ridge point of chapter 9, so the stencil is memory-bound.</p>
+    <p>The tiled kernel loads a 32 × 8 tile plus a one-point halo into shared memory, as the widget at the top shows, and then reads the neighbours from there. The naive kernel reads all five values from global memory and leaves the reuse to the L1 and L2 caches.</p>
+<codefile src="programs/14-patterns/stencil.cu" lang="cuda" lines="18-37"/>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="tL"></div>
+    <div class="kv" id="tKV"></div>
+    <p class="cap" id="tT"></p>
+    <runlog src="runs/latest/14-patterns_stencil.tsv"/>
+  </div>
+</div>
+</section>
+
+<section class="band" id="spmv-pred-sec">
+<div class="w g2">
+<div>
+<h2 id="spmv-guess">Before reading on: rows of very different lengths</h2>
+<p>A sparse matrix in <b>CSR</b> form keeps, row after row, the values of its nonzeros and their column indices, plus an array of row starts (the widget at the top, SpMV). The scalar kernel gives each row to one thread, which loops over the row's nonzeros. The vector kernel gives each row to one warp. Its 32 lanes take every 32nd nonzero of the row, and a shuffle adds up their parts.</p>
+<codefile src="programs/14-patterns/spmv.cu" lang="cuda" lines="26-40"/>
+<p>The program builds two matrices with 2<sup>20</sup> rows each. In the uniform one every row has 4 to 12 nonzeros. In the power-law one the row lengths follow a Pareto law: <span id="pwS"></span></p>
+</div>
+<div class="co predict" id="p-spmv" data-right="c">
+  <div class="h">Predict</div>
+  <p>On the power-law matrix, how do the two kernels compare?</p>
+  <div class="opts">
+    <button class="btn" data-o="a"><b>A</b>the scalar kernel is faster, because most rows are short and in the vector kernel most lanes of a warp have nothing to do</button>
+    <button class="btn" data-o="b"><b>B</b>about the same, because both read the same nonzeros once</button>
+    <button class="btn" data-o="c"><b>C</b>the vector kernel is several times faster</button>
+  </div>
+  <div class="ans" hidden><p><b class="verdict"></b> In the scalar kernel a warp stays in its loop until its longest row is done (chapter 2), and the longest rows run on a single thread each. With some rows thousands of nonzeros long, the warps that hold them dominate the time. The vector kernel splits every row across 32 lanes. The recorded run: <span id="psB"></span></p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="spmv-sec">
+<div class="w g2">
+  <div>
+    <h2 id="spmv">SpMV: the shape of the rows decides</h2>
+    <p>SpMV does two floating-point operations per nonzero and reads 8 bytes for it, a value and a column index, plus an element of x at a column that jumps around the vector. It is memory-bound. The program counts the bytes an SpMV cannot avoid: 8 per nonzero, the row starts, x once and y once.</p>
+    <p id="vP" data-gate="p-spmv"></p>
+    <p>cuSPARSE's <code>cusparseSpMV</code> was called with its default CSR algorithm. The record does not say which kernel it ran or how it splits rows, so the reason it leads on both matrices is not in the record either.</p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="vL"></div>
+    <div id="vB" data-gate="p-spmv"></div>
+    <p class="cap" id="vT" data-gate="p-spmv"></p>
+    <div data-gate="p-spmv"><runlog src="runs/latest/14-patterns_spmv.tsv"/></div>
+  </div>
+</div>
+</section>
+
+<section class="band" id="lib-sec">
+<div class="w g2">
+  <div>
+    <h2 id="libraries">The library beside the hand-written kernel</h2>
+    <p>Every pattern above has a library call. CUB provides block-wide and device-wide primitives for CUDA C++, such as scans, histograms, reductions, sorts and selections. Thrust puts an interface in the style of the C++ standard library on top of it, so a sort is one line. cuSPARSE does sparse linear algebra. The table sets the best hand-written kernel of each pattern beside the library, from the records of this chapter.</p>
+<codefile src="programs/14-patterns/thrust.cu" lang="cuda" lines="42-51"/>
+    <p id="lP"></p>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="lL"></div>
+    <table class="stack pt-tab" data-gate="p-spmv"><thead><tr><th>Pattern, library · hand-written kernel</th><th class="n">hand, GB/s</th><th class="n">library, GB/s</th><th class="n">÷</th></tr></thead><tbody id="lTab"></tbody></table>
+    <p class="cap" id="lT"></p>
+    <runlog src="runs/latest/14-patterns_thrust.tsv"/>
+  </div>
+</div>
+</section>
+
+<section class="band alt" id="live-sec">
+<div class="w g2">
+  <div>
+    <h2 id="live">Live: a histogram on your GPU</h2>
+    <div class="status" id="bSt" role="status">Checking for WebGPU…</div>
+    <p>Your browser counts 2<sup>22</sup> bytes into 256 bins in WGSL, twice: with <code>atomicAdd</code> on the histogram in a storage buffer, and with a private histogram per workgroup in <code>var&lt;workgroup&gt;</code> memory that is added to the storage buffer at the end. Each runs on uniform bytes and on bytes that are all the same. The page checks every count against the CPU.</p>
+    <div class="row"><button class="btn pri" id="bRun" disabled></button></div>
+    <div class="prog"><i id="bPr"></i></div>
+<pre id="bK" data-lang="wgsl" data-label="histogram.wgsl">@group(0) @binding(0) var&lt;storage, read&gt; data: array&lt;u32&gt;;
+@group(0) @binding(1) var&lt;storage, read_write&gt; hist: array&lt;atomic&lt;u32&gt;, 256&gt;;
+var&lt;workgroup&gt; h: array&lt;atomic&lt;u32&gt;, 256&gt;;
+
+@compute @workgroup_size(256)
+fn global_atomics(@builtin(global_invocation_id) g: vec3u,
+                  @builtin(num_workgroups) nw: vec3u) {
+  for (var i = g.x; i &lt; arrayLength(&amp;data); i += nw.x * 256u) {
+    let w = data[i];                       // four bytes per word
+    for (var k = 0u; k &lt; 4u; k++) {
+      atomicAdd(&amp;hist[(w &gt;&gt; (8u * k)) &amp; 255u], 1u);
+    }
+  }
+}
+
+@compute @workgroup_size(256)
+fn privatised(@builtin(global_invocation_id) g: vec3u,
+              @builtin(local_invocation_index) t: u32,
+              @builtin(num_workgroups) nw: vec3u) {
+  atomicStore(&amp;h[t], 0u);
+  workgroupBarrier();
+  for (var i = g.x; i &lt; arrayLength(&amp;data); i += nw.x * 256u) {
+    let w = data[i];
+    for (var k = 0u; k &lt; 4u; k++) {
+      atomicAdd(&amp;h[(w &gt;&gt; (8u * k)) &amp; 255u], 1u);
+    }
+  }
+  workgroupBarrier();
+  let c = atomicLoad(&amp;h[t]);
+  if (c &gt; 0u) { atomicAdd(&amp;hist[t], c); }
+}</pre>
+  </div>
+  <div class="panel">
+    <div class="lbl" id="bL"></div>
+    <div id="bB"></div>
+    <p class="cap" id="bT"></p>
+  </div>
+</div>
+</section>
+
+<section class="band" id="comp-sec">
+<div class="w g2">
+  <div>
+    <h2 id="compiler">Patterns in compilers</h2>
+    <p>Triton has the patterns as operations on a block: <code>tl.cumsum</code> and <code>tl.associative_scan</code> for scans, and <code>tl.histogram</code>. The compiler lowers them to shuffles and shared memory inside one program instance, which plays the role of a block. A scan or histogram over a whole tensor still needs the steps of this chapter across blocks, and libraries such as CUB do that part.</p>
+    <p>Stencils are where compilers do the most. Halide and polyhedral tools such as PPCG choose tiles and halos for loop nests like the Jacobi sweep, and they can also fuse several sweeps into one tile, which a cache alone does not do.</p>
+    <div class="co think"><div class="h">Think it through</div>
+    <p>On this GPU the shared-memory tile did not make the 5-point stencil faster. Name two changes to the stencil after which an explicit tile could pay off, and say why.</p>
+    <details class="reveal"><summary>One way to see it</summary><p>The tile pays when the caches cannot hold the reuse. A wider stencil, such as 9 or 25 points, reads each value many more times, from rows further apart. A 3D stencil reuses values across planes that are a whole plane of memory apart, so the reuse distance is far larger than L1 holds. Running several sweeps on a tile before writing it back (temporal blocking, blocking in time) cuts DRAM traffic below the 8 bytes per point of one sweep, which no cache does for you, because each sweep's result has to be written somewhere before the next sweep reads it. In all three the explicit tile keeps data on chip that the caches would lose.</p></details>
+    </div>
+  </div>
+  <div>
+<pre data-lang="python" data-label="Triton: a scan and a histogram of one block">x = tl.load(ptr + offs, mask=offs &lt; n, other=0)
+prefix = tl.cumsum(x, axis=0)          # inclusive scan
+counts = tl.histogram(x, 256)          # 256 bins
+tl.store(out + offs, prefix, mask=offs &lt; n)</pre>
+    <p class="cap">Inside one Triton program the scan and the histogram cover one block of elements. Joining the blocks of a whole array takes another pass or a look-back, as in CUB.</p>
+  </div>
+</div>
+</section>
