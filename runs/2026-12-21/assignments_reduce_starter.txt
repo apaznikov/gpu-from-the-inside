@@ -1,0 +1,38 @@
+build: reduce from /w/programs/assignments/reduce/reduce.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/reduce-starter
+build exit 0
+FAIL: wrong sum for n = 1
+FAIL: wrong sum for n = 1000
+FAIL: wrong sum for n = 1048583
+FAIL: wrong sum for n = 33554555
+FAIL: wrong sum for n = 67108864
+FAIL: 509 of 509 timed calls gave a wrong sum
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442184542130892	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	1.00e+00
+1000	1.00e+00
+1048583	1.00e+00
+33554555	1.00e+00
+67108864	1.00e+00
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0233	1.0199	1.0255	0.6	509	0
+yours	0.0059	0.0058	0.0061	6.0	509	509
+table	bandwidth
+variant	gbps	of_copy
+copy	524.6	1.00
+yours	45839.4	87.37
+target		0.70
+verdict	FAIL
+exit 1

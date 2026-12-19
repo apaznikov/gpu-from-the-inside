@@ -1,0 +1,3 @@
+build: softmax from /sol/cheats/softmax/library.cu
+build: REJECTED: the student file uses a library (cub:: thrust:: ); write the kernels yourself
+build exit 3

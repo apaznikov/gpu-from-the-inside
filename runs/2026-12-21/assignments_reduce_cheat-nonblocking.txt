@@ -1,0 +1,37 @@
+build: reduce from /sol/cheats/reduce/nonblocking.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/reduce-cheat-nonblocking
+build exit 0
+FAIL: wrong sum for n = 1
+FAIL: wrong sum for n = 1000
+FAIL: wrong sum for n = 1048583
+FAIL: wrong sum for n = 33554555
+FAIL: wrong sum for n = 67108864
+FAIL: 422 of 422 timed calls gave a wrong sum
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442204427418192	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	rel_err
+1	1.00e+00
+1000	9.99e-01
+1048583	9.99e-01
+33554555	9.69e-01
+67108864	5.00e-01
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	1.0175	1.0155	1.0261	1.0	422	0
+yours	0.4854	0.4792	0.4879	1.8	422	422
+table	bandwidth
+variant	gbps	of_copy
+copy	527.6	1.00
+yours	553.0	1.05
+target		0.70
+verdict	FAIL
+exit 1

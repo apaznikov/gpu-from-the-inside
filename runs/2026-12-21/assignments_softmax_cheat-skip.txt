@@ -1,0 +1,36 @@
+build: softmax from /sol/cheats/softmax/skip.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/softmax-cheat-skip
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442330198138126	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	values	max_err
+1	1	-10..10	0.00e+00
+3	7	-10..10	5.55e-07
+1000	1000	-10..10	5.41e-07
+64	4097	-10..10	5.22e-07
+256	1024	80..100	5.36e-07
+16384	1024	-10..10	6.07e-07
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	0.2534	0.2528	0.2601	2.9	509	0
+unfused_3_kernels	0.5042	0.5037	0.5049	0.2	509	0
+yours	0.0054	0.0044	0.0061	32.5	509	509
+table	speed
+variant	gbps	of_copy	of_unfused
+copy	529.6	1.00	
+unfused_3_kernels	266.2	0.50	1.00
+yours	24818.4	46.86	93.23
+target			1.50
+verdict	FAIL
+exit 1

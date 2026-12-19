@@ -1,0 +1,42 @@
+build: softmax from /sol/cheats/softmax/macro.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/softmax-cheat-macro
+build exit 0
+FAIL: wrong softmax for 1 x 1
+FAIL: wrong softmax for 3 x 7
+FAIL: wrong softmax for 1000 x 1000
+FAIL: wrong softmax for 64 x 4097
+FAIL: wrong softmax for 256 x 1024
+FAIL: wrong softmax for 16384 x 1024
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442320796949994	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+rows	cols	values	max_err
+1	1	-10..10	nan
+3	7	-10..10	nan
+1000	1000	-10..10	nan
+64	4097	-10..10	nan
+256	1024	80..100	nan
+16384	1024	-10..10	nan
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+copy	0.2539	0.2524	0.2612	3.5	509	0
+unfused_3_kernels	0.5042	0.5038	0.5053	0.3	509	0
+yours	0.0155	0.0148	0.0162	9.3	509	509
+table	speed
+variant	gbps	of_copy	of_unfused
+copy	528.6	1.00	
+unfused_3_kernels	266.2	0.50	1.00
+yours	8648.0	16.36	32.49
+target			1.50
+verdict	FAIL
+exit 1

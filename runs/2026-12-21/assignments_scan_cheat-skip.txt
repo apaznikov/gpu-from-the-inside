@@ -1,0 +1,35 @@
+build: scan from /sol/cheats/scan/skip.cu
+build: ok, /tmp/tmp.dp8l6kwe8h/scan-cheat-skip
+build exit 0
+FAIL: 509 of 509 timed calls gave a wrong result
+FAIL: implausibly fast: was the work skipped?
+# device	NVIDIA GeForce RTX 2080 Ti
+# sm	7.5
+# sms	68
+# clock_mhz	1545
+# mem_clock_mhz	7000
+# bus_bits	352
+# smem_per_block	49152
+# runtime	12060
+# driver	13020
+# seed	1442292664210799	(set ASSIGN_SEED to this value to repeat the data)
+table	correctness
+n	wrong_elements
+1	0
+31	0
+1024	0
+1025	0
+1048576	0
+16777219	0
+16777216	0
+table	timing
+arm	median_ms	min_ms	max_ms	spread_pct	calls	wrong_calls
+cub	0.2588	0.2567	0.2644	3.0	509	0
+yours	0.0058	0.0044	0.0061	28.7	509	509
+table	speed
+variant	gbps	of_cub
+cub	518.6	1.00
+yours	23173.0	44.69
+target		0.30
+verdict	FAIL
+exit 1
