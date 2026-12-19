@@ -42,3 +42,11 @@ Notes added in the content audit before publication:
 - `13-races_racecheck.txt` prints four reports because `run.sh` passes `--print-limit 4`; its summary
   counts five errors. All printed reports point at lines 10 and 12 of `races.cu`, the store and the
   load around the optional barrier.
+
+Correction added on 20 Dec 2026: the line above calls the changed check in `06-matmul` NaN-safe; it was not.
+`if (!(d <= e)) e = d;` lets a later finite difference overwrite a NaN once seen, so a NaN in C could stay hidden
+unless it was the last element. The program now keeps a NaN once seen (same line count; commit 58b98e6). This run's
+`06-matmul` record was not re-run: the run of 2026-12-20 executed the same kernels on the same data with the fixed
+check (`06-matmul_matmul-recheck.tsv`) and with an isnan-break check (`06-matmul_libraries.tsv`) and found no NaN,
+on another card of the same model; that does not re-examine this run's execution itself.
+
